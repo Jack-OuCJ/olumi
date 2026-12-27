@@ -1,0 +1,673 @@
+diff --git a/packages/compaction/compaction-basic/src/index.ts b/packages/compaction/compaction-basic/src/index.ts
+index 18d5de8673503f8450e7d26382ba1bd323c2b5d6..a7991823765ee261c84859e58cc874cd4e3252ef 100644
+--- a/packages/compaction/compaction-basic/src/index.ts
++++ b/packages/compaction/compaction-basic/src/index.ts
+@@ -302,7 +302,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+ 
+   /**
+    * Summarize the replayed conversation region through a direct one-shot
+-   * `ctx.llm.stream()` call whose prefix reuses the conversation's own system
++   * LLM stream whose prefix reuses the conversation's own system
+    * prompt, tools, and messages so the provider's KV cache is not invalidated.
+    * Without a configured summary target the call goes to the route recorded
+    * on the latest assistant message, then the latest request header, then the
+@@ -311,7 +311,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+    * selected for the next request, under that model's policy.
+    * Override this sole hook for a template or remote summarizer.
+    * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
+-   * @param agent - supplies the session history, fallback model, and session id.
++   * @param agent - supplies the session history, fallback model, and speed preference.
+    * @param signal - optional cancellation forwarded to the adapter.
+    * @returns safe text summary blocks and the exact auxiliary call envelope and output.
+    */
+diff --git a/packages/compaction/compaction-basic/src/region.ts b/packages/compaction/compaction-basic/src/region.ts
+index d5003fd5f71080c7ccadf7792a029cea399ac67f..e4092fd50082ce219bc65ca168f0c5d33ff14520 100644
+--- a/packages/compaction/compaction-basic/src/region.ts
++++ b/packages/compaction/compaction-basic/src/region.ts
+@@ -743,9 +743,16 @@ function commitCompactionBody(
+     usage,
+     checkpointMessage,
+   } = summarized
+-  const callRecord = summarized.llmStreamCall === true
+-    ? { rawOutput: summarized.rawOutput, llmStreamCall: true as const }
+-    : summarized.rawOutput === undefined ? {} : { rawOutput: summarized.rawOutput }
++  const callRecord = (() => {
++    if (summarized.llmStreamCall !== true) {
++      return summarized.rawOutput === undefined ? {} : { rawOutput: summarized.rawOutput }
++    }
++    return {
++      rawOutput: summarized.rawOutput,
++      llmStreamCall: true as const,
++      ...summarized.speed === undefined ? {} : { speed: summarized.speed },
++    }
++  })()
+   const summaryEvent = session.append('compaction/summary', {
+     compactionId: startEvent.data.compactionId,
+     ...startEvent.data.sourceCommandId === undefined
+diff --git a/packages/compaction/compaction-basic/src/summarizer.ts b/packages/compaction/compaction-basic/src/summarizer.ts
+index c8ccfddd7f2573956a31afe4b7201c36bcf31627..98ef05771cd7054f4cad4d88225ccc90cc518997 100644
+--- a/packages/compaction/compaction-basic/src/summarizer.ts
++++ b/packages/compaction/compaction-basic/src/summarizer.ts
+@@ -10,7 +10,7 @@ import {
+ } from '@deepseek-ai/dsh-llm'
+ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
+ import type {
+-  ContentBlock, FinishReason, GenerateOptions, RequestMessage, RequestUserInput, TokenUsage, ToolSchema,
++  ContentBlock, FinishReason, GenerateOptions, ModelSpeed, RequestMessage, RequestUserInput, TokenUsage, ToolSchema,
+ } from '@deepseek-ai/dsh-llm'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/estimate'
+@@ -149,8 +149,10 @@ export type SummaryResult = {
+   | {
+     /** Complete provider output before the text-only summary projection. */
+     rawOutput: ContentBlock[]
+-    /** Identifies exactly one call through this context's `ctx.llm.stream()`. */
++    /** Identifies exactly one call through this context's LLM stream waterfall. */
+     llmStreamCall: true
++    /** Effective speed when a speed-capable adapter received this call. */
++    speed?: ModelSpeed
+   }
+   | {
+     /** Optional complete output from an unmarked template, remote, or other summarizer. */
+@@ -161,7 +163,7 @@ export type SummaryResult = {
+ )
+ 
+ /**
+- * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
++ * Run the default cache-reusing LLM summarization call: replay
+  * the conversation prefix, then append the compaction instruction as the final
+  * user message so the provider's warm prefix cache is reused. When the summary
+  * targets the latest routed request's route, it carries that request's
+@@ -169,7 +171,7 @@ export type SummaryResult = {
+  * @param ctx - context providing the LLM service.
+  * @param config - resolved backend configuration.
+  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
+- * @param agent - supplies tool history, session id, and the latest routed request header.
++ * @param agent - supplies tool history, session id, the latest routed header, and the current speed preference.
+  * @param conversation - route used when `config` names no summary target; `undefined` when the conversation has none.
+  * @param signal - optional cancellation forwarded to the adapter.
+  * @returns safe text-only summary blocks and the exact call envelope and output.
+@@ -222,6 +224,7 @@ export async function summarizeWithLlm(
+     && info.reasoning?.efforts.some(effort => effort.id === routedEffort) === true
+     ? routedEffort
+     : undefined
++  const speed = agent.model.current()?.speed
+   const options: GenerateOptions = {
+     provider: target.provider,
+     model: target.model,
+@@ -230,11 +233,13 @@ export async function summarizeWithLlm(
+     ...input.tools === undefined ? {} : { tools: [...input.tools] },
+     maxTokens,
+     ...reasoningEffort === undefined ? {} : { reasoningEffort },
++    ...speed === undefined ? {} : { speed },
+     sessionId: agent.session.id,
+     purpose: 'compaction',
+     ...signal === undefined ? {} : { signal },
+   }
+-  for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
++  const stream = ctx.llm.streamWithDispatch(options)
++  for await (const chunk of stream.chunks) assembler.push(chunk)
+   const error = finishError(assembler.finish)
+   if (error !== undefined) throw error
+ 
+@@ -243,13 +248,15 @@ export async function summarizeWithLlm(
+   if (!summary.some(block => block.text.trim().length > 0)) {
+     throw new Error('summarization produced no text summary content')
+   }
++  const { dispatched } = stream
+   return {
+     summary,
+     rawOutput,
+     llmStreamCall: true,
+-    provider: options.provider,
+-    model: options.model,
++    provider: dispatched?.provider ?? options.provider,
++    model: dispatched?.model ?? options.model,
+     maxTokens,
++    ...dispatched?.speed === undefined ? {} : { speed: dispatched.speed },
+     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
+   }
+ }
+diff --git a/packages/compaction/compaction/src/types.ts b/packages/compaction/compaction/src/types.ts
+index 4de6b9b8adc42ca648a71780fdf599f6d7f2a316..ad5df662270b9af2a3e1ff7dc5a079b47f6273c4 100644
+--- a/packages/compaction/compaction/src/types.ts
++++ b/packages/compaction/compaction/src/types.ts
+@@ -7,7 +7,7 @@
+  * @module @deepseek-ai/dsh-compaction/types
+  */
+ 
+-import type { ContentBlock, TokenUsage } from '@deepseek-ai/dsh-llm/types'
++import type { ContentBlock, ModelSpeed, TokenUsage } from '@deepseek-ai/dsh-llm/types'
+ import type { CommandId } from '@deepseek-ai/dsh-commands/types'
+ import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
+ import type { CompactionId } from './brand.ts'
+@@ -76,8 +76,10 @@ declare module '@deepseek-ai/dsh-session/types' {
+       | {
+         /** Complete provider output before the backend's safe summary projection. */
+         rawOutput: ContentBlock[]
+-        /** Identifies exactly one call through this context's `ctx.llm.stream()`. */
++        /** Identifies exactly one call through this context's LLM stream waterfall. */
+         llmStreamCall: true
++        /** Effective speed when a speed-capable adapter received this call. */
++        speed?: ModelSpeed
+       }
+       | {
+         /** Optional complete output from an unmarked template, remote, or other summarizer. */
+diff --git a/packages/llm/llm-pi-ai/src/adapter.ts b/packages/llm/llm-pi-ai/src/adapter.ts
+index ba701a773e402bb5e87873392c27f7deec5bbddc..419584f1a8a01594055f823f63fb0e49a81ce96f 100644
+--- a/packages/llm/llm-pi-ai/src/adapter.ts
++++ b/packages/llm/llm-pi-ai/src/adapter.ts
+@@ -35,6 +35,7 @@ import type {
+   LlmModelInfo,
+   LlmProviderInfo,
+   LlmResolvedModelInfo,
++  ModelSpeed,
+   PreparedAdapterCall,
+   ReasoningEffortId as ReasoningEffortIdType,
+   ResolvedRetryPolicy,
+@@ -45,6 +46,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
+ import type { ResolvedPiAiProviderProfile } from './config.ts'
++import { codexSpeeds } from './catalog.ts'
+ import { requestImageTarget, toPiContext } from './context.ts'
+ import { resolveImageRequestBudget } from './image-policy.ts'
+ import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
+@@ -53,6 +55,12 @@ import { bindThinkingToPrefix } from './prefix-binding.ts'
+ import type { PrefixDigests } from './prefix-binding.ts'
+ import type { PiAiRequestHeaderContext } from './types.ts'
+ 
++const CODEX_SERVICE_TIERS = {
++  standard: 'default',
++  fast: 'priority',
++  ultrafast: 'ultrafast',
++} as const satisfies Record<ModelSpeed, string>
++
+ /**
+  * Initially active declaration added to an Anthropic request whose projected
+  * tools are all deferred, because Anthropic rejects a tool list without one.
+@@ -361,12 +369,16 @@ export class PiAiAdapter extends LlmAdapter {
+         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
+         throw error
+       }
+-      return snapshot.models.getModels(provider).map(model => ({
+-        provider,
+-        id: model.id,
+-        name: model.name,
+-        inputModalities: [...model.input],
+-      }))
++      return snapshot.models.getModels(provider).map((model) => {
++        const speeds = codexSpeeds(model)
++        return {
++          provider,
++          id: model.id,
++          name: model.name,
++          inputModalities: [...model.input],
++          ...speeds === undefined ? {} : { speeds: [...speeds] },
++        }
++      })
+     })
+   }
+ 
+@@ -389,6 +401,7 @@ export class PiAiAdapter extends LlmAdapter {
+     const defaultLevel = profile.reasoning === undefined
+       ? impliedReasoningLevel(resolvedModel)
+       : describableReasoningLevel(resolvedModel, profile.reasoning)
++    const speeds = codexSpeeds(resolvedModel)
+     // Only a cap the deployment configured is a request default; the
+     // catalog's `maxTokens` sizes the model and stops there.
+     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+@@ -398,6 +411,7 @@ export class PiAiAdapter extends LlmAdapter {
+       name: resolvedModel.name,
+       inputModalities: [...resolvedModel.input],
+       context: { contextWindow: resolvedModel.contextWindow },
++      ...speeds === undefined ? {} : { speeds: [...speeds] },
+       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
+       ...reasoningInfo(resolvedModel, defaultLevel),
+       ...conversationUpdates(resolvedModel),
+@@ -431,6 +445,8 @@ export class PiAiAdapter extends LlmAdapter {
+     const profile = this.profileOf(snapshot, options.provider)
+     const model = this.modelOf(snapshot, options.provider, options.model)
+     const updates = conversationUpdates(model)
++    const preference = options.speed ?? 'standard'
++    const speed = codexSpeeds(model) === undefined ? undefined : preference
+     // pi-ai collapses Anthropic tool updates without an initially active declaration.
+     const tools = options.tools ?? []
+     const needsPlaceholder = model.api === 'anthropic-messages' && updates.toolUpdate === 'in-history'
+@@ -487,6 +503,15 @@ export class PiAiAdapter extends LlmAdapter {
+       const events = snapshot.models.streamSimple(model, context, {
+         ...profileOptions(profile, reasoning, apiKey),
+         onResponse: (response) => { lastResponse = response },
++        // streamSimple forwards onPayload to both Codex transports, but not serviceTier.
++        ...speed === undefined ? {} : {
++          onPayload: (payload: unknown) => {
++            if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
++              throw new LlmError('pi-ai Codex request payload must be an object', 'PI_AI_ERROR')
++            }
++            return { ...payload, service_tier: CODEX_SERVICE_TIERS[speed] }
++          },
++        },
+         ...options.temperature === undefined ? {} : { temperature: options.temperature },
+         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
+         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
+diff --git a/packages/llm/llm-pi-ai/src/catalog.ts b/packages/llm/llm-pi-ai/src/catalog.ts
+index f3cd3ada41f010ac93c818307482a4a5436be0bb..9e7528eb88e0a07b565585d17db3f6ec04717182 100644
+--- a/packages/llm/llm-pi-ai/src/catalog.ts
++++ b/packages/llm/llm-pi-ai/src/catalog.ts
+@@ -7,6 +7,7 @@
+ 
+ import { builtinProviders, getAllBuiltinModels, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+ import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
++import type { ModelSpeed } from '@deepseek-ai/dsh-llm/types'
+ import type {
+   AnthropicMessagesCompat,
+   Api,
+@@ -24,6 +25,17 @@ import type {
+   ThinkingLevelMap,
+ } from '@earendil-works/pi-ai'
+ 
++const CODEX_SPEEDS: readonly ModelSpeed[] = ['standard', 'fast', 'ultrafast']
++
++/**
++ * List the DSH speed tiers for models using the Codex Responses protocol.
++ * @param model - materialized model after any route overrides.
++ * @returns selectable tiers, or undefined for other protocols.
++ */
++export function codexSpeeds(model: Model<Api>): readonly ModelSpeed[] | undefined {
++  return model.api === 'openai-codex-responses' ? CODEX_SPEEDS : undefined
++}
++
+ /**
+  * Pricing for a model the installed catalog does not describe. The harness
+  * never reads pi-ai's cost metadata — `replay.ts` zeroes it and no consumer
+@@ -424,11 +436,9 @@ type OfferedCompatField = OfferedIn<
+  * per model (winning over the route, field by field).
+  *
+  * pi-ai decides each of these from the provider id and baseURL when no layer
+- * sets it, and a private gateway's URL says nothing: for an endpoint it does
+- * not recognize the detection answers as though it were OpenAI itself, which
+- * is wrong for most OpenAI-compatible gateways. So every field here is one a
+- * deployment must be able to state because nothing can infer it, while the
+- * other fields pi-ai's catalog sets for a named vendor stay withheld.
++ * sets it. Its inferred defaults may differ from what a private gateway
++ * supports. Profiles can override the fields listed here; other vendor
++ * settings remain under the control of the installed catalog.
+  *
+  * A field belongs to the protocols whose upstream compat type declares it: a
+  * model-level switch its protocol does not take fails resolution, and a
+diff --git a/packages/llm/llm-pi-ai/src/stream.ts b/packages/llm/llm-pi-ai/src/stream.ts
+index ea40302e0fd308562886fe771fc78c8c095f86ba..19f170cdc24c438c28ef69b13e2ca15e20d97547 100644
+--- a/packages/llm/llm-pi-ai/src/stream.ts
++++ b/packages/llm/llm-pi-ai/src/stream.ts
+@@ -70,10 +70,10 @@ function transportCode(message: string): Extract<BuiltinLlmFailureCode, 'TIMEOUT
+  * @param message - pi-ai's rendered error text.
+  * @param status - the HTTP status of the response that failed the call, when
+  *   pi-ai reported one; without it the status rules read the text.
+- * @param rawStopReason - the provider's terminal stream reason, when available.
++ * @param output - terminal assistant message carrying provider diagnostics and the raw stop reason.
+  * @returns the harness failure code.
+  */
+-function classifyPiAiError(message: string, status?: number, rawStopReason?: string): BuiltinLlmFailureCode {
++function classifyPiAiError(message: string, status: number | undefined, output: AssistantMessage): BuiltinLlmFailureCode {
+   // Not every protocol leads its text with the status: `openai-responses`
+   // renders `<provider> API error (<status>): <body>` and Gemini renders the
+   // JSON body alone, so a reported status replaces the scan of quoted bodies.
+@@ -88,9 +88,14 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
+   if (/\b5\d\d\b/.test(statusSource)) return 'SERVER'
+   // pi-ai renders this gateway wording with or without its error code, depending on the stream event that carried it.
+   if (status === undefined && /upstream.?sse.?stream.?failed/i.test(message)) return 'TRANSPORT'
++  // A failed WebSocket connection can fall back to SSE. Only a confirmed
++  // mid-stream interruption distinguishes this text from an API rejection.
++  if (status === undefined && message === 'WebSocket error' && output.diagnostics?.some(diagnostic =>
++    diagnostic.type === 'provider_transport_failure' && diagnostic.details?.phase === 'after_message_stream_start',
++  )) return 'TRANSPORT'
+   // Gemini ends a generation with this stop for a transient failure on its side, which pi-ai
+   // retries. `MALFORMED_FUNCTION_CALL` reports invalid model output and keeps `PI_AI_ERROR`.
+-  if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'SERVER'
++  if (status === undefined && output.rawStopReason === 'MALFORMED_RESPONSE') return 'SERVER'
+   // pi-ai gives the same Gemini stop this wording when OpenRouter relays it as a completed turn without visible output.
+   if (status === undefined && /returned an empty response/i.test(message)) return EMPTY_RESPONSE_CODE
+   if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
+@@ -171,7 +176,8 @@ function responseFacts(
+  *   `contextWindow`, and zero-output `length` usage that fills the window map
+  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
+  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
+- *   to non-retryable `PI_AI_ERROR` failures.
++ *   to non-retryable `PI_AI_ERROR` failures. A bare `WebSocket error` maps to
++ *   `TRANSPORT` only with a mid-stream transport diagnostic.
+  */
+ export function mapStopReason(message: AssistantMessage, contextWindow?: number, response?: ProviderResponse): FinishReason {
+   const piAiOverflow = isContextOverflow(message, contextWindow)
+@@ -219,14 +225,9 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
+     }
+     case 'error': {
+       const text = message.errorMessage ?? 'pi-ai stream error'
+-      return {
+-        kind: 'error',
+-        failure: {
+-          message: text,
+-          code: classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason),
+-          ...responseFacts(text, response),
+-        },
+-      }
++      const facts = responseFacts(text, response)
++      const code = classifyPiAiError(text, facts.status, message)
++      return { kind: 'error', failure: { message: text, code, ...facts } }
+     }
+   }
+ }
+diff --git a/packages/llm/llm/src/call-config.ts b/packages/llm/llm/src/call-config.ts
+index 712e4ff2a2737f22415f24989cd4a35bde5757ae..861d2d54eccdf596169900d4c223b1574963ffe3 100644
+--- a/packages/llm/llm/src/call-config.ts
++++ b/packages/llm/llm/src/call-config.ts
+@@ -1,19 +1,21 @@
+ /**
+  * Conversation call configuration and freeze utilities. Provider routing,
+- * model, reasoning effort, and sampling values are request-header state that
++ * model, reasoning effort, speed, and sampling values are request-header state that
+  * can affect cache reuse; request waterfalls replace them and the loop logs
+  * changed snapshots instead of allowing silent per-call drift.
+  * @module dsh-llm/call-config
+  */
+ 
+-import type { GenerateOptions, LlmResolvedModelInfo, ReasoningEffortId } from './types.ts'
++import type { GenerateOptions, LlmResolvedModelInfo, ModelSpeed, ReasoningEffortId } from './types.ts'
+ 
+ /** Process-local identities of request objects assembled by dsh-agent-loop. */
+ const AGENT_LOOP_REQUESTS = new WeakSet<GenerateOptions>()
+ 
+-/** Concrete generation settings; omitted controls use the selected route's defaults. */
++/** Generation settings for the selected route. */
+ export interface LlmCallControls {
+   reasoningEffort?: ReasoningEffortId
++  /** Saved preference before preparation. Omission selects Standard on accelerated routes; other routes omit the field. */
++  speed?: ModelSpeed
+   temperature?: number
+   maxTokens?: number
+   stop?: string[]
+@@ -22,7 +24,7 @@ export interface LlmCallControls {
+ // TODO(call-config-shape): Revisit which fields are epoch-level for cache reuse
+ // and where provider-specific request options belong.
+ /**
+- * Provider, model, reasoning effort, and sampling scalars of one conversation's
++ * Provider, model, reasoning effort, speed, and sampling scalars of one conversation's
+  * requests. Every field maps 1:1 onto the same-named `GenerateOptions` field;
+  * the loop builds requests from the logged header rather than accepting these
+  * per call.
+@@ -68,6 +70,7 @@ export function callConfigEquals(a: LlmCallConfig, b: LlmCallConfig): boolean {
+     a.provider !== b.provider
+     || a.model !== b.model
+     || a.reasoningEffort !== b.reasoningEffort
++    || a.speed !== b.speed
+     || a.temperature !== b.temperature
+     || a.maxTokens !== b.maxTokens
+   ) return false
+diff --git a/packages/llm/llm/src/error.ts b/packages/llm/llm/src/error.ts
+index dbb8876aa0cec2ec90ac19531f931958c5e2f41e..04aae8eb531c159827e57b0238edb5673e827bb1 100644
+--- a/packages/llm/llm/src/error.ts
++++ b/packages/llm/llm/src/error.ts
+@@ -71,6 +71,7 @@ export const LLM_FAILURE_CODES = {
+   UNSUPPORTED_CONTENT: {},
+   UNSUPPORTED_OPTION: {},
+   UNSUPPORTED_REASONING_EFFORT: {},
++  UNSUPPORTED_SPEED: {},
+ } as const satisfies Readonly<Record<string, { readonly retryChoice?: true }>>
+ 
+ /** A failure code from {@link LLM_FAILURE_CODES}, or an unclassified provider HTTP status. */
+diff --git a/packages/llm/llm/src/index.ts b/packages/llm/llm/src/index.ts
+index d214f8d32d557effa104ff76647cc609cf2a0514..2aca390020163cc2e36b5341856cab93d5c1750c 100644
+--- a/packages/llm/llm/src/index.ts
++++ b/packages/llm/llm/src/index.ts
+@@ -22,6 +22,7 @@ import type {
+   LlmResolvedModelInfo,
+   LlmProviderInfo,
+   ModelModality,
++  ModelSpeed,
+   StreamChunk,
+   SystemPromptUpdate,
+   ToolSchema,
+@@ -58,6 +59,9 @@ export { BlockAssembler } from './assembler.ts'
+ export { callConfigEquals, isAgentLoopRequest, markAgentLoopRequest } from './call-config.ts'
+ export type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults, LlmCallControls } from './call-config.ts'
+ 
++/** Resolved route and speed captured at adapter dispatch for a one-shot stream. */
++export type LlmDispatchedRoute = Readonly<Pick<LlmCallConfig, 'provider' | 'model' | 'speed'>>
++
+ declare module '@deepseek-ai/cordis' {
+   interface Context {
+     llm: LlmRuntime
+@@ -698,6 +702,11 @@ export class LlmRuntime extends TypertRemoteService {
+     return modalities === undefined ? undefined : [...modalities]
+   }
+ 
++  private detachedSpeeds(speeds: readonly ModelSpeed[] | undefined): ModelSpeed[] | undefined {
++    if (speeds?.some(speed => speed !== 'standard')) return [...speeds]
++    return undefined
++  }
++
+   /**
+    * Discover models advertised by one registered provider. Catalog membership
+    * does not constrain core routing. Catalog-driven entry points may restrict
+@@ -724,6 +733,7 @@ export class LlmRuntime extends TypertRemoteService {
+       }
+       seen.add(model.id)
+       const inputModalities = this.detachedModalities(model.inputModalities)
++      const speeds = this.detachedSpeeds(model.speeds)
+       const badge = model.badge
+       return {
+         provider: model.provider,
+@@ -731,6 +741,7 @@ export class LlmRuntime extends TypertRemoteService {
+         name: model.name,
+         ...model.description === undefined ? {} : { description: model.description },
+         ...inputModalities === undefined ? {} : { inputModalities },
++        ...speeds === undefined ? {} : { speeds },
+         ...badge === undefined ? {} : {
+           badge: { text: typeof badge.text === 'string' ? badge.text : { ...badge.text }, tone: badge.tone },
+         },
+@@ -808,6 +819,7 @@ export class LlmRuntime extends TypertRemoteService {
+     // Capability metadata rides through: an explicit modality omission is
+     // negative capability downstream preflights act on (image admission).
+     const inputModalities = this.detachedModalities(resolved.inputModalities)
++    const speeds = this.detachedSpeeds(resolved.speeds)
+     // Widened: adapters derive this mode from catalog config, so the value is checked as a string.
+     const systemPromptUpdate: string | undefined = resolved.systemPromptUpdate
+     if (systemPromptUpdate !== undefined && systemPromptUpdate !== 'in-history') {
+@@ -838,6 +850,7 @@ export class LlmRuntime extends TypertRemoteService {
+       name: resolved.name,
+       ...resolved.description === undefined ? {} : { description: resolved.description },
+       ...inputModalities === undefined ? {} : { inputModalities },
++      ...speeds === undefined ? {} : { speeds },
+       ...context === undefined ? {} : { context: { contextWindow: context.contextWindow } },
+       ...defaultMaxTokens === undefined ? {} : { defaultMaxTokens },
+       ...resolved.systemPromptUpdate === undefined ? {} : { systemPromptUpdate: resolved.systemPromptUpdate },
+@@ -891,12 +904,13 @@ export class LlmRuntime extends TypertRemoteService {
+   /**
+    * Validate a conversation call config against its exact model capability and
+    * materialize adapter-configured defaults. Unsupported explicit efforts
+-   * reject before provider I/O; no clamping or aliasing is performed. This
+-   * standalone query does not bind a later dispatch; use {@link prepareCall}
++   * reject before provider I/O. Missing or unsupported speeds resolve to
++   * Standard on models with accelerated tiers and are omitted on other models.
++   * This standalone query does not bind a later dispatch; use {@link prepareCall}
+    * when logging and streaming must share one adapter registration.
+    * @param config - provider/model route and optional request controls.
+    * @param signal - optional cancellation for adapter-owned capability lookup.
+-   * @returns a detached config only when a default must be materialized.
++   * @returns the original config when unchanged, otherwise a copy with resolved controls.
+    */
+   async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig> {
+     return (await this.resolveCallFor(this.registration(config.provider), config, signal)).config
+@@ -941,6 +955,16 @@ export class LlmRuntime extends TypertRemoteService {
+         if (requested !== effective) resolvedConfig = { ...defaulted, reasoningEffort: effective }
+       }
+     }
++    const preference = config.speed
++    let speed: ModelSpeed | undefined
++    if (info.speeds !== undefined) {
++      speed = 'standard'
++      if (preference !== undefined && info.speeds.includes(preference)) speed = preference
++    }
++    if (speed !== preference) {
++      const { speed: _speed, ...otherControls } = resolvedConfig
++      resolvedConfig = { ...otherControls, ...speed === undefined ? {} : { speed } }
++    }
+     return {
+       config: resolvedConfig,
+       ...info.context === undefined ? {} : { context: info.context },
+@@ -1071,6 +1095,7 @@ export class LlmRuntime extends TypertRemoteService {
+   private async * adapterStream(
+     options: GenerateOptions,
+     prepared?: PreparedDispatch,
++    captureDispatch?: (route: LlmDispatchedRoute) => void,
+   ): AsyncGenerator<StreamChunk> {
+     let iterator: AsyncIterator<StreamChunk>
+     // The output cap sent to the adapter when it is below the request's.
+@@ -1097,11 +1122,12 @@ export class LlmRuntime extends TypertRemoteService {
+           'INVALID_PREPARED_CALL',
+         )
+       }
+-      const resolvedOptions = callConfigEquals(options, resolvedConfig)
+-        ? options
+-        : Object.isFrozen(options)
+-          ? deepFreeze({ ...options, ...resolvedConfig })
+-          : { ...options, ...resolvedConfig }
++      let resolvedOptions = options
++      if (!callConfigEquals(options, resolvedConfig)) {
++        const { speed: _speed, ...request } = options
++        resolvedOptions = { ...request, ...resolvedConfig }
++        if (Object.isFrozen(options)) deepFreeze(resolvedOptions)
++      }
+       // Files are never dispatched natively: every route receives handle text.
+       let projectedMessages: readonly RequestMessage[] = resolvedOptions.messages
+       if (projectedMessages.some(message => contentHasFile(message.content))) {
+@@ -1132,6 +1158,10 @@ export class LlmRuntime extends TypertRemoteService {
+       }
+       const stream = dispatch(this.forAdapter(projectedOptions, adapter))
+       iterator = stream[Symbol.asyncIterator]()
++      if (captureDispatch !== undefined) {
++        const { provider, model, speed } = resolvedConfig
++        captureDispatch(Object.freeze({ provider, model, ...speed === undefined ? {} : { speed } }))
++      }
+     } catch (error: unknown) {
+       yield adapterFailureChunk(error, options.signal)
+       return
+@@ -1185,15 +1215,33 @@ export class LlmRuntime extends TypertRemoteService {
+     return this.streamWithRegistration(options)
+   }
+ 
++  /**
++   * Stream a one-shot request and expose the route and speed selected for its
++   * adapter. Middleware can route the call before dispatch or supply chunks
++   * itself. In the latter case the dispatch record stays absent.
++   * @param options - request with route and speed preference before middleware.
++   * @returns the chunk stream and its dispatch record, available after adapter dispatch.
++   */
++  streamWithDispatch(
++    options: GenerateOptions,
++  ): { readonly chunks: AsyncIterable<StreamChunk>; readonly dispatched: LlmDispatchedRoute | undefined } {
++    let dispatched: LlmDispatchedRoute | undefined
++    return {
++      chunks: this.streamWithRegistration(options, undefined, (route) => { dispatched = route }),
++      get dispatched() { return dispatched },
++    }
++  }
++
+   private streamWithRegistration(
+     options: GenerateOptions,
+     prepared?: PreparedDispatch,
++    captureDispatch?: (route: LlmDispatchedRoute) => void,
+   ): AsyncIterable<StreamChunk> {
+     return this.ctx.waterfall(
+       this,
+       'llm/stream',
+       options,
+-      () => this.adapterStream(options, prepared),
++      () => this.adapterStream(options, prepared, captureDispatch),
+     )
+   }
+ }
+diff --git a/packages/llm/llm/src/types.ts b/packages/llm/llm/src/types.ts
+index e7f4db4e930169f6644cca4cfb4133a0eeda09a0..297c90e9c2dcab9698f64ec66f1c670baaed1cce 100644
+--- a/packages/llm/llm/src/types.ts
++++ b/packages/llm/llm/src/types.ts
+@@ -375,6 +375,9 @@ export interface LlmModelBadge {
+   tone: LlmModelBadgeTone
+ }
+ 
++/** Conversation speed tier supported by an exact model route. */
++export type ModelSpeed = 'standard' | 'fast' | 'ultrafast'
++
+ /** One adapter-discovered model; catalog membership is advisory, not request validation. */
+ export interface LlmModelInfo {
+   /** Provider route that owns this model entry. */
+@@ -387,6 +390,8 @@ export interface LlmModelInfo {
+   description?: string
+   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
+   inputModalities?: readonly ModelModality[]
++  /** Selectable speed tiers, including Standard, in display order. Absent on routes without accelerated speeds. */
++  speeds?: readonly ModelSpeed[]
+   /**
+    * Selector label advertised by catalog discovery; exact-route resolution
+    * omits it, and no model request or Session event carries it.
+@@ -584,6 +589,8 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
+   model: string
+   /** Adapter-owned reasoning effort selected for this exact model. */
+   reasoningEffort?: ReasoningEffortId
++  /** Speed preference for an unprepared call, or effective tier for a prepared call. */
++  speed?: ModelSpeed
+   /**
+    * Ordered conversation messages, exactly as the provider sees them. A
+    * loop-built request passes the derived history (dsh-agent-loop), whose
+diff --git a/packages/test-support/llm-replay/src/index.ts b/packages/test-support/llm-replay/src/index.ts
+index dd988bfa22a3a2820cd37ba6c255f67fcee70df4..9e5af8d05ec00fc7e86d54728932c65d352177e0 100644
+--- a/packages/test-support/llm-replay/src/index.ts
++++ b/packages/test-support/llm-replay/src/index.ts
+@@ -29,6 +29,7 @@ import type {
+   LlmProviderInfo,
+   LlmResolvedModelInfo,
+   ModelModality,
++  ModelSpeed,
+   ResolvedRetryPolicy,
+   RetryPolicyConfig,
+   StreamChunk,
+@@ -107,6 +108,8 @@ export interface ReplayModelConfig {
+    * {@link reasoningEfforts} or call resolution rejects the route.
+    */
+   defaultReasoningEffort?: string
++  /** Optional speed tiers advertised by this replay route. */
++  speeds?: readonly ModelSpeed[]
+   /** Optional in-history system prompt replacement for a keyless replay route. */
+   systemPromptUpdate?: SystemPromptUpdate
+   /** Optional mid-conversation tool declaration mode for a keyless replay route. */
+@@ -886,6 +889,7 @@ class ReplayAdapter extends LlmAdapter {
+       name: model.name ?? model.id,
+       ...model.description === undefined ? {} : { description: model.description },
+       ...model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] },
++      ...model.speeds === undefined ? {} : { speeds: [...model.speeds] },
+       ...model.badge === undefined ? {} : { badge: model.badge },
+     })))
+   }
+@@ -906,6 +910,7 @@ class ReplayAdapter extends LlmAdapter {
+       ...configuredModel?.contextWindow === undefined
+         ? {}
+         : { context: { contextWindow: configuredModel.contextWindow } },
++      ...configuredModel?.speeds === undefined ? {} : { speeds: [...configuredModel.speeds] },
+       ...configuredModel?.defaultMaxTokens === undefined
+         ? {}
+         : { defaultMaxTokens: configuredModel.defaultMaxTokens },
+@@ -1169,6 +1174,15 @@ function validateConfiguredModels(providers: ReplayProviderConfig[] | undefined)
+           + 'requires inputModalities to include "image"',
+         )
+       }
++      const speeds: unknown = model.speeds
++      if (speeds !== undefined && (!Array.isArray(speeds) || !speeds.includes('standard')
++        || speeds.length < 2 || speeds.length !== new Set(speeds).size
++        || speeds.some(speed => speed !== 'standard' && speed !== 'fast' && speed !== 'ultrafast'))) {
++        throw new Error(
++          `llm-replay: provider "${provider.id}" model "${model.id}" speeds `
++          + 'must list "standard" and at least one unique accelerated tier ("fast" or "ultrafast")',
++        )
++      }
+       const systemPromptUpdate: unknown = model.systemPromptUpdate
+       if (systemPromptUpdate !== undefined && systemPromptUpdate !== 'in-history') {
+         throw new Error(

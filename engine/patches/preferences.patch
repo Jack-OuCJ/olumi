@@ -1,0 +1,161 @@
+diff --git a/packages/client/ui-open-in-app/src/client/OpenInAppAction.tsx b/packages/client/ui-open-in-app/src/client/OpenInAppAction.tsx
+index 9fd66c50642e1bc5ff1dbc49036eab3cc40c2ce8..e3bcd6741099d8714b7c1bbad4f47d79f836ded5 100644
+--- a/packages/client/ui-open-in-app/src/client/OpenInAppAction.tsx
++++ b/packages/client/ui-open-in-app/src/client/OpenInAppAction.tsx
+@@ -16,8 +16,9 @@ export interface OpenInAppActionInjected extends OpenTargetReporter {
+     openInAppLaunch: ObservableSnapshot<OpenInAppLaunchState>
+     shortcuts: ObservableSnapshot<readonly ShortcutCatalogEntry[]>
+   }
++  keyedHooks: { workspaceChoice: (path: string) => ObservableSnapshot<string> }
+   launch: (appId: string, path: string) => Promise<OpenInAppOutcome>
+-  choose: (appId: string) => void
++  choose: (appId: string, path?: string) => void
+   iconUrl: (appId: string) => string
+ }
+ 
+@@ -35,7 +36,8 @@ export type OpenInAppActionProps =
+ export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element | null {
+   const { absolutePath, hostId, useOpenInAppApps, useOpenInAppChoice, t, launch, choose } = props
+   const available = useOpenInAppApps(apps => apps)
+-  const choice = useOpenInAppChoice(id => id)
++  const fallback = useOpenInAppChoice(id => id)
++  const choice = props.useWorkspaceChoice(absolutePath) || fallback
+   const operation = props.useOpenInAppLaunch(value => value)
+   const shortcut = props.useShortcuts(rows => rows.find(row => row.id === 'workspace.openLocal'))
+   const apps = (available ?? []).flatMap((id) => {
+@@ -48,7 +50,7 @@ export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element
+     if (preferred === undefined) return { kind: 'skipped' }
+     const id = gesture.kind === 'application' ? gesture.id : preferred.id
+     const outcome = await launch(id, absolutePath)
+-    if (outcome.kind === 'opened' && gesture.kind === 'application') choose(id)
++    if (outcome.kind === 'opened' && gesture.kind === 'application') choose(id, absolutePath)
+     return outcome
+   }, [absolutePath, choose, launch, preferred])
+   if (hostId !== undefined || preferred === undefined) return null
+diff --git a/packages/client/ui-open-in-app/src/client/context-menus.tsx b/packages/client/ui-open-in-app/src/client/context-menus.tsx
+index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..f4b6173c5b96e0975579c0796db024d21fbd23f4 100644
+--- a/packages/client/ui-open-in-app/src/client/context-menus.tsx
++++ b/packages/client/ui-open-in-app/src/client/context-menus.tsx
+@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
+ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
++import { workspaceMenu } from './workspace-menu.ts'
+ import type { OpenInAppController } from './controller.ts'
+ import { listedWorkingDirectory, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+ import type { OpenInAppPathController } from './open-path.ts'
+@@ -85,20 +86,7 @@ export function registerContextMenus(
+       return undefined
+     }
+   }
+-  ctx.effect(() => ctx.contextMenus.register({
+-    id: 'open-in-app.workspace', target: 'workspace', order: 200,
+-    resolve: async ({ path }, signal) => {
+-      await directories.load()
+-      signal.throwIfAborted()
+-      const manager = directories.apps.getSnapshot()?.find(id => ['finder', 'explorer', 'filemanager'].includes(id))
+-      return [{ id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: manager === undefined,
+-        failureLabel: t('path.revealError'),
+-        ...manager === undefined ? {} : { run: async () => {
+-          const outcome = await directories.launch(manager, path)
+-          report(outcome.kind === 'failed' ? { kind: 'failed', failure: 'revealError' } : outcome)
+-        } } }]
+-    },
+-  }), 'open-in-app: Workspace context menu')
++  ctx.effect(() => ctx.contextMenus.register(workspaceMenu(directories, t, report, fileManager)), 'open-in-app: Workspace context menu')
+   ctx.effect(() => ctx.contextMenus.register({
+     id: 'open-in-app.directory', target: 'directory', order: 100,
+     resolve: async ({ sessionId, path, hostId }, signal) => {
+diff --git a/packages/client/ui-open-in-app/src/client/controller.ts b/packages/client/ui-open-in-app/src/client/controller.ts
+index 9d2eba76cebae8d174a42e0027aded7fa312769b..9bf795bb065698d65cf845a8a36f41d12a952bd5 100644
+--- a/packages/client/ui-open-in-app/src/client/controller.ts
++++ b/packages/client/ui-open-in-app/src/client/controller.ts
+@@ -7,6 +7,7 @@ import {
+ } from '@deepseek-ai/dsh-host-open-in-app/shared'
+ 
+ import { APP_LABEL_KEY } from './applications.ts'
++import { WorkspacePreferences } from './workspace-preferences.ts'
+ import type { OpenInAppOutcome } from './outcome.ts'
+ 
+ /** Shared launch status for controls targeting the captured workspace path. */
+@@ -25,21 +26,23 @@ type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>
+ export class OpenInAppController {
+   /** Installed app ids in host menu order; null until the host answered. */
+   readonly apps: SnapshotStore<readonly string[] | null> = createSnapshotStore<readonly string[] | null>(null)
+-  /** Last chosen app id, or empty before the first choice, shared across sessions and browser restarts. */
+-  readonly choice: SnapshotStore<string> = createSnapshotStore<string>('', {
+-    persist: { name: 'dsh.open-in-app.choice' },
+-  })
++  private readonly preferences = new WorkspacePreferences()
++  /** Shared default for directories without an explicit choice. */
++  readonly choice = this.preferences.choice
++  /** Successful choices keyed by the directory captured at launch. */
++  readonly workspaceChoice = this.preferences.forDirectory
+ 
+   /** Current launch, shared by pointer and keyboard gestures. */
+   readonly operation = createSnapshotStore<OpenInAppLaunchState>({ phase: 'idle', path: null })
+ 
+   /**
+    * Resolve the remembered nameable installed application, with the button's first-app fallback.
++   * @param path - Local working directory, or absent for the shared default.
+    * @returns the installed app id, or undefined while unavailable.
+    */
+-  currentApp(): string | undefined {
++  currentApp(path?: string): string | undefined {
+     const apps = (this.apps.getSnapshot() ?? []).filter(id => APP_LABEL_KEY[id] !== undefined)
+-    const choice = this.choice.getSnapshot()
++    const choice = (path && this.workspaceChoice(path).getSnapshot()) || this.choice.getSnapshot()
+     return apps.includes(choice) ? choice : apps[0]
+   }
+ 
+@@ -63,9 +66,10 @@ export class OpenInAppController {
+   /**
+    * Remember one picked app id.
+    * @param appId - catalog id from the availability list.
++   * @param path - Directory of the successful launch, or absent to set only the shared default.
+    */
+-  choose(appId: string): void {
+-    if (this.operation.getSnapshot().phase !== 'busy') this.choice.set(appId)
++  choose(appId: string, path?: string): void {
++    if (this.operation.getSnapshot().phase !== 'busy') this.preferences.remember(appId, path)
+   }
+ 
+   /**
+diff --git a/packages/client/ui-open-in-app/src/client/index.ts b/packages/client/ui-open-in-app/src/client/index.ts
+index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..cde79f79b90d69a06bedcb1374e1e01d91697a96 100644
+--- a/packages/client/ui-open-in-app/src/client/index.ts
++++ b/packages/client/ui-open-in-app/src/client/index.ts
+@@ -80,7 +80,7 @@ export function apply(ctx: ClientContext): void {
+     const list = ctx.sessions.list.getSnapshot()
+     const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
+     const root = session === undefined ? undefined : listedWorkingDirectory(list, session.id)
+-    const appId = controller.currentApp()
++    const appId = controller.currentApp(root)
+     return root && appId !== undefined ? { appId, path: root } : undefined
+   }
+   ctx.effect(() => ctx.shortcuts.register({
+@@ -109,9 +109,10 @@ export function apply(ctx: ClientContext): void {
+       openInAppLaunch: controller.operation,
+       shortcuts: ctx.shortcuts.catalog,
+     },
++    keyedHooks: { workspaceChoice: controller.workspaceChoice },
+     launch: (appId, path) => controller.launch(appId, path),
+     report: announcement.report,
+-    choose: (appId) => { controller.choose(appId) },
++    choose: (appId, path) => { controller.choose(appId, path) },
+     iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`,
+   })
+   ctx.slots.inject('sidebar.right.tab.files.actions', () => ctx.slots.register({
+diff --git a/packages/client/ui-open-in-app/src/client/session-open-with.ts b/packages/client/ui-open-in-app/src/client/session-open-with.ts
+index 52c303be44ab05ef843d58eb4aaa9347b27ca630..143ef806901f4ddff5142f134e9d3d800d9b3550 100644
+--- a/packages/client/ui-open-in-app/src/client/session-open-with.ts
++++ b/packages/client/ui-open-in-app/src/client/session-open-with.ts
+@@ -37,7 +37,7 @@ export function registerSessionOpenWith(
+         icon: { key: 'open-in-app.application', src: `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}` },
+         run: async () => {
+           const outcome = await controller.launch(id, directory)
+-          if (outcome.kind === 'opened') controller.choose(id)
++          if (outcome.kind === 'opened') controller.choose(id, directory)
+           report(outcome)
+         },
+       })),

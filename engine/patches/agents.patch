@@ -1,0 +1,2219 @@
+diff --git a/packages/client/ui-settings-subagent/src/client/SubagentCard.tsx b/packages/client/ui-settings-subagent/src/client/SubagentCard.tsx
+index 023a622fdb319274a72b3ed1aabe464e5ab5401a..9b62f0c6d15ed17e77a9d378f59109e7daac9dd7 100644
+--- a/packages/client/ui-settings-subagent/src/client/SubagentCard.tsx
++++ b/packages/client/ui-settings-subagent/src/client/SubagentCard.tsx
+@@ -1,4 +1,4 @@
+-/** One settings card for Subagent delegation limits and model authorization. */
++/** One settings card for Subagent delegation limits, model authorization, and roles. */
+ 
+ import { useId } from 'react'
+ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+@@ -7,6 +7,7 @@ import { SettingsForm } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ import { formLabels } from './locales.ts'
+ import { SubagentLimitsFields } from './SubagentLimitsFields.tsx'
+ import { SubagentModelSelectionFields } from './SubagentModelSelectionFields.tsx'
++import { SubagentRoleFields } from './SubagentRoleFields.tsx'
+ import { subagentCardShell, type SubagentCardFace } from './subagent-card-controller.ts'
+ import css from './SubagentCard.module.css'
+ 
+@@ -48,6 +49,15 @@ export function SubagentCard(props: SubagentCardProps) {
+           </section>
+         )
+         : null}
++      {models.available
++        ? (
++          <section className={css.section} aria-labelledby={`${headingId}-roles`}>
++            <h3 className={css.heading} id={`${headingId}-roles`}>{t('subagentRolesTitle')}</h3>
++            <SubagentRoleFields t={t} rows={models.roles} models={models.roleModels}
++              disabled={!models.writable || state.saving} actions={props.roleActions} />
++          </section>
++        )
++        : null}
+     </SettingsForm>
+   )
+ }
+diff --git a/packages/client/ui-settings-subagent/src/client/SubagentDefaultModelField.module.css b/packages/client/ui-settings-subagent/src/client/SubagentDefaultModelField.module.css
+index 9e1aba8b1200df5f59267469c7d27dcc079b88d0..7c65bf1dd353cea49762a7f5ee0a92e2ac366ed7 100644
+--- a/packages/client/ui-settings-subagent/src/client/SubagentDefaultModelField.module.css
++++ b/packages/client/ui-settings-subagent/src/client/SubagentDefaultModelField.module.css
+@@ -21,6 +21,11 @@
+   cursor: pointer;
+ }
+ 
++.select[data-fill] {
++  width: 100%;
++  justify-content: space-between;
++}
++
+ .select:focus-visible {
+   outline: none;
+   border-color: var(--dsw-alias-state-business-primary);
+diff --git a/packages/client/ui-settings-subagent/src/client/SubagentModelSelectionFields.tsx b/packages/client/ui-settings-subagent/src/client/SubagentModelSelectionFields.tsx
+index a70c2b5a4eea266547f1ec3bbe0e6d376587bff0..0cece78dbb62d4b819bf784874c3e3d1feaacae0 100644
+--- a/packages/client/ui-settings-subagent/src/client/SubagentModelSelectionFields.tsx
++++ b/packages/client/ui-settings-subagent/src/client/SubagentModelSelectionFields.tsx
+@@ -176,7 +176,9 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
+               </fieldset>
+             )
+             : state.catalogStatus === 'ready' && <p className={css.notice}>{t('subagentModelSelectionEmpty')}</p>}
+-          {state.catalogStatus === 'ready' && state.invalid ? <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p> : null}
++          {state.catalogStatus === 'ready' && state.missingAllowedModel && (
++            <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p>
++          )}
+         </div>
+       )}
+       {state.conflicted
+diff --git a/packages/client/ui-settings-subagent/src/client/locales.ts b/packages/client/ui-settings-subagent/src/client/locales.ts
+index 94376708efd5f80bfe665cf4842e5a51aadcde1e..18d7b98ed24b67326ab7aa8af111b6288f0cdd71 100644
+--- a/packages/client/ui-settings-subagent/src/client/locales.ts
++++ b/packages/client/ui-settings-subagent/src/client/locales.ts
+@@ -1,9 +1,11 @@
+ /** Locale bundles for the Subagent settings page. */
+ 
+ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import { roleCopy, type SubagentRoleLocaleKey } from './locales/roles.ts'
+ 
+ /** Locale keys the page renders. */
+ export type SubagentSettingsLocaleKey =
++  | SubagentRoleLocaleKey
+   | 'overridden' | 'reset' | 'readOnly' | 'unavailable'
+   | 'save' | 'saving' | 'saveFailed'
+   | 'subagentTitle' | 'subagentDescription' | 'subagentLimitsTitle'
+@@ -24,6 +26,7 @@ export type SubagentSettingsLocaleKey =
+ 
+ /** English copy. */
+ export const en: Record<SubagentSettingsLocaleKey, string> = {
++  ...roleCopy.en,
+   overridden: 'Overridden',
+   reset: 'Reset to default',
+   readOnly: 'This deployment stores settings read-only.',
+@@ -66,6 +69,7 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
+ 
+ /** Simplified Chinese copy. */
+ export const zh: Record<SubagentSettingsLocaleKey, string> = {
++  ...roleCopy.zh,
+   overridden: '已覆盖',
+   reset: '恢复默认',
+   readOnly: '本部署的设置为只读。',
+@@ -117,6 +121,7 @@ export function formLabels(t: (key: SubagentSettingsLocaleKey) => string): Setti
+ 
+ /** Japanese copy, checked against the English keys. */
+ export const ja = {
++  ...roleCopy.ja,
+   'overridden': '上書き済み',
+   'reset': 'デフォルトに戻す',
+   'readOnly': 'このデプロイメントでは設定は読み取り専用で保存されます。',
+@@ -159,6 +164,7 @@ export const ja = {
+ 
+ /** Spanish dictionary, checked against the English keys. */
+ export const es = {
++  ...roleCopy.es,
+   overridden: 'Anulado',
+   reset: 'Restablecer los valores predeterminados',
+   readOnly: 'Esta implementación almacena configuraciones de solo lectura.',
+@@ -201,6 +207,7 @@ export const es = {
+ 
+ /** French dictionary, checked against the English keys. */
+ export const fr = {
++  ...roleCopy.fr,
+   overridden: 'Remplacé',
+   reset: 'Réinitialiser aux valeurs par défaut',
+   readOnly: 'Ce déploiement stocke les paramètres en lecture seule.',
+@@ -243,6 +250,7 @@ export const fr = {
+ 
+ /** German dictionary, checked against the English keys. */
+ export const de = {
++  ...roleCopy.de,
+   overridden: 'Überschrieben',
+   reset: 'Auf Standard zurücksetzen',
+   readOnly: 'Diese Bereitstellung speichert Einstellungen schreibgeschützt.',
+@@ -285,6 +293,7 @@ export const de = {
+ 
+ /** Russian dictionary, checked against the English keys. */
+ export const ru = {
++  ...roleCopy.ru,
+   overridden: 'Переопределено',
+   reset: 'Вернуть значение по умолчанию',
+   readOnly: 'В этом развертывании настройки доступны только для чтения.',
+@@ -327,6 +336,7 @@ export const ru = {
+ 
+ /** Portuguese dictionary, checked against the English keys. */
+ export const pt = {
++  ...roleCopy.pt,
+   overridden: 'Substituído',
+   reset: 'Redefinir para o padrão',
+   readOnly: 'Esta implantação armazena configurações somente leitura.',
+diff --git a/packages/client/ui-settings-subagent/src/client/subagent-card-controller.ts b/packages/client/ui-settings-subagent/src/client/subagent-card-controller.ts
+index b2ba18e8c6a18349b7d50688564ebddec01ac59d..c3d16db616e3a66005b6370ae23996b5e4e07367 100644
+--- a/packages/client/ui-settings-subagent/src/client/subagent-card-controller.ts
++++ b/packages/client/ui-settings-subagent/src/client/subagent-card-controller.ts
+@@ -15,6 +15,7 @@ export interface SubagentCardFace {
+   toggleModel: SubagentModelSelectionCardFace['toggleModel']
+   selectDefault: SubagentModelSelectionCardFace['selectDefault']
+   retryCatalog: SubagentModelSelectionCardFace['retryCatalog']
++  roleActions: SubagentModelSelectionCardFace['roleActions']
+   /** Save valid drafts through their owning namespace controllers. */
+   save: () => void
+   /** Discard both drafts without changing persisted settings. */
+@@ -61,6 +62,7 @@ export function subagentCardFace(
+     toggleModel: models.toggleModel,
+     selectDefault: models.selectDefault,
+     retryCatalog: models.retryCatalog,
++    roleActions: models.roleActions,
+     save: () => {
+       const limitState = limits.hooks.subagentLimitsCard.getSnapshot()
+       const modelState = models.hooks.subagentModelSelectionCard.getSnapshot()
+diff --git a/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts b/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts
+index 933eb0c27b27f195666d1852585dbcac5b2a845c..f020af9978ceca41c9f2eb97f65e1caadb220780 100644
+--- a/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts
++++ b/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts
+@@ -1,9 +1,11 @@
+-/** Staged editor for the Host-owned subagent default route and model allowlist. */
++/** Staged editor for the Host-owned subagent model settings and custom roles. */
+ 
+ import type { Context as ClientContext } from '@deepseek-ai/cordis'
+ import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import type { SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import type { SubagentRole, SubagentRoleActions, SubagentRoleModelCandidate, SubagentRoleRow } from './subagent-role-draft.ts'
++import { SubagentRoleEditor } from './subagent-role-editor.ts'
+ 
+ /** Namespace of the Host-owned subagent model-selection preference. */
+ export const SUBAGENT_MODEL_SELECTION_NS = 'subagent-model-selection-settings'
+@@ -22,6 +24,8 @@ export interface SubagentModelSelectionSettings {
+   allowedModels: AllowedSubagentModel[]
+   /** Route for children started without route fields; omission inherits the parent route. */
+   defaultModel?: AllowedSubagentModel
++  /** Custom roles available independently of the model-selection switch. */
++  roles?: readonly SubagentRole[]
+ }
+ 
+ /** One catalog row joined with a stored route that may no longer be advertised. */
+@@ -54,6 +58,12 @@ export interface SubagentModelSelectionCardState extends SettingsFormShell {
+   catalogPartial: boolean
+   /** Whether a newer Host revision invalidated the current draft. */
+   conflicted: boolean
++  /** Whether the enabled allowlist currently needs at least one selected model. */
++  missingAllowedModel: boolean
++  /** Staged custom roles, including validation feedback and retained unavailable bindings. */
++  roles: readonly SubagentRoleRow[]
++  /** Currently advertised and allowed role model choices. */
++  roleModels: readonly SubagentRoleModelCandidate[]
+ }
+ 
+ /** Registration-side face for the subagent model-selection card. */
+@@ -70,9 +80,11 @@ export interface SubagentModelSelectionCardFace {
+   selectDefault: (key: string | undefined) => void
+   /** Retry the adapter directory. */
+   retryCatalog: () => void
+-  /** Persist the switch and exact routes as one revision-fenced mutation. */
++  /** Stage custom role edits in this same settings draft. */
++  roleActions: SubagentRoleActions
++  /** Persist model and role changes in one revision-fenced mutation. */
+   save: () => void
+-  /** Drop the staged enabled state and route choices. */
++  /** Discard all staged settings in this namespace. */
+   discard: () => void
+ }
+ 
+@@ -140,11 +152,27 @@ function sameRoutes(left: readonly AllowedSubagentModel[], right: readonly Allow
+ /** Bridges one configuration form and the live adapter directory onto a staged card. */
+ export class SubagentModelSelectionCardController {
+   private catalogGroups: readonly ModelProviderGroup[] = []
+-  private catalogPartial = false
++  private catalogFailedProviders: ReadonlySet<string> = new Set()
+   private catalogStatus: SubagentModelSelectionCardState['catalogStatus'] = 'idle'
+   private draftEnabled: boolean | undefined
+   private draftRoutes: Map<string, AllowedSubagentModel> | undefined
+   private draftDefault: AllowedSubagentModel | undefined
++  private readonly roles = new SubagentRoleEditor({
++    current: () => this.scope.getSnapshot().value?.roles ?? [],
++    writable: () => this.canEdit(),
++    beginDraft: () => { this.beginDraft() },
++    publishEdit: () => {
++      this.failed = false
++      this.publish()
++    },
++    catalog: () => ({
++      groups: this.catalogGroups,
++      ready: this.catalogStatus === 'ready',
++      failedProviders: this.catalogFailedProviders,
++      allowed: this.enabled() ? this.selected() : undefined,
++    }),
++    modelKey: subagentModelKey,
++  })
+   private draftRevision: number | undefined
+   private saving = false
+   private failed = false
+@@ -168,7 +196,7 @@ export class SubagentModelSelectionCardController {
+     this.unsubscribe = scope.subscribe(() => {
+       if (!this.saving && this.draftRoutes !== undefined
+         && this.scope.getSnapshot().revision !== this.draftRevision) {
+-        if (this.matchesHost()) this.clearDraft()
++        if (this.matchesHost()) this.clearDraft(true)
+         else this.conflicted = true
+       }
+       if (this.catalogWanted()) void this.loadCatalog()
+@@ -196,6 +224,7 @@ export class SubagentModelSelectionCardController {
+       toggleModel: (key) => { this.toggleModel(key) },
+       selectDefault: (key) => { this.selectDefault(key) },
+       retryCatalog: () => { void this.loadCatalog() },
++      roleActions: this.roles.actions(),
+       save: () => { void this.save() },
+       discard: () => { this.discard() },
+     }
+@@ -214,12 +243,16 @@ export class SubagentModelSelectionCardController {
+     return this.draftRoutes === undefined ? this.currentDefault() : this.draftDefault
+   }
+ 
+-  private matchesHost(): boolean {
++  private matchesHostModels(): boolean {
+     return this.currentEnabled() === this.enabled()
+       && sameRoutes(this.currentRoutes(), this.desiredRoutes())
+       && sameDefault(this.currentDefault(), this.desiredDefault())
+   }
+ 
++  private matchesHost(): boolean {
++    return this.matchesHostModels() && this.roles.matchesHost()
++  }
++
+   /** The default-route choice is always shown, so the catalog loads once the form is ready. */
+   private catalogWanted(): boolean {
+     return this.catalogStatus === 'idle' && this.scope.getSnapshot().status === 'ready'
+@@ -245,6 +278,7 @@ export class SubagentModelSelectionCardController {
+         snapshot.value?.allowedModels.map(route => [subagentModelKey(route), { ...route }]) ?? [],
+       )
+       this.draftDefault = this.currentDefault()
++      this.roles.beginDraft()
+       this.draftRevision = snapshot.revision
+     }
+     return this.draftRoutes
+@@ -281,7 +315,13 @@ export class SubagentModelSelectionCardController {
+     this.publish()
+   }
+ 
+-  private clearDraft(): void {
++  private canEdit(): boolean {
++    const { status, writable } = this.scope.getSnapshot()
++    return !this.disposed && status === 'ready' && writable && !this.saving
++  }
++
++  private clearDraft(landed = false): void {
++    this.roles.clearDraft(landed)
+     this.draftEnabled = undefined
+     this.draftRoutes = undefined
+     this.draftDefault = undefined
+@@ -321,8 +361,10 @@ export class SubagentModelSelectionCardController {
+     const desiredEnabled = this.enabled()
+     const desired = this.desiredRoutes()
+     const desiredDefault = this.desiredDefault()
+-    if (this.disposed || snapshot.status !== 'ready' || !snapshot.writable || this.saving
+-      || this.matchesHost() || (desiredEnabled && desired.length === 0)) return
++    const roles = this.roles.prepareSave()
++    const modelsChanged = !this.matchesHostModels()
++    if (!this.canEdit() || (!modelsChanged && roles.operations.length === 0) || (desiredEnabled && desired.length === 0)
++      || roles.invalid) return
+     if (this.draftRoutes !== undefined && snapshot.revision !== this.draftRevision) {
+       this.conflicted = true
+       this.publish()
+@@ -334,23 +376,22 @@ export class SubagentModelSelectionCardController {
+     this.conflicted = false
+     this.publish()
+     await this.scope.mutate([
+-      { op: 'set', path: ['enabled'], value: desiredEnabled },
+-      {
+-        op: 'set',
+-        path: ['allowedModels'],
+-        value: desired.map(route => ({ provider: route.provider, model: route.model })),
+-      },
++      ...modelsChanged ? [
++        { op: 'set' as const, path: ['enabled'], value: desiredEnabled },
++        { op: 'set' as const, path: ['allowedModels'], value: desired.map(route => ({ ...route })) },
++      ] : [],
+       ...sameDefault(this.currentDefault(), desiredDefault)
+         ? []
+         : [desiredDefault === undefined
+           ? { op: 'unset' as const, path: ['defaultModel'] }
+           : { op: 'set' as const, path: ['defaultModel'], value: { ...desiredDefault } }],
++      ...roles.operations,
+     ], this.draftRevision)
+     if (generation !== this.saveGeneration) return
+     const landed = this.matchesHost()
+     this.saving = false
+     this.failed = !landed
+-    if (landed) this.clearDraft()
++    if (landed) this.clearDraft(true)
+     this.publish()
+   }
+ 
+@@ -359,7 +400,7 @@ export class SubagentModelSelectionCardController {
+     if (this.disposed) return
+     this.catalogGeneration += 1
+     this.catalogStatus = 'idle'
+-    this.catalogPartial = false
++    this.catalogFailedProviders = new Set()
+     if (this.catalogWanted()) void this.loadCatalog()
+     else this.publish()
+   }
+@@ -370,6 +411,7 @@ export class SubagentModelSelectionCardController {
+     this.saveGeneration += 1
+     this.saving = false
+     this.clearDraft()
++    this.roles.resetKeys()
+     this.catalogGroups = []
+     this.refreshCatalog()
+   }
+@@ -378,13 +420,13 @@ export class SubagentModelSelectionCardController {
+     if (this.disposed || this.catalogStatus === 'loading') return
+     const generation = this.catalogGeneration
+     this.catalogStatus = 'loading'
+-    this.catalogPartial = false
++    this.catalogFailedProviders = new Set()
+     this.publish()
+     const response = await this.ctx.remote.models.catalog()
+     if (generation !== this.catalogGeneration) return
+     if (response.ok) {
+       this.catalogGroups = response.value.groups
+-      this.catalogPartial = response.value.failures.length > 0
++      this.catalogFailedProviders = new Set(response.value.failures.map(failure => failure.id))
+       this.catalogStatus = 'ready'
+     } else {
+       this.catalogStatus = 'error'
+@@ -394,14 +436,15 @@ export class SubagentModelSelectionCardController {
+ 
+   private projection(): SubagentModelSelectionCardState {
+     const snapshot = this.scope.getSnapshot()
+-    const desired = this.desiredRoutes()
+     const desiredDefault = this.desiredDefault()
+     const enabled = this.enabled()
++    const missingAllowedModel = enabled && this.selected().size === 0
++    const roleState = this.roles.projection()
+     return {
+       available: snapshot.status === 'ready',
+       writable: snapshot.writable,
+       dirty: !this.matchesHost(),
+-      invalid: enabled && desired.length === 0,
++      invalid: missingAllowedModel || roleState.invalid,
+       saving: this.saving,
+       failed: this.failed,
+       enabled,
+@@ -409,8 +452,11 @@ export class SubagentModelSelectionCardController {
+       defaultCandidates: this.defaultCandidates(),
+       defaultKey: desiredDefault === undefined ? undefined : subagentModelKey(desiredDefault),
+       catalogStatus: this.catalogStatus,
+-      catalogPartial: this.catalogPartial,
++      catalogPartial: this.catalogFailedProviders.size > 0,
+       conflicted: this.conflicted,
++      missingAllowedModel,
++      roles: roleState.roles,
++      roleModels: roleState.roleModels,
+     }
+   }
+ 
+diff --git a/packages/subagent/subagent-acp/src/index.ts b/packages/subagent/subagent-acp/src/index.ts
+index a99c0c2210eac8a73fb246215132a813df492bb7..540c29a7e3e46d450e6d8fa091b16e56a10e9a05 100644
+--- a/packages/subagent/subagent-acp/src/index.ts
++++ b/packages/subagent/subagent-acp/src/index.ts
+@@ -1,7 +1,7 @@
+ /**
+  * Out-of-process ACP subagent backend. Each child has its own process, session, model, and
+- * tools, so it shares no Cordis context and advertises no parent-enforced start capabilities;
+- * the subagent service supplies the captured child working directory. This plugin uses
++ * tools, so it shares no Cordis context. The subagent service supplies the captured
++ * working directory and any local execution policy. This plugin uses
+  * named exports only; a default would hide its
+  * loader metadata (see `docs/postmortem/0001-acp-default-export-drops-inject.md`).
+  * @module @deepseek-ai/dsh-subagent-acp
+@@ -14,7 +14,7 @@ import type {
+   SubagentCapabilities,
+   SubagentProvider,
+ } from '@deepseek-ai/dsh-subagent'
+-import { assertUsableCwd, NO_START_CAPABILITIES } from '@deepseek-ai/dsh-subagent'
++import { assertUsableCwd, subagentEnvironment, subprocessCapabilities } from '@deepseek-ai/dsh-subagent'
+ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+ import { acpConfigurationFailure, type AcpRunSpec, DEFAULT_DISPOSE_EOF_GRACE_MS, DEFAULT_DISPOSE_GRACE_MS, type PermissionPolicy, startAcpRun } from './run.ts'
+ 
+@@ -72,9 +72,13 @@ function assertPositiveFinite(name: string, value: number): void {
+ 
+ type ResolvedConfig = Required<Config>
+ 
+-/** The ACP child chooses its own model, preset, and delegation policy. */
++/**
++ * ACP owns its own session options. Only a local subprocess can apply Host execution policy.
++ */
+ class AcpProvider implements SubagentProvider {
+-  readonly capabilities: SubagentCapabilities = NO_START_CAPABILITIES
++  get capabilities(): SubagentCapabilities {
++    return subprocessCapabilities(this.ctx.subprocess.supportsLocalExecutionEnv)
++  }
+   // Context contract: an out-of-process ACP child starts fresh — no parent conversation crosses the process boundary.
+   readonly inheritsParentContext = false
+ 
+@@ -97,7 +101,7 @@ class AcpProvider implements SubagentProvider {
+       args: this.config.args,
+       cwd,
+       permission: this.config.permission,
+-      env: this.config.env,
++      env: subagentEnvironment(this.config.env, request.executionEnv),
+       disposeEofGraceMs: this.config.disposeEofGraceMs,
+       disposeGraceMs: this.config.disposeGraceMs,
+       spawn: spec => this.ctx.subprocess.spawn(spec),
+diff --git a/packages/subagent/subagent-acp/src/run.ts b/packages/subagent/subagent-acp/src/run.ts
+index 238cafd8d86ac7aa896c51b857d97b94afa647f2..4124aff99648771b364e9b56e01b04135b6e9afe 100644
+--- a/packages/subagent/subagent-acp/src/run.ts
++++ b/packages/subagent/subagent-acp/src/run.ts
+@@ -40,15 +40,11 @@ export interface AcpRunSpec {
+   /** How to auto-answer the child's permission prompts. */
+   permission: PermissionPolicy
+   /**
+-   * Extra environment variables to ADD for the child (e.g. the child harness's
+-   * `DEEPSEEK_API_KEY`). Merged on top of the subprocess seam's scrubbed
+-   * parent env. A value here is forwarded even if its name matches the
+-   * credential-scrub pattern (an explicit opt-in for the child's own creds).
+-   * Explicit `DSH_*` entries are deployment-owned facts for the child harness
+-   * (e.g. `DSH_PERMISSION_MODE`); they simply merge after the scrub that
+-   * dropped their stale ambient namesakes.
++   * Configured entries with local policy applied. Strings override the scrubbed
++   * parent environment, including explicit child credentials and `DSH_*` facts;
++   * undefined removes an inherited variable.
+    */
+-  env: Record<string, string>
++  env: NodeJS.ProcessEnv
+   /**
+    * Grace period (ms) for the child's EOF-driven quiesce in
+    * {@link SubagentRun.dispose} — the window to flush persistence and tear down
+diff --git a/packages/subagent/subagent-claude-code/src/index.ts b/packages/subagent/subagent-claude-code/src/index.ts
+index c594e9706b23e555a1bc8f5c68310c3467188af5..e5c716d4dbaa0bf03026459d313a55d08128e0d1 100644
+--- a/packages/subagent/subagent-claude-code/src/index.ts
++++ b/packages/subagent/subagent-claude-code/src/index.ts
+@@ -11,7 +11,7 @@ import z from '@deepseek-ai/schemastery'
+ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+ import {
+   assertPositiveFinite,
+-  NO_START_CAPABILITIES,
++  subprocessCapabilities,
+   assertUsableCwd,
+   type ResolvedSubagentStartRequest,
+   type SubagentCapabilities,
+@@ -71,7 +71,9 @@ type ResolvedConfig = Omit<Required<Config>, 'model'> & Pick<Config, 'model'>
+ /* jscpd:ignore-start -- Cordis registration and shared-seam plumbing mirror
+  * the Codex sibling; each product's lifecycle remains package-private. */
+ class ClaudeCodeProvider implements SubagentProvider {
+-  readonly capabilities: SubagentCapabilities = NO_START_CAPABILITIES
++  get capabilities(): SubagentCapabilities {
++    return subprocessCapabilities(this.ctx.subprocess.supportsLocalExecutionEnv)
++  }
+   readonly inheritsParentContext = false
+ 
+   constructor(
+@@ -97,13 +99,16 @@ class ClaudeCodeProvider implements SubagentProvider {
+       )
+       throw failure
+     }
++    // The SDK callback must use the same local process owner even if a service reloads.
++    const subprocess = this.ctx.subprocess
+     const spec: ClaudeCodeRunSpec = {
+       cwd,
+       ...this.config.model === undefined ? {} : { model: this.config.model },
+       permissionMode: this.config.permissionMode,
+       env: this.config.env,
++      executionEnv: request.executionEnv,
+       disposeGraceMs: this.config.disposeGraceMs,
+-      spawn: spawnSpec => this.ctx.subprocess.spawn(spawnSpec),
++      spawn: spawnSpec => subprocess.spawn(spawnSpec),
+       onError: (error, stopReason) => {
+         this.ctx.logger.warn(
+           `subagent-claude-code "${this.name}": child run failed (${stopReason}): %o`,
+diff --git a/packages/subagent/subagent-claude-code/src/process.ts b/packages/subagent/subagent-claude-code/src/process.ts
+index b610c5bb7be7d1cebfc7769cb3e6094a99c21cc4..a0c596fa6e7b4c36822f5f4a4fe62c33f4f2781a 100644
+--- a/packages/subagent/subagent-claude-code/src/process.ts
++++ b/packages/subagent/subagent-claude-code/src/process.ts
+@@ -6,6 +6,7 @@
+  */
+ 
+ import { EventEmitter } from 'node:events'
++import { subagentEnvironment } from '@deepseek-ai/dsh-subagent'
+ import type {
+   SpawnedProcess,
+   SpawnOptions,
+@@ -41,11 +42,13 @@ export function sdkEnvironmentOverlay(
+  * Translate one official SDK spawn request to the shared process owner.
+  * @param options - command, arguments, workspace, environment, and forwarded signal from the SDK.
+  * @param graceMs - managed-range termination grace.
++ * @param policy - local changes applied after SDK composition, or undefined to keep the SDK environment.
+  * @returns the fully explicit shared subprocess request.
+  */
+ export function claudeSpawnSpec(
+   options: SpawnOptions,
+   graceMs: number,
++  policy?: Readonly<NodeJS.ProcessEnv>,
+ ): SubprocessSpawnSpec {
+   if (options.cwd === undefined || options.cwd.length === 0) {
+     throw new Error('subagent-claude-code: SDK spawn request omitted its workspace')
+@@ -56,7 +59,7 @@ export function claudeSpawnSpec(
+     stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' },
+     graceMs,
+     signal: options.signal,
+-    env: sdkEnvironmentOverlay(options.env),
++    env: subagentEnvironment(sdkEnvironmentOverlay(options.env), policy),
+   }
+ }
+ 
+diff --git a/packages/subagent/subagent-claude-code/src/run.ts b/packages/subagent/subagent-claude-code/src/run.ts
+index cba4596cb0313c0aeeb008943c9031dc3655c75d..cc70e21efc2f1791ba5990a3e82a491b0f1b47b2 100644
+--- a/packages/subagent/subagent-claude-code/src/run.ts
++++ b/packages/subagent/subagent-claude-code/src/run.ts
+@@ -19,6 +19,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import type { SessionId } from '@deepseek-ai/dsh-session'
+ import {
++  completeSubagentEnvironment,
+   settleRunResult,
+   subprocessRunHandle,
+   type SubagentResult,
+@@ -156,6 +157,8 @@ export interface ClaudeCodeRunSpec {
+   readonly permissionMode: ClaudeCodePermissionMode
+   /** Explicit deployment/test environment layered after shared scrubbing. */
+   readonly env: Record<string, string>
++  /** Optional Host policy applied to both the SDK input and the CLI process. */
++  readonly executionEnv?: Readonly<NodeJS.ProcessEnv> | undefined
+   /** Subprocess termination grace passed to the shared managed-range owner. */
+   readonly disposeGraceMs: number
+   /** Shared subprocess service spawn operation. */
+@@ -326,7 +329,7 @@ export function claudeQueryOptions(
+     abortController: controller,
+     cwd: spec.cwd,
+     ...spec.model === undefined ? {} : { model: spec.model },
+-    env: { ...scrubbedParentEnv(), ...spec.env },
++    env: completeSubagentEnvironment({ ...scrubbedParentEnv(), ...spec.env }, spec.executionEnv),
+     persistSession: false,
+     disallowedTools: spec.permissionMode === 'plan'
+       ? ['AskUserQuestion', 'ExitPlanMode']
+@@ -368,7 +371,7 @@ export function claudeQueryOptions(
+     },
+     supportedDialogKinds: SUPPORTED_UNATTENDED_DIALOG_KINDS,
+     spawnClaudeCodeProcess: (options: SpawnOptions) => {
+-      const child = spec.spawn(claudeSpawnSpec(options, spec.disposeGraceMs))
++      const child = spec.spawn(claudeSpawnSpec(options, spec.disposeGraceMs, spec.executionEnv))
+       const process = new ManagedClaudeCodeProcess(child)
+       capture(child, process)
+       return process
+diff --git a/packages/subagent/subagent-codex/src/index.ts b/packages/subagent/subagent-codex/src/index.ts
+index 5fbd8cb042cc47cbf8c2ee4a3c56c64ecf9f581b..0e65b48d72abe27a651cc00761e1614820d8b44f 100644
+--- a/packages/subagent/subagent-codex/src/index.ts
++++ b/packages/subagent/subagent-codex/src/index.ts
+@@ -11,7 +11,8 @@ import z from '@deepseek-ai/schemastery'
+ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+ import {
+   assertPositiveFinite,
+-  NO_START_CAPABILITIES,
++  subagentEnvironment,
++  subprocessCapabilities,
+   assertUsableCwd,
+   type ResolvedSubagentStartRequest,
+   type SubagentCapabilities,
+@@ -61,7 +62,9 @@ export const Config: z<Config> = z.object({
+ type ResolvedConfig = Omit<Required<Config>, 'model'> & Pick<Config, 'model'>
+ 
+ class CodexProvider implements SubagentProvider {
+-  readonly capabilities: SubagentCapabilities = NO_START_CAPABILITIES
++  get capabilities(): SubagentCapabilities {
++    return subprocessCapabilities(this.ctx.subprocess.supportsLocalExecutionEnv)
++  }
+   readonly inheritsParentContext = false
+ 
+   constructor(
+@@ -86,7 +89,7 @@ class CodexProvider implements SubagentProvider {
+       cwd,
+       ...this.config.model === undefined ? {} : { model: this.config.model },
+       permissionMode: this.config.permissionMode,
+-      env: this.config.env,
++      env: subagentEnvironment(this.config.env, request.executionEnv),
+       disposeGraceMs: this.config.disposeGraceMs,
+       spawn: spawnSpec => this.ctx.subprocess.spawn(spawnSpec),
+       onError: (error, stopReason) => {
+diff --git a/packages/subagent/subagent-codex/src/run.ts b/packages/subagent/subagent-codex/src/run.ts
+index 71dc39c2f239c3fa97bde3b6604c6697c3d5a049..217899fcd4a04ae20db170e8b9fe006ee9128884 100644
+--- a/packages/subagent/subagent-codex/src/run.ts
++++ b/packages/subagent/subagent-codex/src/run.ts
+@@ -144,8 +144,8 @@ export interface CodexRunSpec {
+   readonly model?: string
+   /** Profile-selected native non-interactive permission mode. */
+   readonly permissionMode: CodexPermissionMode
+-  /** Explicit deployment/test environment layered after the shared scrub. */
+-  readonly env: Record<string, string>
++  /** Deployment settings with local policy applied; undefined removes an inherited variable. */
++  readonly env: NodeJS.ProcessEnv
+   /** Subprocess termination grace passed to the shared managed-range owner. */
+   readonly disposeGraceMs: number
+   /** Shared subprocess service spawn operation. */
+diff --git a/packages/subagent/subagent-dsh-sdk/src/index.ts b/packages/subagent/subagent-dsh-sdk/src/index.ts
+index 3868c4245252f6feb854d2403661332efd1930b0..323a8234715fbae12ab9f881900fa12eaf98ebb9 100644
+--- a/packages/subagent/subagent-dsh-sdk/src/index.ts
++++ b/packages/subagent/subagent-dsh-sdk/src/index.ts
+@@ -1,6 +1,7 @@
+ /**
+  * Runs each child in a separate process over SDK stdio JSON-RPC. Only provider, model, reasoning and
+- * maxTokens overrides are supported. Keep named exports so the Loader sees the plugin metadata.
++ * maxTokens overrides are supported. The child inherits the parent's speed preference and origin directory,
++ * starting in the directory selected by the subagent service. Keep named exports for the Loader.
+  * @see [Process boundary](../README.md#process-boundary)
+  * @module @deepseek-ai/dsh-subagent-dsh-sdk
+  */
+@@ -94,6 +95,7 @@ function resolveConfiguredFile(field: string, value: string): string {
+ const SDK_START_CAPABILITIES: SubagentCapabilities = Object.freeze({
+   ...NO_START_CAPABILITIES,
+   agentOptions: true,
++  executionEnv: true,
+ })
+ 
+ /** Merge the request's supported route fields over this provider instance's defaults. */
+@@ -138,6 +140,7 @@ class SdkSubagentProvider implements SubagentProvider {
+       throw failure
+     }
+     const route = resolveSdkRoute(this.config, request.agentOptions)
++    const speed = request.parent.model.current()?.speed
+     const spec: SdkRunSpec = {
+       ...this.config.dshBin === undefined ? {} : { dshBin: this.config.dshBin },
+       profile: this.config.profile,
+@@ -146,7 +149,9 @@ class SdkSubagentProvider implements SubagentProvider {
+       cwd,
+       originCwd: request.parent.session.header.cwd,
+       ...route,
++      ...speed === undefined ? {} : { speed },
+       env: this.config.env,
++      executionEnv: request.executionEnv,
+       shutdownTimeoutMs: this.config.shutdownTimeoutMs,
+       disposeEofGraceMs: this.config.disposeEofGraceMs,
+       disposeGraceMs: this.config.disposeGraceMs,
+diff --git a/packages/subagent/subagent-dsh-sdk/src/run.ts b/packages/subagent/subagent-dsh-sdk/src/run.ts
+index c7c4ce31ffdbc597c4fec0fc66c55d9192f03157..1951b7a1dcb9ce3cff0ce32d06a8973e4b83ef50 100644
+--- a/packages/subagent/subagent-dsh-sdk/src/run.ts
++++ b/packages/subagent/subagent-dsh-sdk/src/run.ts
+@@ -20,10 +20,10 @@ import {
+   TransportClosedError,
+   validatedSessionEvent,
+ } from '@deepseek-ai/dsh-sdk-client'
+-import type { ContentBlock, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
++import type { ContentBlock, ModelSpeed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+ import type { SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
+ import type { SubagentResult, SubagentRun, SubagentStartRequest, SubagentStopReason } from '@deepseek-ai/dsh-subagent'
+-import { AssistantOutputFold, settleRunResult, subprocessRunHandle } from '@deepseek-ai/dsh-subagent'
++import { AssistantOutputFold, completeSubagentEnvironment, settleRunResult, subprocessRunHandle } from '@deepseek-ai/dsh-subagent'
+ import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+ 
+ /** Resolved spawn spec for an SDK runtime child process (no defaults — see Config). */
+@@ -46,6 +46,8 @@ export interface SdkRunSpec {
+   model: string
+   /** Optional adapter-owned reasoning effort sent in the child runtime's initialize handshake. */
+   reasoningEffort?: ReasoningEffortId
++  /** Saved parent speed preference bound to this child Session. */
++  speed?: ModelSpeed
+   /** Optional per-request output-token cap sent in the child runtime's initialize handshake. */
+   maxTokens?: number
+   /**
+@@ -55,6 +57,8 @@ export interface SdkRunSpec {
+    * current `DSH_*` fact survives while ambient namesakes never leak.
+    */
+   env: Record<string, string>
++  /** Optional Host policy applied after the configured environment. */
++  executionEnv?: Readonly<NodeJS.ProcessEnv> | undefined
+   /** Bound (ms) on the protocol `shutdown` exchange during dispose. */
+   shutdownTimeoutMs: number
+   /** Grace period (ms) for the child's EOF-driven quiesce on dispose. */
+@@ -224,15 +228,16 @@ function sdkStartupFailure(spec: SdkRunSpec, error: unknown): Error {
+  * shuts the runtime down and reaps it.
+  * @param request - the start request; its signal is the cancellation channel.
+  * @param spec - the resolved spawn spec: profile/patches/home/cwd, the child's
+- * provider/model/reasoning route, output cap, env, timeouts, and the optional
++ * provider/model/reasoning route, speed preference, output cap, env, timeouts, and the optional
+  * error sink.
+  * @returns the ready run handle for the child subprocess.
+  */
+ export async function startSdkRun(request: SubagentStartRequest, spec: SdkRunSpec): Promise<SubagentRun> {
+   if (request.signal.aborted) throw new Error('subagent request was aborted before the SDK child started')
+   // The run id lives in the parent namespace; the child runtime's session id
+-  // (minted below, private to the wire) exists only inside the child process.
++  // is private to the wire and exists only inside the child process.
+   const id = brandString<SessionId>(randomUUID())
++  const childSessionId = `session-${randomUUID().replaceAll('-', '')}`
+ 
+   const harness = internals.createHarness({
+     ...spec.dshBin === undefined ? {} : { dshBin: spec.dshBin },
+@@ -240,7 +245,7 @@ export async function startSdkRun(request: SubagentStartRequest, spec: SdkRunSpe
+     patches: spec.patches,
+     dshHome: spec.dshHome,
+     processCwd: spec.cwd,
+-    env: { ...scrubbedParentEnv(), ...spec.env },
++    env: completeSubagentEnvironment({ ...scrubbedParentEnv(), ...spec.env }, spec.executionEnv),
+     shutdownTimeoutMs: spec.shutdownTimeoutMs,
+     disposeEofGraceMs: spec.disposeEofGraceMs,
+     disposeGraceMs: spec.disposeGraceMs,
+@@ -248,6 +253,7 @@ export async function startSdkRun(request: SubagentStartRequest, spec: SdkRunSpe
+     provider: spec.provider,
+     model: spec.model,
+     ...spec.reasoningEffort === undefined ? {} : { reasoningEffort: spec.reasoningEffort },
++    ...spec.speed === undefined ? {} : { initialSessionSpeed: { sessionId: childSessionId, speed: spec.speed } },
+     ...spec.maxTokens === undefined ? {} : { maxTokens: spec.maxTokens },
+   })
+ 
+@@ -293,7 +299,6 @@ export async function startSdkRun(request: SubagentStartRequest, spec: SdkRunSpe
+     throw new Error('subagent request was aborted before the SDK child started')
+   }
+ 
+-  const childSessionId = `session-${randomUUID().replaceAll('-', '')}`
+   // The child's final answer under the seam's canonical selection rule
+   // (`AssistantOutputFold`); a partial answer survives cancel and error paths.
+   const fold = new AssistantOutputFold()
+diff --git a/packages/subagent/subagent-spawn-in-process/src/index.ts b/packages/subagent/subagent-spawn-in-process/src/index.ts
+index a5a56ed89f3a1542f728f6e23cacde208359b0d8..7cf4765203e5d69960e347854025ae8279f3ff2e 100644
+--- a/packages/subagent/subagent-spawn-in-process/src/index.ts
++++ b/packages/subagent/subagent-spawn-in-process/src/index.ts
+@@ -23,12 +23,14 @@ export const Config: z<Config> = z.object({
+   providerName: z.string().default('spawn'),
+ })
+ 
+-/** A fresh child can select its own preset and override the parent model route. */
++/** A fresh child can use a separate preset, role, working directory, and model route. */
+ class SpawnInProcessProvider implements SubagentProvider {
+   readonly capabilities: SubagentCapabilities = {
+     agentOptions: true,
+     agentPreset: true,
+     depthLimit: true,
++    cwd: true,
++    role: true,
+   }
+   // Context contract: a spawned child starts fresh — it never sees the parent conversation.
+   readonly inheritsParentContext = false
+diff --git a/packages/subagent/subagent/package.json b/packages/subagent/subagent/package.json
+index f9ebd43235d4d226f8cad53a826e533fb74c2b66..5b55f7db87f8bf9df14f8d0f93c97421a48ecc45 100644
+--- a/packages/subagent/subagent/package.json
++++ b/packages/subagent/subagent/package.json
+@@ -61,6 +61,7 @@
+     "@deepseek-ai/dsh-agent": "workspace:*",
+     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
+     "@deepseek-ai/dsh-attachment": "workspace:*",
++    "@deepseek-ai/dsh-fs": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+     "@deepseek-ai/dsh-sandbox": "workspace:*",
+     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+@@ -70,6 +71,7 @@
+     "@deepseek-ai/dsh-session-persistence": "workspace:*",
+     "@deepseek-ai/dsh-session-projection": "workspace:*",
+     "@deepseek-ai/dsh-session-query": "workspace:*",
++    "@deepseek-ai/dsh-shell-env": "workspace:*",
+     "@deepseek-ai/dsh-system-prompt": "workspace:*",
+     "@deepseek-ai/dsh-tools": "workspace:*",
+     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+@@ -83,6 +85,9 @@
+     "@deepseek-ai/dsh-agent-preset-registry": {
+       "optional": true
+     },
++    "@deepseek-ai/dsh-fs": {
++      "optional": true
++    },
+     "@deepseek-ai/dsh-permission-presets": {
+       "optional": true
+     },
+@@ -98,6 +103,9 @@
+     "@deepseek-ai/dsh-session-query": {
+       "optional": true
+     },
++    "@deepseek-ai/dsh-shell-env": {
++      "optional": true
++    },
+     "@deepseek-ai/dsh-workspace": {
+       "optional": true
+     },
+@@ -111,6 +119,7 @@
+     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
+     "@deepseek-ai/dsh-attachment": "workspace:*",
+     "@deepseek-ai/dsh-error": "workspace:*",
++    "@deepseek-ai/dsh-fs": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+     "@deepseek-ai/dsh-sandbox": "workspace:*",
+     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+@@ -121,6 +130,7 @@
+     "@deepseek-ai/dsh-session-persistence": "workspace:*",
+     "@deepseek-ai/dsh-session-projection": "workspace:*",
+     "@deepseek-ai/dsh-session-query": "workspace:*",
++    "@deepseek-ai/dsh-shell-env": "workspace:*",
+     "@deepseek-ai/dsh-system-prompt": "workspace:*",
+     "@deepseek-ai/dsh-tools": "workspace:*",
+     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+diff --git a/packages/subagent/subagent/src/child-agent.ts b/packages/subagent/subagent/src/child-agent.ts
+index 7146341421caf9c964e35332f666a67ab75ead34..af0670775db8b993ffd3cd3aa0321818f12cd3ee 100644
+--- a/packages/subagent/subagent/src/child-agent.ts
++++ b/packages/subagent/subagent/src/child-agent.ts
+@@ -33,6 +33,8 @@ import type {} from '@deepseek-ai/dsh-exec-host-policy'
+ import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
+ import { delegationDepthOf } from './depth.ts'
+ import { SubagentError } from './error.ts'
++import { applyChildRole } from './role.ts'
++import type { SubagentRoleOverlay } from './types.ts'
+ 
+ /** Thrown when starting a child would exceed the requested depth cap; `code` is `DEPTH_EXCEEDED`. */
+ export class SubagentDepthError extends SubagentError {
+@@ -129,6 +131,8 @@ export interface ChildComposition {
+   readonly persona?: string | undefined
+   /** Historical descriptor tool restriction reapplied only during cold resume. */
+   readonly toolFilter?: ToolRestriction | undefined
++  /** Trusted role, restored from the child descriptor on cold resume. */
++  readonly role?: SubagentRoleOverlay | undefined
+ }
+ 
+ /**
+@@ -179,7 +183,9 @@ function applyChildOverrides(childCtx: Context, composition: ChildComposition):
+   childCtx.systemPrompt.context({
+     name: 'subagent:delegation',
+     order: childCtx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
+-    text: SUBAGENT_DELEGATION_CONTEXT,
++    text: composition.role?.permission === 'read-only'
++      ? 'You are a read-only subagent. Use only the tools offered to you. You cannot modify files, run programs, delegate, or send messages to other agents.'
++      : SUBAGENT_DELEGATION_CONTEXT,
+   })
+   if (composition.persona !== undefined) {
+     childCtx.systemPrompt.section({
+@@ -189,6 +195,7 @@ function applyChildOverrides(childCtx: Context, composition: ChildComposition):
+     })
+   }
+   if (composition.toolFilter !== undefined) childCtx.tools.restrict(composition.toolFilter)
++  if (composition.role !== undefined) applyChildRole(childCtx, composition.role)
+ }
+ 
+ /** One machine of a parent's list, as a delegation carries it: the local machine, or an execution host with its directory. */
+@@ -213,7 +220,8 @@ export interface DelegatedPolicyOverrides {
+   readonly approvalPolicy: 'never' | undefined
+   /**
+    * The machines the parent's tool calls may run on, and in `host` the execution host they run on now, `null`
+-   * for the local machine; `undefined` without the exec-host-policy service. The child starts with both.
++   * for the local machine; `undefined` without the exec-host-policy service. A bound directory limits the
++   * child to the local machine; other children inherit both values.
+    */
+   readonly execHosts: {
+     readonly hosts: readonly DelegatedHost[]
+@@ -231,10 +239,12 @@ export interface DelegatedPolicyOverrides {
+  * policy is pinned to `'never'` regardless of the parent's own policy. The parent's
+  * allowed execution hosts and current host are captured as they are at this call.
+  * @param parent - the delegating parent agent.
++ * @param role - optional resolved role; read-only seeds restrictive knobs instead of inheriting them.
+  * @returns the sandbox override (or `undefined` without one), the approval pin, and the execution hosts.
+  */
+-export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyOverrides {
+-  const preset = parent.ctx.get('permissionPresets')?.current(parent.session)
++export function captureDelegatedPolicyOverrides(parent: Agent, role?: SubagentRoleOverlay): DelegatedPolicyOverrides {
++  const sandbox = parent.ctx.get('sandboxPolicy')
++  const approvalPolicy = parent.ctx.get('approval') === undefined ? undefined : 'never'
+   const execHostPolicy = parent.ctx.get('execHostPolicy')
+   let execHosts: DelegatedPolicyOverrides['execHosts']
+   if (execHostPolicy !== undefined) {
+@@ -244,10 +254,14 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
+       host: current.kind === 'local' ? null : { id: current.id, cwd: current.cwd },
+     }
+   }
++  if (role?.permission === 'read-only') {
++    return { permissionPreset: undefined, sandboxMode: sandbox === undefined ? undefined : 'read-only', approvalPolicy, execHosts }
++  }
++  const preset = parent.ctx.get('permissionPresets')?.current(parent.session)
+   return {
+     permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
+-    sandboxMode: parent.ctx.get('sandboxPolicy')?.overrideOf(parent.session),
+-    approvalPolicy: parent.ctx.get('approval') === undefined ? undefined : 'never',
++    sandboxMode: sandbox?.overrideOf(parent.session),
++    approvalPolicy,
+     execHosts,
+   }
+ }
+diff --git a/packages/subagent/subagent/src/continuation-messages.ts b/packages/subagent/subagent/src/continuation-messages.ts
+index 59329b0ac3ae0c44dd5694f1f746582d9d56693b..bff596d78056e1b49eb3301a2c6c4c47f0335650 100644
+--- a/packages/subagent/subagent/src/continuation-messages.ts
++++ b/packages/subagent/subagent/src/continuation-messages.ts
+@@ -78,10 +78,12 @@ export function createAgentMessage(
+ /**
+  * Append automatic result-delivery guidance to a parent-delivered child's initial task.
+  * @param prompt - initial model-visible task blocks.
++ * @param canMessageParent - whether to describe explicit messaging as an alternative.
+  * @returns task blocks followed by the result-delivery guidance.
+  */
+ export function withResultDeliveryGuidance(
+   prompt: ContentBlock[],
++  canMessageParent = true,
+ ): ContentBlock[] {
+   return [
+     ...prompt,
+@@ -89,8 +91,9 @@ export function withResultDeliveryGuidance(
+       type: 'text',
+       text: 'Your final answer is delivered automatically if your '
+         + 'parent is still online. Include the result and relevant evidence in that answer; the parent does not '
+-        + 'receive your full transcript, tool output, or reasoning. If your last action is a message to your '
+-        + 'parent, the completion notice omits your final answer; include the result and relevant evidence in that message.',
++        + 'receive your full transcript, tool output, or reasoning.'
++        + (canMessageParent ? ' If your last action is a message to your '
++          + 'parent, the completion notice omits your final answer; include the result and relevant evidence in that message.' : ''),
+     },
+   ]
+ }
+diff --git a/packages/subagent/subagent/src/control-types.ts b/packages/subagent/subagent/src/control-types.ts
+index cfdeab09c856ef65c2af13fb608a9b70e7a6b2a2..d2e812a80e5ea94b21fbfb03e1b4d1e1f8fd4e85 100644
+--- a/packages/subagent/subagent/src/control-types.ts
++++ b/packages/subagent/subagent/src/control-types.ts
+@@ -8,7 +8,7 @@
+ import type { ModelSelection } from '@deepseek-ai/dsh-agent/types'
+ import type { PromptContentPart } from '@deepseek-ai/dsh-attachment/types'
+ import type { Branded } from '@deepseek-ai/dsh-brand'
+-import type { MessageId } from '@deepseek-ai/dsh-llm/types'
++import type { MessageId, ModelSpeed } from '@deepseek-ai/dsh-llm/types'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type { KnownSubagentCatalogFields } from './projection-types.ts'
+ // Type-only: the Workspace registry's archive-admission family map this runtime merges `subagent` into.
+@@ -106,8 +106,10 @@ export interface SubagentSelectModelRequest {
+   readonly childSessionId: SessionId
+   readonly provider: string
+   readonly model: string
+-  /** Omission clears an explicit effort and uses the selected model's default. */
++  /** Omission uses the model's default. A speed choice keeps the child's current effort. */
+   readonly reasoningEffort?: string
++  /** Update the saved speed for the child's current model. */
++  readonly speed?: ModelSpeed
+ }
+ 
+ /** Choice returned after the child's persistence barrier confirms it. */
+diff --git a/packages/subagent/subagent/src/control.ts b/packages/subagent/subagent/src/control.ts
+index a26717762f7d340b520da66d83f551782a8f0d38..58a60923d47c6cae6606f331b90019c1e75794aa 100644
+--- a/packages/subagent/subagent/src/control.ts
++++ b/packages/subagent/subagent/src/control.ts
+@@ -25,6 +25,7 @@ const CONTROL_ID_SCHEMAS = {
+     provider: z.string().min(1),
+     model: z.string().min(1),
+     reasoningEffort: z.string().min(1).optional(),
++    speed: z.enum(['standard', 'fast', 'ultrafast']).optional(),
+   }),
+ } as const
+ 
+@@ -130,10 +131,15 @@ export function rejectModelSelection(error: unknown, childSessionId: SessionId,
+   }
+   // LLM validation names the rejected provider, model, or effort.
+   if (error instanceof LlmError) {
++    if (error.code === 'UNSUPPORTED_SPEED') {
++      throw new RemoteError('model-selection/unsupported-speed', error.message, { sessionId: childSessionId }, { cause: error })
++    }
+     throw new RemoteError('subagent/model-unavailable', error.message, { childSessionId }, { cause: error })
+   }
+   if (error instanceof SubagentError) {
+     switch (error.code) {
++      case 'STALE_MODEL_SELECTION':
++        throw new RemoteError('model-selection/stale-model', error.message, { sessionId: childSessionId }, { cause: error })
+       case 'MODEL_UNAVAILABLE':
+         throw new RemoteError(
+           'subagent/model-unavailable', 'the selected subagent model is unavailable; choose another model or retry',
+diff --git a/packages/subagent/subagent/src/descriptor.ts b/packages/subagent/subagent/src/descriptor.ts
+index 4cbf59a5e8e8f507311f1adadea191de112db0ed..b5462bb84cb0fbe0e35429302441325c80900ad5 100644
+--- a/packages/subagent/subagent/src/descriptor.ts
++++ b/packages/subagent/subagent/src/descriptor.ts
+@@ -12,6 +12,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
+ import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+ import type { ToolRestriction } from '@deepseek-ai/dsh-tools'
+ import { SubagentError } from './error.ts'
++import type { SubagentRoleOverlay } from './types.ts'
+ 
+ declare module '@deepseek-ai/dsh-session/types' {
+   interface SessionEventMap {
+@@ -27,13 +28,17 @@ declare module '@deepseek-ai/dsh-session/types' {
+ }
+ 
+ /**
+- * The current descriptor format version, stamped into every appended
+- * `subagent/descriptor` event and required verbatim by {@link foldSubagentDescriptor}.
+- * Supporting another composition input is a deliberate version change, never
+- * an implicit extra field.
++ * Descriptor version for children without a role or bound directory; also supported by older
++ * readers. Supporting a new composition input requires a distinct version.
+  */
+ export const SUBAGENT_DESCRIPTOR_VERSION = 3
+ 
++/** Descriptor version for children that must reapply a role before resuming. */
++const ROLE_DESCRIPTOR_VERSION = 4
++
++/** Descriptor version that requires the runtime to revalidate the child's bound directory. */
++export const DIRECTORY_DESCRIPTOR_VERSION = 5
++
+ /** Fields shared by every supported `subagent/descriptor` payload. */
+ interface SubagentDescriptorBase {
+   /** Descriptor format version ({@link SUBAGENT_DESCRIPTOR_VERSION}). */
+@@ -57,13 +62,14 @@ export interface OneShotSubagentDescriptorData extends SubagentDescriptorBase {
+ 
+ /**
+  * A session-backed subagent that supports cold resume. Current writers record
+- * only the identity fields; the optional composition fields come from
+- * historical records and are reapplied on resume.
++ * identity and any role; the remaining composition fields are historical.
+  */
+ export interface ContinuableSubagentDescriptorData extends SubagentDescriptorBase {
+   readonly mode: 'continuable'
+   /** The initial delegation's short `description`, used for durable enumeration. */
+   readonly label: string
++  /** Required in version 4, optional in version 5, and absent in version 3; reapplied on cold resume. */
++  readonly role?: SubagentRoleOverlay
+   /** Resolved child `agentOptions.provider`, when one was declared. */
+   readonly agentProvider?: string
+   /** Resolved child `agentOptions.model`, when one was declared. */
+@@ -81,14 +87,32 @@ export type SubagentDescriptorData =
+   | OneShotSubagentDescriptorData
+   | ContinuableSubagentDescriptorData
+ 
+-/** Continuable identity fields before the writer stamps their format version. */
+-export type ContinuableSubagentDescriptorInput = Pick<ContinuableSubagentDescriptorData, 'mode' | 'provider' | 'label'>
++/** Continuable identity and role fields before the writer stamps their format version. */
++export type ContinuableSubagentDescriptorInput = Pick<ContinuableSubagentDescriptorData, 'mode' | 'provider' | 'label' | 'role'>
+ 
+ const toolFilterSchema = z.strictObject({
+   allow: z.array(z.string()).exactOptional(),
+   deny: z.array(z.string()).exactOptional(),
+ }).refine(filter => filter.allow !== undefined || filter.deny !== undefined)
+ 
++const roleSchema = z.strictObject({
++  instructions: z.string(),
++  permission: z.enum(['inherit', 'read-only']),
++})
++
++const roleDescriptorSchema = z.strictObject({
++  version: z.literal(ROLE_DESCRIPTOR_VERSION),
++  mode: z.literal('continuable'),
++  provider: z.string(),
++  label: z.string(),
++  role: roleSchema,
++})
++
++const directoryDescriptorSchema = roleDescriptorSchema.extend({
++  version: z.literal(DIRECTORY_DESCRIPTOR_VERSION),
++  role: roleSchema.exactOptional(),
++})
++
+ const descriptorSchema = z.discriminatedUnion('mode', [
+   z.strictObject({
+     version: z.literal(SUBAGENT_DESCRIPTOR_VERSION),
+@@ -109,49 +133,78 @@ const descriptorSchema = z.discriminatedUnion('mode', [
+   }),
+ ])
+ 
++type ParsedSubagentDescriptor =
++  | z.infer<typeof descriptorSchema>
++  | z.infer<typeof roleDescriptorSchema>
++  | z.infer<typeof directoryDescriptorSchema>
++
++const descriptorSchemas = new Map<number, z.ZodType<ParsedSubagentDescriptor>>([
++  [SUBAGENT_DESCRIPTOR_VERSION, descriptorSchema],
++  [ROLE_DESCRIPTOR_VERSION, roleDescriptorSchema],
++  [DIRECTORY_DESCRIPTOR_VERSION, directoryDescriptorSchema],
++])
++
+ /** Unknown fields take priority over malformed values within the same object. */
+-function descriptorProblem(issues: readonly z.core.$ZodIssue[]): string {
++function descriptorProblem(version: number, issues: readonly z.core.$ZodIssue[]): string {
+   const first = issues.reduce((earlier, issue) => {
+-    if (issue.code === 'unrecognized_keys' && (!issue.path.length || earlier.path[0] === 'toolFilter')) return issue
++    if (issue.code === 'unrecognized_keys' && (!issue.path.length || earlier.path[0] === issue.path[0])) return issue
+     return earlier
+   })
+   const [field, key] = first.path
+   if (first.code === 'unrecognized_keys') return `${String(field ?? 'payload')} has unknown field "${first.keys[0]}"`
+-  if (field === 'mode') return 'mode must be "one-shot" or "continuable"'
++  if (field === 'mode') {
++    if (version === DIRECTORY_DESCRIPTOR_VERSION) return 'with a bound directory must be continuable'
++    if (version === ROLE_DESCRIPTOR_VERSION) return 'with a role must be continuable'
++    return 'mode must be "one-shot" or "continuable"'
++  }
++  if (field === 'role') {
++    if (key === 'instructions') return 'role.instructions must be a string'
++    if (key === 'permission') return 'role.permission must be "inherit" or "read-only"'
++    return 'role must be an object'
++  }
+   if (field !== 'toolFilter') return `${String(field)} must be a string`
+   if (key !== undefined) return `toolFilter.${String(key)} must be an array of strings`
+   return first.code === 'custom' ? 'toolFilter must declare allow and/or deny' : 'toolFilter must be an object'
+ }
+ 
+ /** Unsupported versions may have a different schema and must remain unclassified. */
+-function parseSubagentDescriptor(value: unknown): SubagentDescriptorData | undefined {
++function parseSubagentDescriptor(value: unknown): ParsedSubagentDescriptor | undefined {
+   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+     throw new SubagentError('persisted subagent descriptor payload must be an object', 'NOT_RESUMABLE')
+   }
+   if (!('version' in value) || typeof value.version !== 'number') {
+     throw new SubagentError('persisted subagent descriptor version must be a number', 'NOT_RESUMABLE')
+   }
+-  if (value.version !== SUBAGENT_DESCRIPTOR_VERSION) return undefined
+-  const result = descriptorSchema.safeParse(value)
++  const schema = descriptorSchemas.get(value.version)
++  if (schema === undefined) return undefined
++  const result = schema.safeParse(value)
+   if (!result.success) {
+-    throw new SubagentError(`persisted subagent descriptor ${descriptorProblem(result.error.issues)}`, 'NOT_RESUMABLE')
++    throw new SubagentError(`persisted subagent descriptor ${descriptorProblem(value.version, result.error.issues)}`, 'NOT_RESUMABLE')
+   }
+   return result.data
+ }
+ 
+ /**
+- * Build the current continuable child identity record.
+- * @param input - the caller-collected continuable identity fields.
++ * Snapshot the continuable child identity and its resolved role, when selected.
++ * @param input - continuable identity and optional trusted role.
++ * @param boundDirectory - whether resuming the child requires revalidating its working directory.
+  * @returns the versioned continuable descriptor payload.
+  */
+ export function snapshotSubagentDescriptor(
+   input: ContinuableSubagentDescriptorInput,
++  boundDirectory = false,
+ ): ContinuableSubagentDescriptorData {
++  let version = SUBAGENT_DESCRIPTOR_VERSION
++  if (boundDirectory) version = DIRECTORY_DESCRIPTOR_VERSION
++  else if (input.role !== undefined) version = ROLE_DESCRIPTOR_VERSION
+   return {
+-    version: SUBAGENT_DESCRIPTOR_VERSION,
++    version,
+     mode: input.mode,
+     provider: input.provider,
+     label: input.label,
++    ...input.role === undefined ? {} : {
++      role: Object.freeze({ instructions: input.role.instructions, permission: input.role.permission }),
++    },
+   }
+ }
+ 
+@@ -161,11 +214,9 @@ export function snapshotSubagentDescriptor(
+  * appends exactly one, so a later same-type event cannot rewrite the declared
+  * composition.
+  * @param events - the loaded child session events.
+- * @returns the descriptor, or `undefined` when the log has none or its
+- *   version is not {@link SUBAGENT_DESCRIPTOR_VERSION} (the child cannot be
+- *   classified by this runtime).
++ * @returns the descriptor, or `undefined` when the log has none or its version is unsupported.
+  * @throws {SubagentError} NOT_RESUMABLE for a missing or invalid version field
+- *   or a malformed current-version payload.
++ *   or a malformed supported payload.
+  */
+ export function foldSubagentDescriptor(events: readonly SessionEvent[]): SubagentDescriptorData | undefined {
+   const event = events.find(
+diff --git a/packages/subagent/subagent/src/error.ts b/packages/subagent/subagent/src/error.ts
+index 1f89d9e710c711d73a90ab99100b8fb3ec3c00b8..9ab862a331a15803460a85d301f8014ce6f18c70 100644
+--- a/packages/subagent/subagent/src/error.ts
++++ b/packages/subagent/subagent/src/error.ts
+@@ -13,6 +13,8 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
+ export type SubagentErrorCode =
+   /** A provider registration or a request needs a capability the selected backend lacks. */
+   | 'UNSUPPORTED_CAPABILITY'
++  /** The selected composition cannot include the child's system role instructions. */
++  | 'ROLE_PROMPT_UNAVAILABLE'
+   /** A provider with the same name is already registered. */
+   | 'DUPLICATE_PROVIDER'
+   /** No subagent provider is registered under the requested name. */
+@@ -33,6 +35,8 @@ export type SubagentErrorCode =
+   | 'MODEL_ROUTE_NOT_ALLOWED'
+   /** The child model choice is incomplete, or no LLM service can validate it; LLM validation failures keep their `LlmError` code. */
+   | 'MODEL_UNAVAILABLE'
++  /** The child now uses a different model than the one targeted by a speed choice. */
++  | 'STALE_MODEL_SELECTION'
+   /** The requested LLM provider is not registered with the LLM runtime. */
+   | 'LLM_PROVIDER_NOT_FOUND'
+   /** The child's target model cannot accept image input. */
+@@ -41,8 +45,10 @@ export type SubagentErrorCode =
+   | 'DEPTH_EXCEEDED'
+   /** A runtime delegation depth is not a non-negative safe integer. */
+   | 'INVALID_DEPTH'
+-  /** An out-of-process child's working directory is relative or not enterable. */
++  /** The requested child directory is invalid or not enterable. */
+   | 'INVALID_CWD'
++  /** The requested directory is outside the parent's active workspace. */
++  | 'CWD_OUTSIDE_WORKSPACE'
+   /** A local child cannot start because the working-directory service is absent. */
+   | 'WORKING_DIRECTORY_UNAVAILABLE'
+   /** A local child cannot inherit its parent's execution hosts because its tool calls can run only on the local machine. */
+diff --git a/packages/subagent/subagent/src/index.ts b/packages/subagent/subagent/src/index.ts
+index c087e80a4675b23eae3dc7199cae98bde7ef3c41..e193afd71ce3ba2394a76cc51425f587af070248 100644
+--- a/packages/subagent/subagent/src/index.ts
++++ b/packages/subagent/subagent/src/index.ts
+@@ -10,6 +10,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
+ import { Context, Service } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+ import type {} from '@deepseek-ai/dsh-working-directory'
++import type {} from '@deepseek-ai/dsh-shell-env'
+ import type {} from '@deepseek-ai/dsh-attachment'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import { scopeTarget } from '@deepseek-ai/dsh-scope'
+@@ -53,6 +54,7 @@ import type { SubagentDescendantListEntry } from './list-children.ts'
+ import { subagentIdentityProjectionDefinition, subagentTimingProjectionDefinition } from './projection.ts'
+ import { subagentCatalogProjectionDefinition } from './catalog.ts'
+ import { ROOT_AGENT_NAME } from './names.ts'
++import { isRoleModelUnavailable } from './model-selection.ts'
+ 
+ export type {} from './catalog.ts'
+ export type {} from './projection.ts'
+@@ -69,6 +71,7 @@ export type {
+   SubagentMemberNames,
+   SubagentProvider,
+   SubagentResult,
++  SubagentRoleOverlay,
+   SubagentRun,
+   SubagentSendMessageOptions,
+   SubagentStartRequest,
+@@ -174,6 +177,16 @@ export class SubagentRuntime extends TypertRemoteService {
+     maxActiveSubagents: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(8).volatile(),
+   })
+   static inject = ['workingDirectory', 'sessionProjections']
++
++  /**
++   * Classify live LLM failures that invalidate an optional role model binding.
++   * @param error - failure resolving the model binding.
++   * @returns true for known model, provider, or credential unavailability only.
++   */
++  static isRoleModelUnavailable(error: unknown): boolean {
++    return isRoleModelUnavailable(error)
++  }
++
+   private providers = new Map<string, SubagentProvider>()
+   private manager: SubagentManager | undefined
+   /**
+@@ -245,6 +258,7 @@ export class SubagentRuntime extends TypertRemoteService {
+    * @returns identities, execution result, and exact-activation disposal. A reserved
+    * childId requires a local backend and guarantees an accepted messageId.
+    * @throws PROVIDER_CHANGED if the selected provider is removed or replaced before dispatch.
++   * @throws INVALID_CWD or CWD_OUTSIDE_WORKSPACE if a model-selected directory cannot be used.
+    */
+   async startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation> {
+     const provider = this.expectProvider(spec.provider)
+@@ -253,6 +267,15 @@ export class SubagentRuntime extends TypertRemoteService {
+     }
+     assertSubagentMaxDepth(spec.maxDepth)
+     this.assertCapabilities(provider, spec)
++    if (spec.modelCwd !== undefined) {
++      if (provider.capabilities.cwd !== true || provider.continuable !== true || provider.inheritsParentContext) {
++        throw new SubagentError(
++          `subagent provider "${provider.name}" does not support directory selection for a fresh local child`,
++          'UNSUPPORTED_CAPABILITY',
++        )
++      }
++      if (spec.cwd !== undefined) throw new SubagentError('use either the Host or the model directory, not both', 'INVALID_CWD')
++    }
+     const manager = this.requireManager()
+     if (this.ctx.get('agents')?.get(spec.parent.id) !== spec.parent) {
+       throw new SubagentError('subagent creation requires the exact live parent agent', 'UNAUTHORIZED')
+@@ -265,9 +288,17 @@ export class SubagentRuntime extends TypertRemoteService {
+     }
+     // oxlint-disable-next-line typescript/no-non-null-assertion -- registerProvider requires start without the continuable declaration.
+     const start = provider.start!.bind(provider)
+-    return manager.startExternal(spec, (request) => {
++    return manager.startExternal(spec, ({ executionEnv: _ignored, ...request }) => {
+       this.assertProviderCurrent(provider)
+-      return start(request)
++      const executionEnv = this.ctx.get('shellEnv')?.executionEnv(request.parent, 'subagent')
++      if (executionEnv === undefined) return start(request)
++      if (provider.capabilities.executionEnv !== true) {
++        throw new SubagentError(
++          `subagent provider "${provider.name}" does not support the required local execution environment`,
++          'UNSUPPORTED_CAPABILITY',
++        )
++      }
++      return start({ ...request, executionEnv })
+     })
+   }
+ 
+@@ -540,6 +571,7 @@ export class SubagentRuntime extends TypertRemoteService {
+       provider: request.provider,
+       model: request.model,
+       ...request.reasoningEffort === undefined ? {} : { reasoningEffort: brandString<ReasoningEffortId>(request.reasoningEffort) },
++      ...request.speed === undefined ? {} : { speed: request.speed },
+     }
+     try {
+       await this.assertListedModel(selection)
+@@ -629,6 +661,13 @@ export class SubagentRuntime extends TypertRemoteService {
+ 
+   /** Reject the first requested capability that the provider lacks. */
+   private assertCapabilities(provider: SubagentProvider, request: SubagentStartRequest): void {
++    if (request.role !== undefined && (provider.capabilities.role !== true
++      || provider.continuable !== true || provider.inheritsParentContext)) {
++      throw new SubagentError(
++        `subagent provider "${provider.name}" does not support role selection for a fresh local child`,
++        'UNSUPPORTED_CAPABILITY',
++      )
++    }
+     if (request.agentPreset !== undefined && (!provider.capabilities.agentPreset || provider.inheritsParentContext)) {
+       throw new SubagentError(
+         `subagent provider "${provider.name}" does not support independent agent preset selection`,
+diff --git a/packages/subagent/subagent/src/manager.ts b/packages/subagent/subagent/src/manager.ts
+index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a7dcf647d 100644
+--- a/packages/subagent/subagent/src/manager.ts
++++ b/packages/subagent/subagent/src/manager.ts
+@@ -9,12 +9,14 @@
+ import { randomUUID } from 'node:crypto'
+ import { isAbsolute, resolve } from 'node:path'
+ import { isDeepStrictEqual } from 'node:util'
++import type {} from '@deepseek-ai/dsh-fs'
++import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+ import type {} from '@deepseek-ai/dsh-session-data'
+ import type {} from '@deepseek-ai/dsh-working-directory'
+ import { FiberState, type Context } from '@deepseek-ai/cordis'
+ import type { Agent, AgentHandle, AgentOptions, CreateAgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+-import { contentHasImage, createUserMessage, errorChain } from '@deepseek-ai/dsh-llm'
++import { contentHasImage, createUserMessage, errorChain, LlmError } from '@deepseek-ai/dsh-llm'
+ import type { ContentBlock, MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
+ import { SessionSeq } from '@deepseek-ai/dsh-session'
+ import type { OptionalSessionSeq, Session, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+@@ -29,11 +31,12 @@ import {
+   createAgentMessage, createSettlementMessage, withResultDeliveryGuidance,
+ } from './continuation-messages.ts'
+ import { installSubagentArchiveAdmission } from './archive-admission.ts'
+-import { foldSubagentDescriptor, snapshotSubagentDescriptor } from './descriptor.ts'
++import { DIRECTORY_DESCRIPTOR_VERSION, foldSubagentDescriptor, snapshotSubagentDescriptor } from './descriptor.ts'
+ import type { SubagentDescriptorData } from './descriptor.ts'
+ import { catalogNames, establishCatalogChild, establishExternalCatalogChild } from './catalog.ts'
+ import { SubagentError } from './error.ts'
+-import { requireInitialModel, restorationOptions } from './model-selection.ts'
++import { isRoleModelUnavailable, requireInitialModel, restorationOptions } from './model-selection.ts'
++import { validateChildRolePrompt } from './role.ts'
+ import type { LifecycleEmitter } from './lifecycle.ts'
+ import { ROOT_AGENT_NAME, SiblingNameReservations, agentAddress, joinAgentPath, parentAgentPath } from './names.ts'
+ import type { SiblingNameReservation } from './names.ts'
+@@ -108,6 +111,7 @@ type MaterializeInputs = MaterializeBase & (
+     }
+     agentOptions: AgentOptions
+     composition: ChildComposition
++    boundDirectory?: true
+     /** Restore only to record durable state; see {@link Activation.maintenance}. */
+     maintenance?: boolean
+   }
+@@ -387,23 +391,55 @@ export class SubagentManager {
+       const childId = spec.childId ?? brandString<SessionId>(randomUUID())
+       this.assertChildIdAvailable(childId)
+       const childDepth = resolveChildDepth(parent, spec.maxDepth)
+-      const agentOptions = resolveChildAgentOptions(parent, spec.agentOptions, childDepth)
+-      const initialModel = requireInitialModel(agentOptions)
++      let agentOptions = resolveChildAgentOptions(parent, spec.agentOptions, childDepth)
++      let initialModel = requireInitialModel(agentOptions)
++      const speed = parent.model.current()?.speed
++      // Capture before the first await: a later parent switch belongs to the
++      // parent's future, not to this child.
++      const policy = spec.cwd === undefined || spec.modelCwd !== undefined
++        ? parent.ctx.get('sandboxPolicy')?.resolve({ session: parent.session })
++        : undefined
++      const inheritedRoot = spec.cwd === undefined ? policy?.pinnedWorkspaceRoot : undefined
+       const descriptor = snapshotSubagentDescriptor({
+         mode: 'continuable',
+         provider: spec.provider,
+         label: spec.label,
+-      })
+-      // Capture before the first await: a later parent switch belongs to the
+-      // parent's future, not to this child.
+-      const delegatedPolicies = captureDelegatedPolicyOverrides(parent)
++        ...spec.role === undefined ? {} : { role: spec.role },
++      }, spec.modelCwd !== undefined || inheritedRoot !== undefined)
++      const role = descriptor.role
++      const delegatedPolicies = captureDelegatedPolicyOverrides(parent, role)
+       const forkAt = currentProvider().inheritsParentContext ? this.forkPoint(parent.session) : null
++      if (descriptor.version === DIRECTORY_DESCRIPTOR_VERSION) {
++        if (this.ctx.workingDirectory.host(parent.session) !== undefined) {
++          throw new SubagentError('Cannot validate cwd on another execution host. Switch to the local host before selecting a child directory.', 'INVALID_CWD')
++        }
++        if (delegatedPolicies.execHosts?.hosts.some(host => host.kind === 'local') === false) {
++          throw new SubagentError('A bound child directory requires permission to use the local machine.', 'INVALID_CWD')
++        }
++      }
++      const modelDirectory = spec.modelCwd === undefined ? undefined : {
++        path: spec.modelCwd,
++        workspace: this.ctx.workingDirectory.get(parent.session),
++        policy,
++        autoReview: parent.ctx.get('permissionPresets')?.current(parent.session) === 'auto',
++      }
+ 
+-      if (spec.agentOptions?.provider !== undefined || spec.agentOptions?.model !== undefined
+-        || spec.agentOptions?.reasoningEffort !== undefined) {
+-        await this.validateModelSelection(parent.ctx, initialModel, signal)
++      const { provider, model, reasoningEffort, ...controls } = spec.agentOptions ?? {}
++      if (provider !== undefined || model !== undefined || reasoningEffort !== undefined) {
++        const fallback = role === undefined ? undefined : resolveChildAgentOptions(parent, controls, childDepth)
++        try {
++          await this.validateModelSelection(parent.ctx, initialModel, signal)
++        } catch (error: unknown) {
++          signal.throwIfAborted()
++          if (fallback === undefined || !isRoleModelUnavailable(error)) throw error
++          agentOptions = fallback
++          initialModel = requireInitialModel(fallback)
++        }
+       }
+-      const cwd = await this.resolveDirectory(spec, signal)
++      const cwd = modelDirectory === undefined
++        ? await this.resolveDirectory(spec, signal)
++        : await this.resolveModelDirectory(parent, modelDirectory, signal)
++      const boundRoot = modelDirectory === undefined ? inheritedRoot : cwd
+       // `cwd` names a local directory, and a child that starts on its parent's execution host starts where its parent is.
+       const host = delegatedPolicies.execHosts?.host
+       if (spec.cwd !== undefined && host !== undefined && host !== null) {
+@@ -439,17 +475,23 @@ export class SubagentManager {
+           provider: spec.provider,
+           ...ancestry,
+           path,
++          ...boundRoot === undefined ? {} : { boundDirectory: true },
+           create: {
+             parent,
+             cwd,
+             forkAt,
+-            meta: childSessionMeta(parent, childDepth, spec.agentPreset),
+-            delegatedPolicies,
++            meta: {
++              ...childSessionMeta(parent, childDepth, spec.agentPreset),
++              ...boundRoot === undefined ? {} : { cwd: boundRoot },
++            },
++            delegatedPolicies: boundRoot === undefined || policy === undefined || role?.permission === 'read-only'
++              ? delegatedPolicies
++              : { ...delegatedPolicies, sandboxMode: policy.mode },
+             descriptor,
+-            initialModel,
++            initialModel: { ...initialModel, ...speed === undefined ? {} : { speed } },
+           },
+           agentOptions,
+-          composition: { agentPreset: spec.agentPreset },
++          composition: { agentPreset: spec.agentPreset, role },
+           signal,
+           delivery: spec.delivery,
+         })
+@@ -460,7 +502,7 @@ export class SubagentManager {
+         return await this.submitMaterialized(
+           activation,
+           spec.delivery !== 'caller'
+-            ? withResultDeliveryGuidance([...task.content])
++            ? withResultDeliveryGuidance([...task.content], role?.permission !== 'read-only')
+             : [...task.content],
+           { source: task.source, signal, delivery: 'queue', authorize: () => { this.assertAdmitting(parent) } },
+           ancestry.root,
+@@ -508,7 +550,7 @@ export class SubagentManager {
+     reservation: SiblingNameReservation | undefined,
+     path: string | undefined,
+   ): Promise<SubagentActivation> {
+-    const { provider, delivery, childId: _childId, name: _name, ...request } = spec
++    const { provider, delivery, childId: _childId, name: _name, modelCwd: _modelCwd, ...request } = spec
+     const parent = request.parent
+     return this.trackStartup(ancestry.root, spec.signal, async (signal) => {
+       let activation: Activation | undefined
+@@ -545,6 +587,82 @@ export class SubagentManager {
+     })
+   }
+ 
++  /** Resolve a model-selected directory without transferring any extra writable roots. */
++  private async resolveModelDirectory(
++    parent: Agent,
++    { path, workspace, policy, autoReview }: {
++      path: string
++      workspace: string
++      policy: SandboxExecutionPolicy | undefined
++      autoReview: boolean
++    },
++    signal: AbortSignal,
++  ): Promise<string> {
++    if (path.trim().length === 0 || path.includes('\0')) {
++      throw new SubagentError('cwd must name an existing directory', 'INVALID_CWD')
++    }
++    const fs = parent.ctx.get('fs')
++    if (fs === undefined) {
++      throw new SubagentError('cannot validate cwd without access to the parent workspace filesystem', 'WORKING_DIRECTORY_UNAVAILABLE')
++    }
++    const target = await fs.resolve(path, { cwd: workspace, signal })
++    if (autoReview || policy?.mode !== 'danger-full-access') {
++      const roots = new Set([workspace, policy?.workspaceRoot ?? workspace])
++      for (const root of roots) {
++        const parentRoot = await fs.resolve(root, { signal })
++        if (root === policy?.pinnedWorkspaceRoot && fs.processPath(parentRoot) !== root) {
++          throw new SubagentError('the parent’s bound workspace no longer resolves to itself', 'INVALID_CWD')
++        }
++        if (!fs.contains(parentRoot, target)) {
++          throw new SubagentError('cwd must be inside the parent’s current workspace', 'CWD_OUTSIDE_WORKSPACE')
++        }
++      }
++    }
++    const info = await fs.stat(target, signal)
++    signal.throwIfAborted()
++    if (info?.type !== 'directory') {
++      throw new SubagentError(`cwd does not name an existing directory: ${JSON.stringify(path)}`, 'INVALID_CWD')
++    }
++    return fs.processPath(target)
++  }
++
++  /** Refuse a missing or retargeted directory on publication and later access. */
++  private async bindChildDirectory(childCtx: Context, child: Agent, signal: AbortSignal): Promise<void> {
++    const directories = childCtx.get('workingDirectory')
++    const fs = childCtx.get('fs')
++    if (directories === undefined || fs === undefined || child.session.header.cwd === undefined) {
++      throw new SubagentError('the bound child workspace cannot be validated', 'WORKING_DIRECTORY_UNAVAILABLE')
++    }
++    const root = child.session.header.cwd
++    const pin = childCtx.inject(['sandboxPolicy'], (scope) => {
++      scope.sandboxPolicy.pinWorkspaceRoot(child.session, root)
++    })
++    if (childCtx.get('sandboxPolicy') !== undefined) await pin.await()
++    const validate = async (directory: string, checkSignal: AbortSignal): Promise<void> => {
++      const target = await fs.resolve(directory, { signal: checkSignal })
++      const info = await fs.stat(target, checkSignal)
++      checkSignal.throwIfAborted()
++      if (fs.processPath(target) !== directory || info?.type !== 'directory') {
++        throw new SubagentError(`the bound child directory ${JSON.stringify(directory)} is missing or no longer resolves to itself`, 'INVALID_CWD')
++      }
++    }
++    // The directory service dispatches from its own scope, not the child's.
++    childCtx.on('working-directory/access', async (request, next) => {
++      if (request.agent !== child) return next()
++      if (request.host != null || directories.host(child.session) !== undefined) {
++        throw new SubagentError('The bound child directory cannot be validated on another execution host. Switch to the local host.', 'INVALID_CWD')
++      }
++      if (request.path !== null) return next()
++      await validate(root, request.signal)
++      const active = directories.get(child.session)
++      if (active !== root) await validate(active, request.signal)
++      const directory = await next()
++      if (directory !== active) await validate(directory, request.signal)
++      return directory
++    }, { global: true, prepend: true })
++    await directories.ensure(child, signal)
++  }
++
+   /** Capture the explicit or inherited directory while the parent still owns startup. */
+   private async resolveDirectory(request: Pick<SubagentStartRequest, 'parent' | 'cwd'>, signal: AbortSignal): Promise<string> {
+     const cwd = request.cwd !== undefined && isAbsolute(request.cwd)
+@@ -729,19 +847,19 @@ export class SubagentManager {
+           this.authorizeSelection(childId, root, ancestors, authority)
+           const activation = this.resident.get(childId)
+           if (activation === undefined) {
+-            await this.validateModelSelection(this.ctx, selected, signal)
++            if (selected.speed === undefined) await this.validateModelSelection(this.ctx, selected, signal)
+             const restored = await this.restoreTarget(root, childId, signal, selected)
+-            await this.selectWhileMaintained(restored, selected, root, authority)
+-            return { selected }
++            return { selected: await this.selectWhileMaintained(restored, selected, root, authority, signal) }
+           }
+           if (activation.root !== root) throw new SubagentError('target belongs to another subagent tree', 'UNAUTHORIZED')
+           const { handle } = requireLocalActivation(activation)
+-          await this.validateModelSelection(this.ctx, selected, signal)
++          const choice = selected.speed === undefined ? selected : this.speedSelection(handle.agent, selected)
++          await this.validateModelSelection(this.ctx, choice, signal)
+           signal.throwIfAborted()
+           this.authorizeSelection(childId, root, activation.ancestors, authority)
+           if (activation.closing !== undefined) return { closing: activation.closing }
+-          await this.recordSelection(handle.agent, selected)
+-          return { selected }
++          await this.recordSelection(handle.agent, choice)
++          return { selected: choice }
+         })
+         if ('selected' in result) return result.selected
+         await Promise.allSettled([result.closing])
+@@ -769,13 +887,26 @@ export class SubagentManager {
+       throw new SubagentError('cannot validate the selected subagent model because the LLM service is unavailable', 'MODEL_UNAVAILABLE')
+     }
+     try {
+-      await llm.resolveCallConfig(selection, signal)
++      const config = await llm.resolveCallConfig(selection, signal)
++      if (selection.speed !== undefined && config.speed !== selection.speed) {
++        throw new LlmError(`Model "${selection.model}" does not support speed "${selection.speed}".`, 'UNSUPPORTED_SPEED')
++      }
+     } catch (error: unknown) {
+       signal.throwIfAborted()
+       throw error
+     }
+   }
+ 
++  /** Apply a speed choice only to the child's current route, preserving its effort. */
++  private speedSelection(agent: Agent, selection: ModelSelection): ModelSelection {
++    const current = agent.model.current()
++    if (current?.provider !== selection.provider || current.model !== selection.model) {
++      throw new SubagentError('The child model changed. Reopen its model menu.', 'STALE_MODEL_SELECTION')
++    }
++    const { reasoningEffort: _effort, ...route } = selection
++    return { ...route, ...current.reasoningEffort === undefined ? {} : { reasoningEffort: current.reasoningEffort } }
++  }
++
+   /**
+    * Record a choice through a maintenance restoration and begin its release
+    * from the idle phase it owns. Input that reaches the Agent meanwhile cannot
+@@ -784,18 +915,26 @@ export class SubagentManager {
+    * `CONTINUATION_UNAVAILABLE`, and the release cancels the started turn.
+    */
+   private async selectWhileMaintained(
+-    activation: Activation, selection: ModelSelection, root: Agent, authority: SubagentInterruptAuthority,
+-  ): Promise<void> {
++    activation: Activation, selection: ModelSelection, root: Agent, authority: SubagentInterruptAuthority, signal: AbortSignal,
++  ): Promise<ModelSelection> {
+     let closed: Promise<void> | undefined
+     const close = (): Promise<void> => closed ??= this.close(activation, () => this.finishDisposal(activation, false))
+     try {
+       const { agent } = requireLocalActivation(activation).handle
+-      let maintained: Promise<void>
++      let maintained: Promise<ModelSelection>
+       try {
+-        maintained = agent.runMaintenance(async () => {
++        maintained = agent.runMaintenance(async (maintenanceSignal) => {
+           try {
+             this.authorizeSelection(activation.childId, root, activation.ancestors, authority)
+-            await this.recordSelection(agent, selection)
++            const choice = selection.speed === undefined ? selection : this.speedSelection(agent, selection)
++            if (choice.speed !== undefined) {
++              const validationSignal = AbortSignal.any([signal, maintenanceSignal])
++              await this.validateModelSelection(this.ctx, choice, validationSignal)
++              validationSignal.throwIfAborted()
++              this.authorizeSelection(activation.childId, root, activation.ancestors, authority)
++            }
++            await this.recordSelection(agent, choice)
++            return choice
+           } finally {
+             // Begin release while this task owns the idle phase; the outer finally observes its outcome.
+             void close().catch(() => undefined)
+@@ -809,7 +948,7 @@ export class SubagentManager {
+           { cause: error },
+         )
+       }
+-      await maintained
++      return await maintained
+     } finally {
+       try {
+         await close()
+@@ -1061,14 +1200,24 @@ export class SubagentManager {
+           }
+           child.session.append('subagent/descriptor', create.descriptor)
+           child.session.append('model/selection', create.initialModel)
+-          appendDelegatedPolicyOverrides(childCtx, child.session, create.delegatedPolicies)
++          // A model-selected write root only authorizes the local filesystem, including for per-call host selection.
++          const policies = inputs.boundDirectory === true && create.delegatedPolicies.execHosts !== undefined
++            ? { ...create.delegatedPolicies, execHosts: { hosts: [{ kind: 'local' as const }], host: null } }
++            : create.delegatedPolicies
++          appendDelegatedPolicyOverrides(childCtx, child.session, policies)
+           const workingDirectory = childCtx.get('workingDirectory')
+           if (workingDirectory === undefined) {
+             throw new SubagentError('local subagents require the working-directory service', 'WORKING_DIRECTORY_UNAVAILABLE')
+           }
+-          await workingDirectory.set(child, create.cwd, inputs.signal, create.delegatedPolicies.execHosts?.host)
++          if (inputs.boundDirectory !== true || create.cwd !== workingDirectory.get(child.session)
++            || workingDirectory.host(child.session) !== undefined) {
++            await workingDirectory.set(child, create.cwd, inputs.signal, policies.execHosts?.host)
++          }
+         }
+         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
++        if (inputs.boundDirectory === true) await this.bindChildDirectory(childCtx, child, inputs.signal)
++        const role = inputs.composition.role
++        if (role !== undefined) await validateChildRolePrompt(child, role, inputs.signal)
+       }
+       const agents = this.ownerCtx.agents
+       const options = { agentOptions: inputs.agentOptions, signal: inputs.signal, setup }
+@@ -1501,7 +1650,9 @@ export class SubagentManager {
+             agentPreset: agentPreset ?? undefined,
+             persona: descriptor.persona,
+             toolFilter: descriptor.toolFilter,
++            role: descriptor.role,
+           },
++          ...descriptor.version === DIRECTORY_DESCRIPTOR_VERSION ? { boundDirectory: true } : {},
+           signal,
+           maintenance: maintenanceSelection !== undefined,
+         })
+diff --git a/packages/subagent/subagent/src/model-selection.ts b/packages/subagent/subagent/src/model-selection.ts
+index 42a3287bafc025f527235f0a23e69c1de22bd5f9..5701cc25cd3a3740823dde194123394f821de4a3 100644
+--- a/packages/subagent/subagent/src/model-selection.ts
++++ b/packages/subagent/subagent/src/model-selection.ts
+@@ -1,9 +1,35 @@
+ /** Model selection resolved before a local child is created or restored. */
+ 
+ import type { AgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
++import { LlmError } from '@deepseek-ai/dsh-llm'
+ import type { ContinuableSubagentDescriptorData } from './descriptor.ts'
+ import { SubagentError } from './error.ts'
+ 
++/**
++ * Whether a rejected role model can fall back without hiding unrelated failure.
++ * @param error - failure from the live LLM catalog or route validation.
++ * @returns true only for known model, provider, or credential unavailability.
++ */
++export function isRoleModelUnavailable(error: unknown): boolean {
++  if (!(error instanceof LlmError)) return false
++  switch (error.code) {
++    case 'NO_ADAPTER':
++    case 'REGISTRATION_DISPOSED':
++    case 'UNKNOWN_MODEL':
++    case 'MODEL_UNSUPPORTED':
++    case 'UNSUPPORTED_REASONING_EFFORT':
++    case 'NO_CREDENTIAL_STORE':
++    case 'MISSING_CREDENTIAL':
++    case 'INVALID_CREDENTIAL':
++    case 'ACCOUNT_SIGN_IN_REQUIRED':
++    case 'ACCOUNT_TOKEN_INVALID':
++    case 'AUTH':
++      return true
++    default:
++      return false
++  }
++}
++
+ /**
+  * Require the complete initial selection before publishing a child.
+  * @param options - resolved child options captured from its creator and explicit overrides.
+@@ -38,7 +64,7 @@ export function restorationOptions(
+ ): AgentOptions {
+   const { agentProvider: provider, agentModel: model, agentReasoningEffort: reasoningEffort } = descriptor
+   if (recorded == null && (!provider || !model)) {
+-    if (selecting !== undefined) return { ...selecting }
++    if (selecting !== undefined && selecting.speed === undefined) return { ...selecting }
+     throw new SubagentError(
+       'subagent has no complete saved model selection and cannot be resumed; select its model or create a new child',
+       'NOT_RESUMABLE',
+diff --git a/packages/subagent/subagent/src/out-of-process.ts b/packages/subagent/subagent/src/out-of-process.ts
+index 796c4350044891eb2c3c568c67d13edc3c45f59f..475e9da5c454f553bc7260ee12f01ddeb01f24c4 100644
+--- a/packages/subagent/subagent/src/out-of-process.ts
++++ b/packages/subagent/subagent/src/out-of-process.ts
+@@ -49,7 +49,8 @@ function normalizeSubagentDiagnostic(result: SubagentResult): SubagentResult {
+ }
+ 
+ /**
+- * Capabilities for providers that accept no optional start parameters.
++ * Base for external providers that support no optional start features.
++ * Providers opt into additional capabilities only when their transport can enforce them.
+  */
+ export const NO_START_CAPABILITIES: SubagentCapabilities = Object.freeze({
+   agentOptions: false,
+@@ -57,6 +58,48 @@ export const NO_START_CAPABILITIES: SubagentCapabilities = Object.freeze({
+   depthLimit: false,
+ })
+ 
++/**
++ * Advertise local environment support only for an explicitly local process owner.
++ * @param supported - the current subprocess provider's local environment capability.
++ * @returns the supported start options for an external CLI.
++ */
++export function subprocessCapabilities(supported: boolean | undefined): SubagentCapabilities {
++  if (supported !== true) return NO_START_CAPABILITIES
++  return { ...NO_START_CAPABILITIES, executionEnv: true }
++}
++
++/**
++ * Apply the Host policy last, removing Windows aliases that could revive an overridden name.
++ * @param base - configured child process entries, including explicit removals.
++ * @param policy - trusted local changes, or undefined to leave the provider's environment alone.
++ * @returns a subprocess overlay that keeps undefined tombstones until the process owner consumes them.
++ */
++export function subagentEnvironment<T extends string | null | undefined>(
++  base: Readonly<Record<string, T>>,
++  policy: Readonly<NodeJS.ProcessEnv> | undefined,
++): Record<string, T | string | undefined> {
++  if (policy === undefined) return base
++  const name = (key: string) => process.platform === 'win32' ? key.toUpperCase() : key
++  const keys = new Set(Object.keys(policy).map(name))
++  const retained = Object.entries(base).filter(([key]) => !keys.has(name(key)))
++  return { ...Object.fromEntries(retained), ...policy }
++}
++
++/**
++ * Materialize an SDK's complete child environment rather than an overlay.
++ * @param base - credential-scrubbed environment with provider configuration applied.
++ * @param policy - local changes and deletions, or undefined for the original SDK environment.
++ * @returns the child environment without deleted keys.
++ */
++export function completeSubagentEnvironment(
++  base: Record<string, string>,
++  policy: Readonly<NodeJS.ProcessEnv> | undefined,
++): Record<string, string> {
++  if (policy === undefined) return base
++  const entries = Object.entries(subagentEnvironment(base, policy))
++  return Object.fromEntries(entries.filter((entry): entry is [string, string] => entry[1] !== undefined))
++}
++
+ /**
+  * Assert a configured timing bound is a positive finite number (it bounds a
+  * teardown or shutdown wait; zero, negative, or NaN would skip or wedge it).
+diff --git a/packages/subagent/subagent/src/projection.ts b/packages/subagent/subagent/src/projection.ts
+index 241271d8733469b37c9dfbc36c00e0c78f5170f0..197cb7f706b2122811e20890d7c180641d973fb6 100644
+--- a/packages/subagent/subagent/src/projection.ts
++++ b/packages/subagent/subagent/src/projection.ts
+@@ -187,7 +187,6 @@ export const subagentIdentityProjectionDefinition = {
+     return identity === undefined ? {} : { identity }
+   },
+   wire: { viewSchema: identitySchema, view: state => state.identity ?? null },
+-  // Bumped when the identity gained its `seq` field: an older checkpoint row
+-  // would replay into a value the schema rejects, so it must refold instead.
+-  stateVersion: 2,
++  // Older readers can checkpoint bound-directory descriptors as absent.
++  stateVersion: 4,
+ } satisfies ProjectionDefinition<'subagent', IdentityState>
+diff --git a/packages/subagent/subagent/src/types.ts b/packages/subagent/subagent/src/types.ts
+index 7438bec3fb956d079c3c1d072d63390a91a98dde..d983b6b2b1549c4fb544b1a066489ba4421eaffb 100644
+--- a/packages/subagent/subagent/src/types.ts
++++ b/packages/subagent/subagent/src/types.ts
+@@ -46,6 +46,13 @@ export interface SubagentActivationSpec extends Omit<SubagentStartRequest, 'labe
+   readonly name?: string
+   /** Optional reserved identity for a local child; external backends allocate their own ids. */
+   readonly childId?: SessionId
++  /**
++   * Directory requested by the model for a fresh local child. Unlike trusted Host `cwd`, this
++   * selects the child's original project and is confined to the parent's active directory unless
++   * the parent has Full access. Requires the local host to be selected and allowed. The child
++   * stays on that host. Mutually exclusive with `cwd`; omit to use ordinary startup.
++   */
++  readonly modelCwd?: string
+   /** Cancellation before publication; callers own later cancellation through dispose. */
+   readonly signal: AbortSignal
+   /** Parent delivery notifies the model; caller delivery only returns the result. Local children always enter the parent catalog. */
+@@ -133,14 +140,28 @@ export interface SubagentRunEndInfo extends SubagentRunInfo {
+ /**
+  * Start-time options supported by a registered backend. The manager checks
+  * every requested option before preparing a local child or starting an external
+- * execution. depthLimit controls maxDepth; the remaining flag names match
+- * SubagentStartRequest fields.
++ * execution. `depthLimit` controls `maxDepth`; `cwd` controls `modelCwd` on
++ * {@link SubagentActivationSpec}.
+  */
+ export interface SubagentCapabilities {
+   readonly agentOptions: boolean
+   /** Supports selecting a preset independently of the parent's composition. */
+   readonly agentPreset: boolean
+   readonly depthLimit: boolean
++  /** Fresh local children may start in a model-selected directory without inheriting parent history. */
++  readonly cwd?: true
++  /** Fresh local children may receive a trusted role overlay; no parent history is accepted. */
++  readonly role?: true
++  /** External provider can enforce the Host's execution environment on local child processes. */
++  readonly executionEnv?: true
++}
++
++/** Resolved role supplied by a trusted local caller and retained across child resumes. */
++export interface SubagentRoleOverlay {
++  /** Literal role instructions appended as a child system prompt section. */
++  readonly instructions: string
++  /** Inherit delegated policy, or permit only audited read-only operations. */
++  readonly permission: 'inherit' | 'read-only'
+ }
+ 
+ /**
+@@ -149,7 +170,7 @@ export interface SubagentCapabilities {
+  */
+ export interface SubagentStartRequest {
+   /**
+-   * Initial child directory; relative paths resolve against the parent's current directory. Omitted inherits that
++   * Trusted Host directory; relative paths resolve against the parent's current directory. Omission inherits that
+    * directory at start. A local child that starts on its parent's execution host starts in its parent's directory:
+    * a `cwd` whose normalized path differs from that directory fails the start with `EXEC_HOST_CWD_UNSUPPORTED`.
+    */
+@@ -160,6 +181,8 @@ export interface SubagentStartRequest {
+    * parent context.
+    */
+   readonly agentPreset?: string
++  /** Trusted Host input for a fresh local provider with {@link SubagentCapabilities.role}; never forward raw model arguments. */
++  readonly role?: SubagentRoleOverlay
+   /** Optional short display label persisted with a session-backed child. */
+   readonly label?: string
+   /** Initial task; local continuable children record it as a message from the parent agent. */
+@@ -198,6 +221,8 @@ export interface SubagentStartRequest {
+ export interface ResolvedSubagentStartRequest extends SubagentStartRequest {
+   /** Absolute child directory captured from the parent or explicit request. */
+   readonly cwd: string
++  /** Host policy applied after provider configuration; undefined entries remove names. Omitted without a policy. */
++  readonly executionEnv?: Readonly<Record<string, string | undefined>>
+ }
+ 
+ /**
+diff --git a/packages/subagent/subagent/tsconfig.json b/packages/subagent/subagent/tsconfig.json
+index ea36a4e8695dd3d4282097a0359cf5588af3b2b4..8be56e12788e3dac987ada07f0569cf4ea391c01 100644
+--- a/packages/subagent/subagent/tsconfig.json
++++ b/packages/subagent/subagent/tsconfig.json
+@@ -23,6 +23,9 @@
+     {
+       "path": "../../core/agent"
+     },
++    {
++      "path": "../../fs/fs"
++    },
+     {
+       "path": "../../llm/llm"
+     },
+@@ -59,6 +62,9 @@
+     {
+       "path": "../../session-query/session-query"
+     },
++    {
++      "path": "../../shell/shell-env"
++    },
+     {
+       "path": "../../workspace/workspace"
+     },
+diff --git a/packages/subagent/tool-subagent/src/index.ts b/packages/subagent/tool-subagent/src/index.ts
+index 64f0870fd38cbae1225fc796f95defc52057cc84..ca7cea25349ced0f9f6be800cc8799c6a5dc1055 100644
+--- a/packages/subagent/tool-subagent/src/index.ts
++++ b/packages/subagent/tool-subagent/src/index.ts
+@@ -9,7 +9,7 @@
+ import type { Context } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+-import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
++import { defineTool, ToolArgsError, ToolContextUnavailableError, ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
+ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+ import type { AgentOptions } from '@deepseek-ai/dsh-agent'
+ import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
+@@ -19,7 +19,7 @@ import {
+   delegationDepthOf,
+   SubagentError,
+ } from '@deepseek-ai/dsh-subagent'
+-import type { SubagentProvider } from '@deepseek-ai/dsh-subagent'
++import type { SubagentProvider, SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
+ import {
+   delegationModelRequest,
+   hasConfiguredLlmSelection,
+@@ -30,6 +30,8 @@ import {
+ import type { AllowedModelRoute, DelegationModelRequest } from './model-selection.ts'
+ import { registerListSubagentModels } from './list-models.ts'
+ import { SubagentPresetSelection, type PresetSelectionConfig, type PresetSelectionRequest } from './preset-selection.ts'
++import { resolveSubagentRoleModel, roleModelAllowed } from './role-selection.ts'
++import type { SubagentRole } from './role-selection.ts'
+ // Retains the released Session event declaration in emitted declarations.
+ import './model-selection-state.ts'
+ import type {} from './model-selection-settings.ts'
+@@ -44,6 +46,13 @@ export const inject = ['tools', 'subagents', 'systemPrompt']
+  */
+ const DELEGATION_SECTION = 'tool:subagent'
+ 
++/** Compare the execution-relevant fields from two detached settings reads. */
++function sameRoleExecution(before: SubagentRole, current: SubagentRole): boolean {
++  return before.instructions === current.instructions && before.permission === current.permission
++    && before.model?.provider === current.model?.provider && before.model?.model === current.model?.model
++    && before.model?.reasoningEffort === current.model?.reasoningEffort
++}
++
+ /** Config: which registered provider this tool delegates to, plus child defaults. */
+ export interface Config extends PresetSelectionConfig {
+   /** The `ctx.subagents` provider name to start runs on (e.g. `spawn`, `acp`). */
+@@ -201,11 +210,13 @@ export function apply(ctx: Context, config: Config): void {
+ 
+   // Load order and HMR replacement can change provider availability while
+   // this fiber remains active.
+-  let mounted: { subagentProvider: SubagentProvider; definition: ToolDefinition; disposeTool: () => void } | undefined
++  let mounted: { roleSelectionEnabled: boolean; definition: ToolDefinition; disposeTool: () => void } | undefined
+   const mount = (subagentProvider: SubagentProvider): void => {
+     assertSubagentProviderConfiguration(subagentProvider)
+     const wording = providerWording(subagentProvider.inheritsParentContext)
+     const providerRouteDefaults = subagentProvider.agentRouteDefaults
++    const freshLocal = subagentProvider.continuable === true && !subagentProvider.inheritsParentContext
++    const roleSelectionEnabled = freshLocal && modelSelectionEnabled && subagentProvider.capabilities.role === true
+     const providerSource = config.modelDiscovery === true ? ' Use a provider id listed by `list_subagent_models`.' : ''
+     const definition = defineTool({
+       name: toolName,
+@@ -241,6 +252,12 @@ export function apply(ctx: Context, config: Config): void {
+           required: true,
+           description: wording.promptDescription,
+         },
++        ...freshLocal && subagentProvider.capabilities.cwd === true ? {
++          cwd: {
++            type: 'string' as const,
++            description: 'The child’s initial working directory. Use an existing directory, absolute or relative to the current working directory. Omit to inherit the current working directory. Without Full access, select the current directory or one inside it.',
++          },
++        } : {},
+         ...presets.choices === undefined ? {} : {
+           agent_preset: {
+             type: 'string' as const,
+@@ -248,6 +265,12 @@ export function apply(ctx: Context, config: Config): void {
+             description: presets.description,
+           },
+         },
++        ...roleSelectionEnabled ? {
++          role: {
++            type: 'string' as const,
++            description: 'Prefer a configured role that fits the task. Use its role id without provider, model, reasoning_effort, or agent_preset. Omit if no role fits.',
++          },
++        } : {},
+         ...modelSelectionEnabled ? {
+           provider: {
+             type: 'string' as const,
+@@ -284,8 +307,56 @@ export function apply(ctx: Context, config: Config): void {
+           throw new ToolContextUnavailableError('subagent tool requires a calling agent (exec.agent was undefined)')
+         }
+ 
+-        const agentPreset = presets.resolve(args as PresetSelectionRequest)
++        const presetRequest = args as PresetSelectionRequest
+         const modelRequest = delegationModelRequest(args as DelegationModelRequest)
++        const roleId = (args as { role?: string }).role
++        const settings = ctx.get('subagentModelSelection')
++        const startChild = async (options: AgentOptions | undefined, preset: string | undefined, role?: SubagentStartRequest['role']) => {
++          exec.signal.throwIfAborted()
++          const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
++          const started = await ctx.subagents.startActivation({
++            provider: config.provider,
++            label: args.description,
++            ...args.name === undefined ? {} : { name: args.name },
++            ...args.cwd === undefined ? {} : { modelCwd: args.cwd },
++            prompt: [{ type: 'text', text: args.prompt }] as ContentBlock[],
++            parent,
++            ...preset === undefined ? {} : { agentPreset: preset },
++            ...options === undefined ? {} : { agentOptions: options },
++            ...role === undefined ? {} : { role },
++            ...maxDepth === undefined ? {} : { maxDepth },
++            signal: exec.signal,
++            delivery: 'parent',
++          })
++          return { kind: 'activation' as const, name: started.name }
++        }
++        if (roleId !== undefined && roleId !== '') {
++          const role = roleSelectionEnabled ? settings?.roles().find(candidate => candidate.enabled && candidate.id === roleId) : undefined
++          if (role === undefined) {
++            throw new ToolArgsError(['Select an enabled subagent role or omit `role`.'])
++          }
++          if (hasDelegationModelRequest(modelRequest) || presetRequest.agent_preset !== undefined) {
++            throw new ToolArgsError(['Use `role` without `provider`, `model`, `reasoning_effort`, or `agent_preset`.'])
++          }
++          const resolved = role.model === undefined
++            ? undefined
++            : await resolveSubagentRoleModel(role, settings?.allowedRoutes(), ctx.get('llm'), exec.signal)
++          exec.signal.throwIfAborted()
++          if (ctx.subagents.getProvider(config.provider) !== subagentProvider) {
++            throw new SubagentError(`subagent provider "${config.provider}" changed while resolving the child role; retry the delegation`, 'PROVIDER_CHANGED')
++          }
++          // Do not start with a role or model authorization withdrawn during adapter discovery.
++          const currentSettings = ctx.get('subagentModelSelection')
++          const current = currentSettings?.roles().find(candidate => candidate.enabled && candidate.id === roleId)
++          if (current === undefined || !sameRoleExecution(role, current)) {
++            throw new ToolArgsError(['The selected role changed while starting. Select a currently enabled role and try again.'])
++          }
++          const route = resolved !== undefined && roleModelAllowed(resolved, currentSettings?.allowedRoutes()) ? resolved : undefined
++          const options = config.agentOptions?.maxTokens === undefined ? route : { ...route, maxTokens: config.agentOptions.maxTokens }
++          return startChild(options, presets.resolve({}), { instructions: role.instructions, permission: role.permission })
++        }
++
++        const agentPreset = presets.resolve(presetRequest)
+         const settingsRoute = hasDelegationModelRequest(modelRequest) ? undefined : settingsDefaultRoute(subagentProvider)
+         const routes = modelSelectionEnabled && hasDelegationModelRequest(modelRequest)
+           ? ctx.get('subagentModelSelection')?.allowedRoutes()
+@@ -329,30 +400,12 @@ export function apply(ctx: Context, config: Config): void {
+             )
+           }
+         }
+-        exec.signal.throwIfAborted()
+-        const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
+-        const request = {
+-          prompt: [{ type: 'text', text: args.prompt }] as ContentBlock[],
+-          parent,
+-          ...agentPreset === undefined ? {} : { agentPreset },
+-          ...requestedChildAgentOptions !== undefined ? { agentOptions: requestedChildAgentOptions } : {},
+-          ...maxDepth !== undefined ? { maxDepth } : {},
+-        }
+-
+-        const started = await ctx.subagents.startActivation({
+-          provider: config.provider,
+-          label: args.description,
+-          ...args.name === undefined ? {} : { name: args.name },
+-          ...request,
+-          signal: exec.signal,
+-          delivery: 'parent',
+-        })
+-        return { kind: 'activation' as const, name: started.name }
++        return startChild(requestedChildAgentOptions, agentPreset)
+       },
+     })
+     const disposeTool = ctx.effect(() => ctx.tools.register(definition))
+     // oxlint-disable-next-line typescript/no-misused-promises -- Tool and guidance disposal are synchronous.
+-    mounted = { subagentProvider, definition, disposeTool }
++    mounted = { roleSelectionEnabled, definition, disposeTool }
+   }
+ 
+   // Register listeners before checking presence so no synchronous change is missed.
+@@ -371,6 +424,35 @@ export function apply(ctx: Context, config: Config): void {
+     // A backend fiber may activate later; a misspelled provider remains visible in this log.
+     ctx.logger.info(`subagent provider "${config.provider}" not registered yet; the "${config.toolName ?? 'subagent'}" tool will register when it appears`)
+   }
++  ctx.systemPrompt.context({
++    name: `tool:${toolName}:roles`,
++    order: ctx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
++    interpolate: false,
++    required: true,
++    text: ({ agent }) => {
++      if (agent === undefined || !mounted?.roleSelectionEnabled) return ''
++      if (!ctx.tools.admitsRegistration(mounted.definition, agent)) {
++        // A scoped proxy can forward the same delegation contract. A same-name shadow cannot.
++        let proxy: ToolDefinition | undefined
++        try {
++          proxy = ctx.tools.get(toolName, agent)
++        } catch (error) {
++          if (error instanceof ToolRegistryUnavailableError) return ''
++          throw error
++        }
++        if (proxy?.origin !== mounted.definition || !ctx.tools.admitsRegistration(proxy, agent)) return ''
++      }
++      const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
++      if (maxDepth !== undefined && delegationDepthOf(agent) >= maxDepth) return ''
++      const roles = ctx.get('subagentModelSelection')?.roles().filter(role => role.enabled) ?? []
++      if (roles.length === 0) return ''
++      const choices = roles.map(({ id, description, permission, model }) =>
++        JSON.stringify({ id, description, permission, model: model ?? 'inherit parent' }))
++      return `Prefer a suitable role when calling \`${toolName}\`, or omit \`role\` if none fits. `
++        + 'A role uses its configured instructions and permissions; do not also select a model or a preset. '
++        + 'An unavailable role model is replaced by the parent model.\n' + choices.join('\n')
++    },
++  })
+   ctx.systemPrompt.context({
+     name: `tool:${toolName}:depth`,
+     order: ctx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
+diff --git a/packages/subagent/tool-subagent/src/model-selection-settings.ts b/packages/subagent/tool-subagent/src/model-selection-settings.ts
+index 5fbc649033ff23dd2f04785885d67b3520067baa..c87791ff2eb8f7cd9fee047589cf7410078d7b54 100644
+--- a/packages/subagent/tool-subagent/src/model-selection-settings.ts
++++ b/packages/subagent/tool-subagent/src/model-selection-settings.ts
+@@ -1,4 +1,4 @@
+-/** Host-owned opt-in setting for model-selectable subagent delegation. */
++/** Host-owned settings for model-selectable subagent delegation and custom roles. */
+ import type { Volatile } from '@deepseek-ai/cordis'
+ 
+ import { Context, Service } from '@deepseek-ai/cordis'
+@@ -11,10 +11,11 @@ import {
+   assertAllowedModelRoutes,
+   type AllowedModelRoute,
+ } from './model-selection.ts'
++import { SubagentRolesSchema, type SubagentRole } from './role-selection.ts'
+ 
+ declare module '@deepseek-ai/cordis' {
+   interface Context {
+-    /** User preference read for explicit child route selection and route discovery. */
++    /** User preferences for delegation routes and custom roles. */
+     subagentModelSelection: SubagentModelSelectionConfig
+   }
+ }
+@@ -27,15 +28,18 @@ export interface Config {
+   allowedModels: Volatile<AllowedModelRoute[]>
+   /** Route that replaces parent inheritance for children started without route fields; omission inherits the parent route. */
+   defaultModel: Volatile<AllowedModelRoute | undefined>
++  /** Custom roles available independently of the model-selection switch; omission defaults to no roles. */
++  roles?: Volatile<SubagentRole[]>
+ }
+ 
+-/** Host settings owner whose current value authorizes explicit child routes and names the default child route in every Session. */
++/** Host settings owner for live custom roles, child route authorization, and the default child route. */
+ export class SubagentModelSelectionConfig extends Service {
+   static Config = z.object({
+     enabled: z.boolean().default(false).volatile(),
+     allowedModels: z.array(AllowedModelRouteSchema).default([]).volatile(),
+     // Prevent Schemastery from materializing an omitted route as `{}`.
+     defaultModel: (AllowedModelRouteSchema as z<AllowedModelRoute | undefined>).default(undefined).volatile(),
++    roles: SubagentRolesSchema.default([]).volatile(),
+   })
+ 
+   constructor(ctx: Context, private config: Config) {
+@@ -68,6 +72,24 @@ export class SubagentModelSelectionConfig extends Service {
+     const route = this.config.defaultModel.get()
+     return route === undefined ? undefined : { provider: route.provider, model: route.model }
+   }
++
++  /**
++   * Read the live role list independently of the explicit-model policy.
++   * @returns Detached role definitions, including disabled roles and stale model bindings.
++   * @throws {SubagentError} `INVALID_MODEL_SELECTION_SETTINGS` when an id repeats.
++   */
++  roles(): SubagentRole[] {
++    const seen = new Set<string>()
++    return (this.config.roles?.get() ?? []).map(({ model, ...role }) => {
++      if (seen.has(role.id)) {
++        throw new SubagentError(`subagent roles repeat id "${role.id}"`, 'INVALID_MODEL_SELECTION_SETTINGS')
++      }
++      seen.add(role.id)
++      if (model == null) return role
++      const { provider, model: modelId, reasoningEffort } = model
++      return { ...role, model: { provider, model: modelId, ...reasoningEffort == null ? {} : { reasoningEffort } } }
++    })
++  }
+ }
+ 
+ export const name = 'subagent-model-selection-settings'

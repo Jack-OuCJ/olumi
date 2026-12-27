@@ -1,0 +1,942 @@
+diff --git a/packages/core/tool-registry-native/src/index.ts b/packages/core/tool-registry-native/src/index.ts
+index 9ab36000be6159068846049c0aab743977890e29..d894bd6a86116c40d0ebbdee1f5c6ea75b56d33a 100644
+--- a/packages/core/tool-registry-native/src/index.ts
++++ b/packages/core/tool-registry-native/src/index.ts
+@@ -36,6 +36,7 @@ export function apply(ctx: Context, config?: Config): void {
+   }
+   const allowed = new Set(config.allow)
+   ctx.tools.setRoot({
++    admitsRegistration: tool => allowed.has(tool.name),
+     register: root.register.bind(root),
+     include: root.include.bind(root),
+     get: (name, scope) => allowed.has(name) ? root.get(name, scope) : undefined,
+diff --git a/packages/fs/fs-sandbox/src/containment.ts b/packages/fs/fs-sandbox/src/containment.ts
+index d3706c3b9d56ad277f79ae0b2c869ae32d8b6aad..bf296cfc49f4017e18acaa71cc6990fdf691ba38 100644
+--- a/packages/fs/fs-sandbox/src/containment.ts
++++ b/packages/fs/fs-sandbox/src/containment.ts
+@@ -21,7 +21,14 @@ function comparablePath(path: string, caseSensitive: boolean): string {
+   return caseSensitive ? path : path.toLowerCase()
+ }
+ 
+-function isLexicallyUnder(path: string, root: string, caseSensitive: boolean): boolean {
++/**
++ * Compare physical path spellings without resolving either path again.
++ * @param path - canonical target key, which may end in a missing suffix.
++ * @param root - canonical writable root.
++ * @param caseSensitive - whether lexical comparison preserves case.
++ * @returns whether the path is inside or equal to the root by spelling.
++ */
++export function isLexicallyUnder(path: string, root: string, caseSensitive: boolean): boolean {
+   const comparableTarget = comparablePath(path, caseSensitive)
+   const comparableRoot = comparablePath(root, caseSensitive)
+   if (comparableTarget === comparableRoot) return true
+diff --git a/packages/fs/fs-sandbox/src/index.ts b/packages/fs/fs-sandbox/src/index.ts
+index bd6eb5da7db4613319756cc2841fe7b5772b8ea0..c8f812d199e69c6aca682eb1cd27be8536616d53 100644
+--- a/packages/fs/fs-sandbox/src/index.ts
++++ b/packages/fs/fs-sandbox/src/index.ts
+@@ -14,7 +14,7 @@ import type { FsDeleteOutcome, FsMoveOutcome, FsEditOutcome, FsEditRequest, FsTa
+ import { writableRoots } from '@deepseek-ai/dsh-sandbox'
+ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+ import type {} from '@deepseek-ai/dsh-sandbox-policy'
+-import { isPathUnder } from './containment.ts'
++import { isLexicallyUnder, isPathUnder } from './containment.ts'
+ 
+ /**
+  * Plugin config: the local backend's knobs verbatim (`cwd` resolution default
+@@ -160,10 +160,10 @@ export class SandboxedFileSystem extends LocalFileSystem {
+     const fresh = await this.resolve(target.displayPath)
+     let contained = false
+     for (const root of writableRoots(policy)) {
+-      if (await isPathUnder(fresh.targetKey, root)) {
+-        contained = true
+-        break
+-      }
++      // Do not stat a pin again on a lexical miss: a replacement link would confer its target's identity.
++      if (root === policy.pinnedWorkspaceRoot) contained = isLexicallyUnder(fresh.targetKey, root, true)
++      else contained = await isPathUnder(fresh.targetKey, root)
++      if (contained) break
+     }
+     if (!contained) {
+       throw new FsError(`cannot write "${target.displayPath}": file access denied under workspace-write mode`, 'FS_SANDBOX_DENIED')
+diff --git a/packages/sandbox/sandbox-local/src/index.ts b/packages/sandbox/sandbox-local/src/index.ts
+index 923a965c37d3b4006ca174a2df4e55021a8f7d67..dd692fc0becfd32cdb5f31d3d8c158039135048a 100644
+--- a/packages/sandbox/sandbox-local/src/index.ts
++++ b/packages/sandbox/sandbox-local/src/index.ts
+@@ -19,7 +19,7 @@ import {
+ } from '@deepseek-ai/node-addon-system/landlock-run'
+ import { Context } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+-import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath } from '@deepseek-ai/dsh-sandbox'
++import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, resolveWorkspaceRoot } from '@deepseek-ai/dsh-sandbox'
+ import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
+ import type { SessionId } from '@deepseek-ai/dsh-session'
+ import type {} from '@deepseek-ai/dsh-skill'
+@@ -318,10 +318,13 @@ export class LocalSandboxProvider extends SandboxProvider {
+    * @returns the wrapped argv plus the selected backend's enforcement completeness, denial
+    *   signatures, and structured runner-failure rules; throws the fail-closed
+    *   `SANDBOX_UNAVAILABLE` error when the platform has no usable runner.
++   * @throws `SANDBOX_INVALID_ROOT` when a pinned write root no longer resolves to its authorized path.
+    */
+   async confine(argv: readonly string[], policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv> {
+     signal?.throwIfAborted()
+-    policy = { ...policy, workspaceRoot: canonicalPath(policy.workspaceRoot) }
++    if (policy.pinnedWorkspaceRoot === undefined) {
++      policy = { ...policy, workspaceRoot: canonicalPath(policy.workspaceRoot) }
++    }
+     if (this.runnerCommand !== undefined) {
+       return Promise.resolve<ConfinedArgv>({
+         argv: [...this.runnerCommand, ...bwrapProfileArgs(policy), '--', ...argv],
+@@ -382,21 +385,23 @@ export class LocalSandboxProvider extends SandboxProvider {
+    */
+   private windowsAclRunnerArgv(policy: SandboxPolicy): string[] {
+     const sessionId = policy.sessionId
++    let { workspaceRoot } = policy
++    if (policy.pinnedWorkspaceRoot !== undefined) workspaceRoot = resolveWorkspaceRoot(policy)
+     if (sessionId === undefined || policy.mode === 'read-only') {
+       return [
+         ...this.windowsAclRunnerInvocation(),
+-        '--workspace', policy.workspaceRoot,
++        '--workspace', workspaceRoot,
+         '--temp', tmpdir(),
+         '--mode', policy.mode,
+       ]
+     }
+-    const temp = this.materializeAclGrant(sessionId, policy.workspaceRoot)
++    const temp = this.materializeAclGrant(sessionId, workspaceRoot)
+     return [
+       ...this.windowsAclRunnerInvocation(),
+-      '--workspace', policy.workspaceRoot,
++      '--workspace', workspaceRoot,
+       '--temp', temp.dir,
+       '--mode', policy.mode,
+-      '--write-sid', workspaceWriteSid(policy.workspaceRoot),
++      '--write-sid', workspaceWriteSid(workspaceRoot),
+       '--temp-write-sid', temp.writeSid,
+     ]
+   }
+diff --git a/packages/sandbox/sandbox-policy/src/index.ts b/packages/sandbox/sandbox-policy/src/index.ts
+index b614d8714769948798317d7bce71b0503e2a9048..414433b080813401afc285392dd0537e161ec047 100644
+--- a/packages/sandbox/sandbox-policy/src/index.ts
++++ b/packages/sandbox/sandbox-policy/src/index.ts
+@@ -99,7 +99,7 @@ export interface Config {
+ 
+ /** Inputs that select the sandbox policy for one capability call. */
+ export interface SandboxPolicyRequest {
+-  /** Calling Session whose current workspace root supplies the boundary. */
++  /** Calling Session; its working directory supplies the write root unless the Session pins one. */
+   session?: Session
+   /** Explicit approved mode override, which outranks session policy. */
+   mode?: SandboxMode
+@@ -141,6 +141,7 @@ export class SandboxPolicyService extends Service {
+   readonly additionalWritableRoots: readonly string[] | undefined
+   /** Independently owned grants for each live Session; never restored from its log. */
+   private readonly writableRootRegistrations = new WeakMap<Session, Map<symbol, string>>()
++  private readonly pinnedWorkspaceRoots = new WeakMap<Session, string>()
+   /** Transient, non-persisted execution-token escalation overrides; cleared when the owning execution finishes. */
+   private readonly executionModeOverrides = new Map<symbol, SandboxMode>()
+   private sandboxModeProjectionHandle!: ProjectionHandle<SandboxMode | null>
+@@ -176,23 +177,22 @@ export class SandboxPolicyService extends Service {
+         order: scope.systemPrompt.getContextOrder('SANDBOX_POLICY'),
+         text: (context) => {
+           const session = context.agent?.session
+-          return session === undefined ? '' : renderPolicyContext(this.contextPolicy(session))
++          return session === undefined ? '' : this.policyContext(session)
+         },
+       })
+     })
+   }
+ 
+-  /**
+-   * The policy the model reads: the resolved one or, while a selected execution host is the agent's only machine, the
+-   * policy that host's calls carry as `remoteSandboxPolicy` derives it: rooted at the selected directory, without this
+-   * machine's additional writable directories.
+-   */
+-  private contextPolicy(session: Session): SandboxExecutionPolicy {
++  /** A selected execution host gets its own write root only for an unpinned workspace. */
++  private policyContext(session: Session): string {
+     const policy = this.resolve({ session })
+-    if (this.ctx.get('execHostPolicy')?.canSwitchHosts(session) !== false) return policy
++    if (this.ctx.get('execHostPolicy')?.canSwitchHosts(session) !== false) return renderPolicyContext(policy)
+     const onlyHost = this.ctx.get('workingDirectory')?.host(session)
+-    if (onlyHost === undefined) return policy
+-    return { mode: policy.mode, workspaceRoot: onlyHost.cwd }
++    if (onlyHost === undefined) return renderPolicyContext(policy)
++    if (policy.mode === 'workspace-write' && policy.pinnedWorkspaceRoot !== undefined) {
++      return 'Current DSH file policy: workspace-write. The session workspace is pinned to another host. It does not authorize writes on the selected execution host.'
++    }
++    return renderPolicyContext({ mode: policy.mode, workspaceRoot: onlyHost.cwd })
+   }
+ 
+   /**
+@@ -211,12 +211,12 @@ export class SandboxPolicyService extends Service {
+    * Resolve the complete policy for one capability call. Precedence from
+    * highest to lowest: an approved explicit `mode`, an enclosing `parent`
+    * execution token's registered escalation, the session's last `sandbox/mode`
+-   * event, and the deployment default. A session's working directory is its
+-   * workspace-write boundary, so a Host move of the Session moves the boundary;
+-   * the configured root is the fallback for agentless calls and, without the
+-   * working-directory service, sessions without a header directory. Configured
+-   * extra roots and this Session's active registrations are snapshotted
+-   * together; existing operations and processes keep their policy.
++   * event, and the deployment default. A pinned Session keeps its authorized
++   * root and only the deployment's extra roots. Otherwise the write root follows
++   * the Session's working directory, with both configured and Session-registered
++   * extra roots. The configured root serves agentless calls and, without the
++   * working-directory service, Sessions without a header directory. Existing
++   * operations and processes keep their policy.
+    * @param request - optional session, approved mode override, and enclosing execution token.
+    * @returns the fully resolved per-call mode and absolute workspace root.
+    * @throws `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) when the session's directory is
+@@ -224,7 +224,10 @@ export class SandboxPolicyService extends Service {
+    */
+   resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy {
+     const { session } = request
+-    const registrations = session === undefined ? undefined : this.writableRootRegistrations.get(session)
++    const pinnedWorkspaceRoot = session === undefined ? undefined : this.pinnedWorkspaceRoots.get(session)
++    const registrations = session === undefined || pinnedWorkspaceRoot !== undefined
++      ? undefined
++      : this.writableRootRegistrations.get(session)
+     const additionalWritableRoots = registrations === undefined
+       ? this.additionalWritableRoots
+       : resolveAdditionalWritableRoots([...(this.additionalWritableRoots ?? []), ...registrations.values()])
+@@ -232,12 +235,33 @@ export class SandboxPolicyService extends Service {
+     const mode = request.mode ?? parentMode ?? (session === undefined ? undefined : this.overrideOf(session)) ?? this.defaultMode
+     return {
+       mode,
+-      workspaceRoot: this.sessionWorkspaceRoot(session),
++      workspaceRoot: pinnedWorkspaceRoot ?? this.sessionWorkspaceRoot(session),
++      ...pinnedWorkspaceRoot === undefined ? {} : { pinnedWorkspaceRoot },
+       ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
+       ...session === undefined ? {} : { sessionId: session.id },
+     }
+   }
+ 
++  /**
++   * Set the authorized workspace root for future operations of this live Session.
++   * The caller supplies the already authorized physical path on the execution
++   * host. The pin is not logged, cannot be changed, and suppresses extra roots
++   * registered for this Session, not roots configured for the deployment.
++   * @param session - exact live Session to constrain before its first execution.
++   * @param root - authorized, canonical absolute directory on the execution host.
++   * @throws {SandboxInvalidRootError} The path is not absolute, contains a NUL byte, or differs from the existing pin.
++   */
++  pinWorkspaceRoot(session: Session, root: string): void {
++    if (!isExecutionWorldPath(root)) {
++      throw new SandboxInvalidRootError(root, 'expected an authorized absolute path without NUL bytes', 'pinned sandbox workspace root')
++    }
++    const previous = this.pinnedWorkspaceRoots.get(session)
++    if (previous !== undefined && previous !== root) {
++      throw new SandboxInvalidRootError(root, `the Session is already pinned to ${JSON.stringify(previous)}`, 'pinned sandbox workspace root')
++    }
++    this.pinnedWorkspaceRoots.set(session, root)
++  }
++
+   /**
+    * The workspace-write boundary: the session's directory from the working-directory service; without
+    * that service its header directory, else the configured root.
+diff --git a/packages/sandbox/sandbox/src/index.ts b/packages/sandbox/sandbox/src/index.ts
+index ecf575b9828d07a121af07c03b72c70c9b45fe65..9ae701c5ecf6dcd44006a70e5fc9359cd1a53087 100644
+--- a/packages/sandbox/sandbox/src/index.ts
++++ b/packages/sandbox/sandbox/src/index.ts
+@@ -30,7 +30,7 @@ export type {
+   EscalationSchemaFields,
+   SandboxEscalationErrorCode,
+ } from './escalation.ts'
+-export { canonicalPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
++export { canonicalPath, resolveWorkspaceRoot, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
+ export { remoteSandboxPolicy } from './remote-policy.ts'
+ 
+ /**
+@@ -60,6 +60,13 @@ export interface SandboxExecutionPolicy {
+   mode: SandboxMode
+   /** Absolute root directory `workspace-write` may write under. */
+   workspaceRoot: string
++  /**
++   * The authorized physical spelling of `workspaceRoot`, when pinned. In
++   * `workspace-write` the enforcing host must reject a root that no longer
++   * resolves to this existing directory path. Omission allows normal
++   * canonicalization; other modes do not use the pin for write grants.
++   */
++  pinnedWorkspaceRoot?: string
+   /**
+    * Extra physical absolute directories `workspace-write` may also write under.
+    * Absence means none. The enforcing host rejects missing, non-directory, and
+diff --git a/packages/sandbox/sandbox/src/remote-policy.ts b/packages/sandbox/sandbox/src/remote-policy.ts
+index 0b5b027e9b90d3619e4a46b5829426974e0503c8..b0b2d56d7783a7bd55c1afc471ca2e883b1d95fe 100644
+--- a/packages/sandbox/sandbox/src/remote-policy.ts
++++ b/packages/sandbox/sandbox/src/remote-policy.ts
+@@ -6,6 +6,7 @@
+  */
+ 
+ import type { SandboxExecutionPolicy } from './index.ts'
++import { SandboxInvalidRootError } from './roots.ts'
+ 
+ /**
+  * The policy to pass as an execution host run's `sandbox`, derived from the policy resolved on this host.
+@@ -15,7 +16,8 @@ import type { SandboxExecutionPolicy } from './index.ts'
+  * the call's directory there, else the machine's default directory — because every path the target compares is a path
+  * there; the resolved local root names a directory that may not exist on the other side.
+  *
+- * Two fields do not travel. `additionalWritableRoots` are this host's directories, granted by a local plugin, and no
++ * A pin identifies a directory only on the original host, so it cannot grant writes on the target.
++ * `additionalWritableRoots` are this host's directories, granted by a local plugin, and no
+  * directory on the target machine corresponds to them, so granting them there would widen the run to paths the caller
+  * never named. `sessionId` is a local session identity the target has no state under.
+  *
+@@ -27,6 +29,7 @@ import type { SandboxExecutionPolicy } from './index.ts'
+  * @param defaultDirectory - reads the target machine's absolute default directory; called only when a confined mode
+  *   needs a root and the call names no directory.
+  * @returns the policy to send with the run, or undefined to send none.
++ * @throws {SandboxInvalidRootError} A pinned write grant does not authorize any directory on another machine.
+  */
+ export async function remoteSandboxPolicy(
+   policy: SandboxExecutionPolicy | undefined,
+@@ -34,6 +37,9 @@ export async function remoteSandboxPolicy(
+   defaultDirectory: () => Promise<string>,
+ ): Promise<SandboxExecutionPolicy | undefined> {
+   if (policy === undefined) return undefined
++  if (policy.mode === 'workspace-write' && policy.pinnedWorkspaceRoot !== undefined) {
++    throw new SandboxInvalidRootError(policy.pinnedWorkspaceRoot, 'the grant applies only on the original host; use that host for writes', 'pinned sandbox workspace root')
++  }
+   if (directory !== undefined) return { mode: policy.mode, workspaceRoot: directory }
+   if (policy.mode === 'danger-full-access') return undefined
+   return { mode: policy.mode, workspaceRoot: await defaultDirectory() }
+diff --git a/packages/sandbox/sandbox/src/roots.ts b/packages/sandbox/sandbox/src/roots.ts
+index 896b96bb7380db56dd9e57de961e9cf23a740ed1..f24a91d265cff7e97f678e7c7929dbdaa0492e72 100644
+--- a/packages/sandbox/sandbox/src/roots.ts
++++ b/packages/sandbox/sandbox/src/roots.ts
+@@ -24,17 +24,22 @@ export class SandboxInvalidRootError extends HarnessError {
+   }
+ }
+ 
+-/** Resolve existing directories, rejecting aliases that differ under the host's path comparison. */
+-function additionalRoot(path: string): string {
++function existingDirectory(path: string, subject: string): string {
+   let physical: string
+   let directory: boolean
+   try {
+     physical = realpathSync.native(path)
+     directory = statSync(physical).isDirectory()
+   } catch (error) {
+-    throw new SandboxInvalidRootError(path, `cannot read the directory: ${String(error)}`)
++    throw new SandboxInvalidRootError(path, `cannot read the directory: ${String(error)}`, subject)
+   }
+-  if (!directory) throw new SandboxInvalidRootError(path, 'expected an existing directory')
++  if (!directory) throw new SandboxInvalidRootError(path, 'expected an existing directory', subject)
++  return physical
++}
++
++/** Resolve an extra directory, rejecting aliases under the host's path comparison. */
++function additionalRoot(path: string): string {
++  const physical = existingDirectory(path, 'additional writable directory')
+   if (relative(path, physical) !== '') {
+     throw new SandboxInvalidRootError(path, `use the physical directory path ${JSON.stringify(physical)}; symlinked grants are not supported`)
+   }
+@@ -64,6 +69,27 @@ export function canonicalPath(path: string): string {
+   }
+ }
+ 
++/**
++ * Resolve the workspace root on the enforcing host. Under `workspace-write`, a
++ * pin must still name the same physical directory path; it cannot redirect a
++ * write grant through a newly introduced alias.
++ * @param policy - the execution policy carrying the workspace root and optional pin.
++ * @returns the verified pinned root, or the normally canonicalized workspace root without an applicable pin.
++ * @throws {SandboxInvalidRootError} A pinned root differs from the workspace root, is unavailable, or no longer resolves to itself.
++ */
++export function resolveWorkspaceRoot(policy: SandboxExecutionPolicy): string {
++  const { mode, workspaceRoot, pinnedWorkspaceRoot } = policy
++  if (mode !== 'workspace-write' || pinnedWorkspaceRoot === undefined) return canonicalPath(workspaceRoot)
++  const subject = 'pinned sandbox workspace root'
++  if (workspaceRoot !== pinnedWorkspaceRoot) {
++    throw new SandboxInvalidRootError(workspaceRoot, `expected the authorized path ${JSON.stringify(pinnedWorkspaceRoot)}`, subject)
++  }
++  if (existingDirectory(pinnedWorkspaceRoot, subject) !== pinnedWorkspaceRoot) {
++    throw new SandboxInvalidRootError(pinnedWorkspaceRoot, 'restore the workspace directory at its authorized path; symlinked roots are not supported', subject)
++  }
++  return pinnedWorkspaceRoot
++}
++
+ /**
+  * The workspace-owned writable roots — the policy's workspace root plus its
+  * explicit extra directories, as a canonical, deduplicated allow-list. Both
+@@ -74,12 +100,12 @@ export function canonicalPath(path: string): string {
+  * grants).
+  * @param policy - the file-effect policy to derive the allow-list from.
+  * @returns the canonical workspace-owned roots; empty under `read-only`.
+- * @throws {SandboxInvalidRootError} An extra root cannot be inspected, is not a directory, or uses a symlink.
++ * @throws {SandboxInvalidRootError} A pinned workspace root or extra root cannot be inspected, is not a directory, or uses a symlink.
+  */
+ export function workspaceWritableRoots(policy: SandboxExecutionPolicy): string[] {
+   if (policy.mode !== 'workspace-write') return []
+   const additional = (policy.additionalWritableRoots ?? []).map(additionalRoot)
+-  return [...new Set([canonicalPath(policy.workspaceRoot), ...additional])]
++  return [...new Set([resolveWorkspaceRoot(policy), ...additional])]
+ }
+ 
+ /**
+diff --git a/packages/shell/bash-local/src/index.ts b/packages/shell/bash-local/src/index.ts
+index c7df99be254484e6bad8773f7f2146eae97ce844..e2ab3e27cfd16d40c0f9f5a3479f3b4dd9ed4aaf 100644
+--- a/packages/shell/bash-local/src/index.ts
++++ b/packages/shell/bash-local/src/index.ts
+@@ -21,8 +21,8 @@ import { clampTimeout, deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek
+  * Model-friendly environment overrides: disable colors, pagers, and
+  * interactive terminal features that would garble tool output (the same set
+  * Codex hardcodes; Claude Code achieves it via TERM=dumb). Bash-tool policy —
+- * merged first into the spawn's explicit env, so a trusted caller's own entry
+- * still wins; the subprocess service applies its credential scrub independently.
++ * merged before caller entries and execution policy; the subprocess service
++ * applies its credential scrub independently.
+  */
+ export const ENV_OVERRIDES = {
+   NO_COLOR: '1',
+@@ -110,6 +110,10 @@ export class LocalBashExecutor extends ShellExecutor {
+     super(ctx)
+   }
+ 
++  override get supportsLocalExecutionEnv(): boolean {
++    return this.ctx.subprocess.supportsLocalExecutionEnv === true
++  }
++
+   /** Commands run through the declared PATH-resolved `bash` executable. */
+   override get program(): ShellProgram {
+     return { dialect: 'bash', executable: 'bash' }
+@@ -139,10 +143,9 @@ export class LocalBashExecutor extends ShellExecutor {
+       onExpiry: request.onExpiry ?? 'kill',
+       stdoutMaxBytes,
+       ...request.signal ? { signal: request.signal } : {},
+-      // Carry stdin/ordinary env/trusted dshEnv through verbatim — optional,
+-      // no config default. The subprocess service owns the scrub and merge order.
+       ...request.stdin !== undefined ? { stdin: request.stdin } : {},
+       ...request.env !== undefined ? { env: request.env } : {},
++      ...request.executionEnv !== undefined ? { executionEnv: request.executionEnv } : {},
+       ...request.dshEnv !== undefined ? { dshEnv: request.dshEnv } : {},
+       // Carry a sandbox policy through verbatim: this executor never
+       // confines, so the field is inert here (the seam contract) — a
+@@ -171,10 +174,7 @@ export class LocalBashExecutor extends ShellExecutor {
+       },
+       graceMs: this.config.graceMs.get(),
+       signal,
+-      // One explicit env map for the seam, layered so the trusted dshEnv
+-      // snapshot beats both the caller's env and the terminal overrides; the
+-      // subprocess service merges the whole map after its ambient scrub.
+-      env: { ...ENV_OVERRIDES, ...spec.env, ...spec.dshEnv },
++      env: this.spawnEnvironment(spec, ENV_OVERRIDES),
+     }
+   }
+ 
+diff --git a/packages/shell/pwsh-local/src/index.ts b/packages/shell/pwsh-local/src/index.ts
+index cd51c06b9a6f1910c03d473b23696dde48359d38..a06d767e947250658b64aa87eb39ec1b0346ba9c 100644
+--- a/packages/shell/pwsh-local/src/index.ts
++++ b/packages/shell/pwsh-local/src/index.ts
+@@ -147,6 +147,10 @@ export class PwshLocalExecutor extends ShellExecutor {
+     this.resolvedPwshPath = resolvePwshPath(this.declaredPwshPath)
+   }
+ 
++  override get supportsLocalExecutionEnv(): boolean {
++    return this.ctx.subprocess.supportsLocalExecutionEnv === true
++  }
++
+   /** Commands run through the configured or resolved PowerShell executable. */
+   override get program(): ShellProgram {
+     return { dialect: 'pwsh', executable: this.pwshPath }
+@@ -176,6 +180,7 @@ export class PwshLocalExecutor extends ShellExecutor {
+       ...request.signal ? { signal: request.signal } : {},
+       ...request.stdin !== undefined ? { stdin: request.stdin } : {},
+       ...request.env !== undefined ? { env: request.env } : {},
++      ...request.executionEnv !== undefined ? { executionEnv: request.executionEnv } : {},
+       ...request.dshEnv !== undefined ? { dshEnv: request.dshEnv } : {},
+       sandboxPolicy: request.sandboxPolicy,
+     }
+@@ -210,7 +215,7 @@ export class PwshLocalExecutor extends ShellExecutor {
+       },
+       graceMs: this.config.graceMs.get(),
+       signal,
+-      env: { ...ENV_OVERRIDES, ...spec.env, ...spec.dshEnv },
++      env: this.spawnEnvironment(spec, ENV_OVERRIDES),
+     }
+   }
+ 
+diff --git a/packages/shell/shell-env/package.json b/packages/shell/shell-env/package.json
+index 5803267b1ac44c495fccf2a111c833aa3077157d..5881678b3e7f32c8ba1d80b65d29e8b1438b7a4e 100644
+--- a/packages/shell/shell-env/package.json
++++ b/packages/shell/shell-env/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@deepseek-ai/dsh-shell-env",
+-  "description": "Tool-independent managed DSH_* shell environment registry",
++  "description": "Host execution policies and managed DSH_* shell variables",
+   "version": "0.4.0-rc.1",
+   "publishConfig": {
+     "access": "public"
+@@ -33,12 +33,20 @@
+   "license": "MIT",
+   "peerDependencies": {
+     "@deepseek-ai/cordis": "workspace:~",
++    "@deepseek-ai/dsh-agent": "workspace:*",
+     "@deepseek-ai/dsh-app-boot": "workspace:*",
+     "@deepseek-ai/dsh-home-paths": "workspace:*",
++    "@deepseek-ai/dsh-session": "workspace:*",
++    "@deepseek-ai/dsh-session-persistence": "workspace:*",
+     "@deepseek-ai/dsh-shell": "workspace:*",
++    "@deepseek-ai/dsh-subprocess": "workspace:*",
+     "@deepseek-ai/dsh-tools": "workspace:*",
+     "@deepseek-ai/dsh-error": "workspace:*"
+   },
++  "peerDependenciesMeta": {
++    "@deepseek-ai/dsh-agent": { "optional": true },
++    "@deepseek-ai/dsh-session-persistence": { "optional": true }
++  },
+   "dependencies": {
+     "@deepseek-ai/schemastery": "workspace:~"
+   },
+@@ -50,7 +58,10 @@
+     "@deepseek-ai/dsh-home-paths": "workspace:*",
+     "@deepseek-ai/dsh-error": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
++    "@deepseek-ai/dsh-session": "workspace:*",
++    "@deepseek-ai/dsh-session-persistence": "workspace:*",
+     "@deepseek-ai/dsh-shell": "workspace:*",
++    "@deepseek-ai/dsh-subprocess": "workspace:*",
+     "@deepseek-ai/dsh-tools": "workspace:*"
+   }
+ }
+diff --git a/packages/shell/shell-env/src/error.ts b/packages/shell/shell-env/src/error.ts
+index cd320b4971491a4ea43a442a7568c532c3cac41d..a4df7413611fbd8bef9976e8fca224107ea97451 100644
+--- a/packages/shell/shell-env/src/error.ts
++++ b/packages/shell/shell-env/src/error.ts
+@@ -4,10 +4,11 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
+ 
+ /**
+  * Every {@link ShellEnvError} code:
+- * - `SHELL_ENV_CONTRIBUTION_INVALID` — a registered contributor returned an undeclared key or a non-string value; the
+- *   shell command does not run, and the contributing plugin must be fixed.
++ * - `SHELL_ENV_CONTRIBUTION_INVALID` — malformed or conflicting variables. Fix the contributing plugins.
++ * - `SHELL_ENV_POLICY_UNAVAILABLE` — a required policy is absent, failed or cannot apply to the target.
++ * Neither failure permits a launch with a partial environment.
+  */
+-export const SHELL_ENV_ERROR_CODES = ['SHELL_ENV_CONTRIBUTION_INVALID'] as const
++export const SHELL_ENV_ERROR_CODES = ['SHELL_ENV_CONTRIBUTION_INVALID', 'SHELL_ENV_POLICY_UNAVAILABLE'] as const
+ 
+ /** One code from {@link SHELL_ENV_ERROR_CODES}. */
+ export type ShellEnvErrorCode = typeof SHELL_ENV_ERROR_CODES[number]
+@@ -17,7 +18,7 @@ export class ShellEnvError extends HarnessError {
+   override readonly code: ShellEnvErrorCode
+ 
+   /**
+-   * @param message - names the contributor and the offending key.
++   * @param message - public diagnostic without environment values.
+    * @param code - the failure class consumers route on.
+    */
+   constructor(message: string, code: ShellEnvErrorCode) {
+diff --git a/packages/shell/shell-env/src/index.ts b/packages/shell/shell-env/src/index.ts
+index ee84bf764b41ab0859bcce37907c4a5c20d6add6..be49e301b8cc8c487efa1e17292c7dbfb2642d0e 100644
+--- a/packages/shell/shell-env/src/index.ts
++++ b/packages/shell/shell-env/src/index.ts
+@@ -1,9 +1,6 @@
+ /**
+- * Tool-independent shell environment plugin: owns the `ctx.shellEnv` registry of
+- * trusted, per-execution `DSH_*` variables consumed by the model-facing shell
+- * tools (`dsh-tool-bash`, `dsh-tool-pwsh`). Built-in shell facts are owned by
+- * the registry itself while plugins can register additional, enumerable facts
+- * with effect-scoped disposal.
++ * Host policies for ordinary child-process variables and managed `DSH_*` shell facts.
++ * Shell tools collect both per execution; external subagent providers receive only the ordinary overlay.
+  *
+  * @module @deepseek-ai/dsh-shell-env
+  */
+@@ -11,7 +8,10 @@
+ import { dirname } from 'node:path'
+ import { Service, type Context } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+-import { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-shell'
++import { DSH_ENV_PREFIX, SENSITIVE_ENV_PATTERN } from '@deepseek-ai/dsh-subprocess'
++import type { Agent } from '@deepseek-ai/dsh-agent'
++import type {} from '@deepseek-ai/dsh-session-persistence'
++import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+ import type { DshEnvironment, DshEnvironmentKey } from '@deepseek-ai/dsh-shell'
+ import { DSH_HOME_ENV, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+ import { ShellEnvError } from './error.ts'
+@@ -65,6 +65,25 @@ export interface BashEnvContributor {
+   resolve(execution: ToolExecution): Readonly<Partial<Record<DshEnvironmentKey, string>>>
+ }
+ 
++/** A local shell, a remote or unverified target, or a local external subagent process. */
++export type ExecutionEnvTarget = 'local' | 'remote' | 'subagent'
++
++/** Ordinary variables only. An undefined entry removes the name; an empty string sets it. */
++export type ExecutionEnv = Readonly<Record<string, string | undefined>>
++
++/** Host-only policy for child processes. No resolver or overlay is accepted from tool arguments. */
++export interface ExecutionEnvContributor {
++  /** Stable identity across plugin reloads. */
++  readonly name: string
++  /**
++   * Resolve one launch synchronously. Throw to deny the launch without exposing private diagnostics.
++   * @param agent - initiating Agent, absent for calls outside an Agent.
++   * @param target - execution target selected by the Host.
++   * @returns ordinary overrides and removals, or undefined to leave this launch alone.
++   */
++  resolve(agent: ToolExecution['agent'], target: ExecutionEnvTarget): ExecutionEnv | undefined
++}
++
+ /** An enumerable declaration returned by {@link ShellEnvRegistry.list}. */
+ export interface BashEnvVariableInfo extends BashEnvVariable {
+   /** Contributor that owns the variable. */
+@@ -91,14 +110,16 @@ const RESERVED_BASH_ENV_KEYS = new Set<DshEnvironmentKey>([
+ const BASH_ENV_KEY_SUFFIX = /^[A-Z][A-Z0-9_]*$/
+ 
+ /**
+- * Registry (`ctx.shellEnv`) for trusted, per-execution `DSH_*` variables.
+- * The namespace is rebuilt for every model shell call: ambient `DSH_*` values
+- * are discarded by the executor, then the registry's current snapshot is
+- * injected. Built-in shell facts remain owned by the registry itself while
+- * plugins can register additional, enumerable facts with effect-scoped
+- * disposal.
++ * Registry (`ctx.shellEnv`) for trusted execution policies and managed shell facts.
++ * Consumers apply ordinary overrides and removals after the credential scrub and ordinary options.
++ * Shell tools inject the current `DSH_*` facts last, never inheriting that namespace from the Host.
+  */
+ export class ShellEnvRegistry extends Service {
++  private readonly policies = new Map<string, ExecutionEnvContributor>()
++  private readonly lifetime = new AbortController()
++  private readonly lookups = new Set<Promise<void>>()
++  private readonly ancestors = new WeakMap<Agent, ReadonlySet<SessionId>>()
++  private readonly required = new Map<SessionId, Set<string>>()
+   private readonly contributors = new Map<string, BashEnvContributor>()
+   private readonly keyOwners = new Map<DshEnvironmentKey, string>()
+   private readonly dshHome: string
+@@ -111,6 +132,141 @@ export class ShellEnvRegistry extends Service {
+   constructor(ctx: Context, config: Config = {}) {
+     super(ctx, 'shellEnv')
+     this.dshHome = resolveDshHome(config.dshHome)
++    ctx.effect(() => async () => {
++      this.lifetime.abort()
++      await Promise.allSettled(this.lookups)
++    })
++    ctx.on('agent/created', async ({ agent, signal }) => {
++      if (this.required.size) await this.identify(agent, signal)
++      return undefined
++    })
++  }
++
++  /**
++   * Prevent a managed Session and its subagents from falling back to the default environment.
++   * This requirement survives contributor disposal for the registry lifetime; it retains no plugin code or variables.
++   * @param name - policy that must supply an overlay for each launch.
++   * @param sessionId - Session to protect, including across Agent recreation.
++   */
++  requireExecutionEnv(name: string, sessionId: SessionId): void {
++    const first = this.required.size === 0
++    const names = this.required.get(sessionId)
++    if (names) names.add(name)
++    else this.required.set(sessionId, new Set([name]))
++    if (first) {
++      for (const agent of this.ctx.get('agents')?.list() ?? []) void this.identify(agent)
++    }
++  }
++
++  private parent(header: SessionHeader): SessionId | undefined {
++    return header.origin === undefined || header.origin === 'subagent' ? header.parentSession : undefined
++  }
++
++  private identify(agent: Agent, signal?: AbortSignal): Promise<void> {
++    const owner = this.lifetime.signal
++    const lookup = this.trace(agent, signal ? AbortSignal.any([owner, signal]) : owner)
++      .finally(() => { this.lookups.delete(lookup) })
++    this.lookups.add(lookup)
++    return lookup
++  }
++
++  // Keep the immutable chain on this exact Agent. A failed read blocks only this activation;
++  // resuming it starts a new check. The Host also performs this check while a policy is unloaded.
++  private async trace(agent: Agent, signal: AbortSignal): Promise<void> {
++    const header = agent.session.header
++    let id = this.parent(header)
++    const chain = new Set<SessionId>()
++    while (id !== undefined) {
++      if (signal.aborted || chain.has(id) || id === header.id) return
++      chain.add(id)
++      const live = this.ctx.get('agents')?.get(id)
++      let parent = live?.session.header
++      if (!parent) {
++        try {
++          parent = (await this.ctx.get('sessionPersistence')?.stat(id, { signal }))?.header
++        } catch (_unreadableParent) {
++          // Storage messages may contain private data. executionEnv reports the unavailable chain.
++          return
++        }
++      }
++      if (parent?.id !== id) return
++      id = this.parent(parent)
++    }
++    this.ancestors.set(agent, chain)
++  }
++
++  /**
++   * Register trusted Host code, scoped to the registering plugin. Names must be unique.
++   * @param contributor - policy evaluated synchronously for each launch.
++   * @returns the disposer that unregisters this policy.
++   */
++  registerExecutionEnv(contributor: ExecutionEnvContributor): () => void {
++    const { name } = contributor
++    const dispose = this.ctx.effect(() => {
++      if (!name.trim() || this.policies.has(name)) {
++        throw new ShellEnvError('Execution policies require unique, non-empty names.', 'SHELL_ENV_CONTRIBUTION_INVALID')
++      }
++      this.policies.set(name, contributor)
++      return () => { this.policies.delete(name) }
++    }, 'shellEnv.registerExecutionEnv()')
++    return () => void dispose()
++  }
++
++  /**
++   * Resolve ordinary variables before applying managed shell facts. Never pass a local snapshot to a remote target.
++   * @param agent - caller with its Session, or undefined for an agentless launch.
++   * @param target - execution location selected by the Host.
++   * @returns a frozen overlay with explicit removals, or undefined if no policy applies.
++   */
++  executionEnv(agent: ToolExecution['agent'], target: ExecutionEnvTarget): ExecutionEnv | undefined {
++    const required = new Set<string>()
++    if (agent && this.required.size) {
++      const header = agent.session.header
++      for (const name of this.required.get(header.id) ?? []) required.add(name)
++      const parent = this.parent(header)
++      if (parent !== undefined) {
++        const chain = this.ancestors.get(agent)
++        if (!chain) {
++          throw new ShellEnvError('Execution policy identification is pending or failed. Retry Session recovery.', 'SHELL_ENV_POLICY_UNAVAILABLE')
++        }
++        for (const id of chain) {
++          for (const name of this.required.get(id) ?? []) required.add(name)
++        }
++      }
++    }
++    if (!this.policies.size && !required.size) return undefined
++    const entries = new Map<string, string | undefined>()
++    for (const [name, policy] of this.policies) {
++      let delta: [string, string | undefined][]
++      try {
++        const result = policy.resolve(agent, target)
++        if (result === undefined) continue
++        delta = Object.entries(result)
++      } catch (_policyFailure) {
++        // A resolver can throw credentials. Neither its message nor its cause may enter a tool result.
++        throw new ShellEnvError(`Cannot apply execution policy "${name}" to ${target}. Check the Host configuration.`,
++          'SHELL_ENV_POLICY_UNAVAILABLE')
++      }
++      if (target === 'remote') {
++        throw new ShellEnvError('This target cannot apply a local execution policy.', 'SHELL_ENV_POLICY_UNAVAILABLE')
++      }
++      if (delta.length) required.delete(name)
++      for (const [key, value] of delta) {
++        if (!key || key.includes('=') || key.includes('\0') || key.toUpperCase().startsWith(DSH_ENV_PREFIX)
++          || (value !== undefined && (SENSITIVE_ENV_PATTERN.test(key) || value.includes('\0')))) {
++          throw new ShellEnvError(`Execution policy "${name}" returned a forbidden environment entry.`, 'SHELL_ENV_CONTRIBUTION_INVALID')
++        }
++        const normalized = process.platform === 'win32' ? key.toUpperCase() : key
++        if (entries.has(normalized)) {
++          throw new ShellEnvError(`Execution policies conflict on "${normalized}". Assign a single owner.`, 'SHELL_ENV_CONTRIBUTION_INVALID')
++        }
++        entries.set(normalized, value)
++      }
++    }
++    if (required.size) {
++      throw new ShellEnvError('A required execution policy is missing. Check the Host plugins.', 'SHELL_ENV_POLICY_UNAVAILABLE')
++    }
++    return entries.size ? Object.freeze(Object.fromEntries(entries)) : undefined
+   }
+ 
+   /**
+diff --git a/packages/shell/shell-env/tsconfig.json b/packages/shell/shell-env/tsconfig.json
+index 050a016f80968fb5d70988b9e3b6cbdeedac71ad..2b6fb5fa072933b5cae6a6f1cbf6d020b7524eb1 100644
+--- a/packages/shell/shell-env/tsconfig.json
++++ b/packages/shell/shell-env/tsconfig.json
+@@ -17,6 +17,18 @@
+     {
+       "path": "../../../vendor/schemastery"
+     },
++    {
++      "path": "../../core/agent"
++    },
++    {
++      "path": "../../session/session-persistence"
++    },
++    {
++      "path": "../../core/session"
++    },
++    {
++      "path": "../../subprocess/subprocess"
++    },
+     {
+       "path": "../../shell/shell"
+     },
+diff --git a/packages/shell/shell/src/index.ts b/packages/shell/shell/src/index.ts
+index 354897397a85cd1b4d0d5cd04ab38ddb53922d49..9258961a495366f52fdeb8bc78e4722cc5c3d80f 100644
+--- a/packages/shell/shell/src/index.ts
++++ b/packages/shell/shell/src/index.ts
+@@ -7,6 +7,7 @@
+ 
+ import { Context, Service } from '@deepseek-ai/cordis'
+ import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
++import { SubprocessError } from '@deepseek-ai/dsh-subprocess'
+ import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProgram } from './types.ts'
+ 
+ export { DSH_ENV_PREFIX } from './types.ts'
+@@ -68,6 +69,36 @@ export abstract class ShellExecutor extends Service {
+     super(ctx, 'shell')
+   }
+ 
++  /**
++   * Whether the executor and its current process provider apply local execution policies.
++   * @returns false unless both providers opt in. Callers must treat an unsupported target as remote.
++   */
++  get supportsLocalExecutionEnv(): boolean {
++    return false
++  }
++
++  /**
++   * Recheck the target after asynchronous preparation and merge explicit launch variables.
++   * @param spec - resolved command whose local policy must not reach a remote provider.
++   * @param defaults - terminal overrides, below caller entries and both trusted snapshots.
++   * @returns the overrides and removals the subprocess provider applies after its parent scrub.
++   */
++  protected spawnEnvironment(spec: ShellExecSpec, defaults: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
++    if (spec.executionEnv === undefined) return { ...defaults, ...spec.env, ...spec.dshEnv }
++    if (!this.supportsLocalExecutionEnv) {
++      throw new SubprocessError('The command requires a local process provider.', 'SUBPROCESS_ENV_UNSUPPORTED')
++    }
++    // A spread preserves the first position of a repeated key, which can let a later
++    // case variant override the policy when Windows merges the environment.
++    const entries = new Map<string, [string, string | undefined]>()
++    for (const layer of [defaults, spec.env, spec.executionEnv, spec.dshEnv]) {
++      for (const [key, value] of Object.entries(layer ?? {})) {
++        entries.set(process.platform === 'win32' ? key.toUpperCase() : key, [key, value])
++      }
++    }
++    return Object.fromEntries(entries.values())
++  }
++
+   /**
+    * The sandbox mode this executor applies by default, or `undefined` when it
+    * does not sandbox commands.
+diff --git a/packages/shell/shell/src/types.ts b/packages/shell/shell/src/types.ts
+index e124db3cf1c01505a97df7781e18507be0de36fd..c49824b056b7a23c53d536d4c9e67d29c5dd925a 100644
+--- a/packages/shell/shell/src/types.ts
++++ b/packages/shell/shell/src/types.ts
+@@ -102,6 +102,12 @@ export interface ShellExecRequest {
+    * model-facing bash tool does not expose it as a parameter.
+    */
+   env?: Record<string, string> | undefined
++  /**
++   * Trusted local policy for this command, applied after {@link env} and
++   * before {@link dshEnv}. An `undefined` entry removes a variable; `''`
++   * sets an empty value. Omit when no policy applies. Never read from tool arguments.
++   */
++  executionEnv?: Readonly<Record<string, string | undefined>> | undefined
+   /**
+    * Harness-owned `DSH_*` variables for this execution (typed to managed
+    * keys). Executors discard ambient `DSH_*` entries before merging this
+@@ -141,7 +147,9 @@ export interface ShellExecSpec {
+    * ordinary extra environment.
+    */
+   env?: Record<string, string> | undefined
+-  /** Managed `DSH_*` snapshot (typed to managed keys); merges after {@link env}. */
++  /** Optional local policy snapshot; see {@link ShellExecRequest.executionEnv}. */
++  executionEnv?: ShellExecRequest['executionEnv']
++  /** Managed `DSH_*` snapshot (typed to managed keys); merges last. */
+   dshEnv?: DshEnvironment | undefined
+   /** Resolved sandbox policy; ignored by executors that do not confine. */
+   sandboxPolicy: SandboxExecutionPolicy | undefined
+diff --git a/packages/shell/tool-bash/src/index.ts b/packages/shell/tool-bash/src/index.ts
+index 47662ee77aa9a146fa7a1154087e1c21655ed525..c42f98859506bc2d5c297c1c17ededebfd8b3341 100644
+--- a/packages/shell/tool-bash/src/index.ts
++++ b/packages/shell/tool-bash/src/index.ts
+@@ -321,6 +321,7 @@ export function apply(ctx: Context, config: Config = {}): void {
+   ) => {
+     const standingPolicy = resolveSandboxPolicy(exec)
+     validateBashArgs(args, standingPolicy?.mode, { escalation: escalationModes.length > 0, background: backgroundEnabled })
++    ctx.shellEnv.executionEnv(exec.agent, 'remote')
+     const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
+       ? await approveBashEscalation(
+         args.sandbox_permissions, args.justification, exec, standingPolicy,
+@@ -587,11 +588,14 @@ export function apply(ctx: Context, config: Config = {}): void {
+           : { ...(standingPolicy as SandboxExecutionPolicy), mode: approvedMode }
+         const cwd = exec.agent === undefined ? undefined : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+         const workdir = resolveWorkdir(args.workdir, cwd)
++        const target = ctx.shell.supportsLocalExecutionEnv ? 'local' : 'remote'
++        const executionEnv = ctx.shellEnv.executionEnv(exec.agent, target)
+         const dshEnv = ctx.shellEnv.collect(exec)
+         const request: ShellExecRequest = {
+           command: args.command,
+           ...workdir !== undefined ? { workdir } : {},
+           ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
++          ...executionEnv !== undefined ? { executionEnv } : {},
+           dshEnv,
+           ...policy !== undefined ? { sandboxPolicy: policy } : {},
+         }
+diff --git a/packages/shell/tool-pwsh/src/index.ts b/packages/shell/tool-pwsh/src/index.ts
+index 41c7a17c6e86d4e7cbdf50b1318eb4ee926388a6..c2515ed5fd39cdeefab757e15ec0c487bc679e3c 100644
+--- a/packages/shell/tool-pwsh/src/index.ts
++++ b/packages/shell/tool-pwsh/src/index.ts
+@@ -532,10 +532,13 @@ export function apply(ctx: Context, config: Config = {}): void {
+           : { ...(standingPolicy as SandboxExecutionPolicy), mode: approvedMode }
+         const cwd = exec.agent === undefined ? undefined : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+         const workdir = resolveWorkdir(args.workdir, cwd)
++        const target = ctx.shell.supportsLocalExecutionEnv ? 'local' : 'remote'
++        const executionEnv = ctx.shellEnv.executionEnv(exec.agent, target)
+         const request: ShellExecRequest = {
+           command: args.command,
+           ...workdir !== undefined ? { workdir } : {},
+           ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
++          ...executionEnv !== undefined ? { executionEnv } : {},
+           dshEnv: ctx.shellEnv.collect(exec),
+           ...policy !== undefined ? { sandboxPolicy: policy } : {},
+         }
+diff --git a/packages/subprocess/subprocess-local/src/index.ts b/packages/subprocess/subprocess-local/src/index.ts
+index 0074e9db8cc4417a78bde3c10caeb3084d04589f..eb4b6f3a7cff038b67e770c5085ce158b86b8442 100644
+--- a/packages/subprocess/subprocess-local/src/index.ts
++++ b/packages/subprocess/subprocess-local/src/index.ts
+@@ -75,6 +75,8 @@ function loadNodePty(): typeof NodePty {
+  * JavaScript-observable host exit also performs synchronous final termination.
+  */
+ export class LocalSubprocessRuntime extends SubprocessRuntime {
++  override readonly supportsLocalExecutionEnv = true
++
+   /** Live handles retained for normal disposal and synchronous host-exit finalization. */
+   private live = new Set<LocalSubprocessHandle>()
+   /** Live terminals retained through normal quiescence or host-exit finalization. */
+diff --git a/packages/subprocess/subprocess/src/error.ts b/packages/subprocess/subprocess/src/error.ts
+index df6acbec1808bbaf0cd99e58206bc1ea623caf7a..0f3c0ed04387f41616306d5a0e2a15bd2c917fbc 100644
+--- a/packages/subprocess/subprocess/src/error.ts
++++ b/packages/subprocess/subprocess/src/error.ts
+@@ -4,6 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
+ 
+ /**
+  * Every {@link SubprocessError} code:
++ * - `SUBPROCESS_ENV_UNSUPPORTED` — the selected provider cannot apply a required local environment.
+  * - `SUBPROCESS_INVALID_ARGV` — the request names no program; the caller fixes its argv.
+  * - `SUBPROCESS_EXECUTABLE_NOT_FOUND` — executable lookup found no executable file.
+  * - `SUBPROCESS_SPAWN_NOT_FOUND` — the platform reported `ENOENT` for the program or the working directory.
+@@ -13,6 +14,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
+  * - `SUBPROCESS_PTY_UNAVAILABLE` — the host cannot load its terminal implementation.
+  */
+ export const SUBPROCESS_ERROR_CODES = [
++  'SUBPROCESS_ENV_UNSUPPORTED',
+   'SUBPROCESS_INVALID_ARGV',
+   'SUBPROCESS_EXECUTABLE_NOT_FOUND',
+   'SUBPROCESS_SPAWN_NOT_FOUND',
+diff --git a/packages/subprocess/subprocess/src/index.ts b/packages/subprocess/subprocess/src/index.ts
+index b134ffb6c1048599fd057125bea3acef01c2640b..65b17f20b9c4e9e9ec93467b99e042e4c3e07c97 100644
+--- a/packages/subprocess/subprocess/src/index.ts
++++ b/packages/subprocess/subprocess/src/index.ts
+@@ -122,6 +122,9 @@ declare module '@deepseek-ai/cordis' {
+  *   when the top-level process exits.
+  */
+ export abstract class SubprocessRuntime extends Service {
++  /** Only true when child processes share the Host's executable paths and accept local environment overrides and removals. */
++  readonly supportsLocalExecutionEnv?: boolean
++
+   constructor(ctx: Context) {
+     super(ctx, 'subprocess')
+   }

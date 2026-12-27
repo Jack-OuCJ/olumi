@@ -1,0 +1,628 @@
+diff --git a/packages/api/settings-controller/package.json b/packages/api/settings-controller/package.json
+index f6af6be8756a4c8ed1e3ad9aeb13c9c92be18d30..9c6e5fa3179aacc4423ddc2642f5bda87303d9bb 100644
+--- a/packages/api/settings-controller/package.json
++++ b/packages/api/settings-controller/package.json
+@@ -58,6 +58,7 @@
+     "@deepseek-ai/cordis": "workspace:~",
+     "@deepseek-ai/dsh-agent-default-model": "workspace:*",
+     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
++    "@deepseek-ai/dsh-authorization": "workspace:*",
+     "@deepseek-ai/dsh-credentials": "workspace:*",
+     "@deepseek-ai/dsh-auxiliary-model": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+@@ -70,6 +71,7 @@
+     "@deepseek-ai/cordis": "workspace:~",
+     "@deepseek-ai/dsh-agent-default-model": "workspace:*",
+     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
++    "@deepseek-ai/dsh-authorization": "workspace:*",
+     "@deepseek-ai/dsh-credentials": "workspace:*",
+     "@deepseek-ai/dsh-auxiliary-model": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+diff --git a/packages/api/settings-controller/src/index.ts b/packages/api/settings-controller/src/index.ts
+index 506c1086c0026da3e5a3b228037b553e035e787a..9fe68fa151e53b030fc076406cc9a944b9dbfb4b 100644
+--- a/packages/api/settings-controller/src/index.ts
++++ b/packages/api/settings-controller/src/index.ts
+@@ -1,7 +1,7 @@
+ /**
+  * Host Remote owner for the configuration surfaces over the settings-domain
+  * services. Settings owns redacted reads and writes. Its sibling controllers
+- * expose credentials and the model catalog.
++ * expose credentials, interactive authorization, and the model catalog.
+  *
+  * @module @deepseek-ai/dsh-api-settings-controller
+  */
+@@ -17,10 +17,12 @@ import type {
+ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+ import { z } from 'zod'
++import { AuthorizationController } from './authorization.ts'
+ import { CredentialsController } from './credentials.ts'
+ import { ModelController } from './models.ts'
+ import type { SettingsDocumentOpenValue } from './types.ts'
+ 
++export { AuthorizationController } from './authorization.ts'
+ export { CredentialsController } from './credentials.ts'
+ export { ModelController } from './models.ts'
+ export type * from './types.ts'
+@@ -78,11 +80,9 @@ export class SettingsController extends TypertRemoteService {
+   private readonly openTextFile: (path: string, signal: AbortSignal) => Promise<void>
+ 
+   /**
+-   * Register the settings namespace and mount the credentials and models
+-   * namespaces beside it. Settings and credentials stay registered when a
+-   * provider is absent so calls can return the configuration API's actionable
+-   * missing-provider diagnostic; models is registered only while the LLM
+-   * registry and the Agent default-model service are present.
++   * Settings, credentials, and authorization remain available to report
++   * missing providers. The models namespace requires the LLM registry
++   * and the Agent default-model service.
+    * @param ctx - Host context where settings and credential providers may be mounted.
+    */
+   constructor(ctx: Context, internals: SettingsControllerInternals = {}) {
+@@ -90,6 +90,7 @@ export class SettingsController extends TypertRemoteService {
+     this.openTextFile = internals.openTextFile ?? openNativeTextFile
+     ctx.plugin(CredentialsController)
+     ctx.plugin(ModelController)
++    ctx.plugin(AuthorizationController)
+   }
+ 
+   /**
+diff --git a/packages/api/settings-controller/src/models.ts b/packages/api/settings-controller/src/models.ts
+index fa29b71058f5f70b234d474aa87c73dcee35da14..ac43e7133926eac95b08b08ac2782f9012c7a96d 100644
+--- a/packages/api/settings-controller/src/models.ts
++++ b/packages/api/settings-controller/src/models.ts
+@@ -44,6 +44,7 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
+           name: model.name,
+           ...(model.description === undefined ? {} : { description: model.description }),
+           ...(reasoning === undefined ? {} : { reasoning }),
++          ...(resolved.speeds === undefined ? {} : { speeds: resolved.speeds }),
+           ...(model.badge === undefined ? {} : { badge: model.badge }),
+         }
+       }))
+diff --git a/packages/api/settings-controller/src/types.ts b/packages/api/settings-controller/src/types.ts
+index a44db6052edbc2e3ca65762e6cf6f11fec3213a7..641c497ed747c65e0482c160bfc2155bd085b312 100644
+--- a/packages/api/settings-controller/src/types.ts
++++ b/packages/api/settings-controller/src/types.ts
+@@ -1,6 +1,6 @@
+ /**
+- * Browser-safe failure vocabulary and model catalog values of the configuration
+- * surfaces this package serves. The redacted views live with their seam in
++ * Browser-safe configuration failures, authorization frames, and model catalog
++ * values. The redacted settings views live in
+  * `@deepseek-ai/dsh-settings/types`, whose Cordis event declarations already
+  * register that file for the Client compilation face.
+  *
+@@ -8,7 +8,7 @@
+  */
+ 
+ import type { AuxiliarySlotDescriptor } from '@deepseek-ai/dsh-auxiliary-model/types'
+-import type { LlmModelBadge } from '@deepseek-ai/dsh-llm/types'
++import type { LlmModelBadge, ModelSpeed } from '@deepseek-ai/dsh-llm/types'
+ 
+ declare module '@deepseek-ai/dsh-typert-protocol' {
+   interface RemoteErrorDetailsMap {
+@@ -32,6 +32,16 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+     'models/provider-credentials-unavailable': Record<string, never>
+     /** The account provider lists no model to save as the default. */
+     'models/provider-models-unavailable': { readonly provider: string }
++    /** Only the Host owner may describe, obtain, or remove an opaque grant. */
++    'authorization/owner-required': Record<string, never>
++    /** The Host cannot perform the requested OAuth operation for this key. */
++    'authorization/unavailable': Record<string, never>
++    /** A sign-in or sign-out holds this key. This call did not interrupt it. */
++    'authorization/in-flight': Record<string, never>
++    /** The answer did not match an outstanding prompt or its constraints. */
++    'authorization/invalid-answer': Record<string, never>
++    /** Authorization or credential storage failed; providers' diagnostics are not exposed. */
++    'authorization/failed': Record<string, never>
+   }
+ }
+ 
+@@ -59,6 +69,8 @@ export interface ModelCatalogModel {
+   readonly name: string
+   readonly description?: string
+   readonly reasoning?: ModelReasoning
++  /** Selectable conversation speed tiers for this model. */
++  readonly speeds?: readonly ModelSpeed[]
+   /** Provider-authored label shown beside the name; display data only. */
+   readonly badge?: LlmModelBadge
+ }
+@@ -96,3 +108,25 @@ export interface ModelCatalog {
+   readonly groups: readonly ModelProviderGroup[]
+   readonly failures: readonly ModelCatalogFailure[]
+ }
++
++/** Opaque grant presence and current attempt state for a key with an OAuth method. */
++export interface AuthorizationGrantStatus {
++  readonly configured: boolean
++  readonly inFlight: boolean
++}
++
++/** One update delivered only to the owner stream that started the authorization. */
++export type AuthorizationFrame =
++  | { readonly kind: 'notice'; readonly message: string; readonly url?: string; readonly code?: string }
++  | { readonly kind: 'prompt'; readonly sequence: number; readonly message: string; readonly prompt: 'text' | 'secret'; readonly placeholder?: string }
++  | { readonly kind: 'prompt'; readonly sequence: number; readonly message: string; readonly prompt: 'select'; readonly options: readonly { readonly id: string; readonly label: string }[] }
++  | { readonly kind: 'withdrawn'; readonly sequence: number }
++  | { readonly kind: 'settled'; readonly status: 'authorized' | 'cancelled' }
++
++/**
++ * Withdraw this stream's attempt or answer an outstanding prompt on it.
++ * Text and secret answers must contain 1–8192 UTF-8 bytes; select answers must match an offered id.
++ */
++export type AuthorizationAnswer =
++  | { readonly kind: 'answer'; readonly sequence: number; readonly value: string }
++  | { readonly kind: 'cancel' }
+diff --git a/packages/api/settings-controller/tsconfig.json b/packages/api/settings-controller/tsconfig.json
+index 56247a9cd9bac0839e52185a1805df85c794f2ea..539745e75c28ec2e55cfc13465051d0d8e42728a 100644
+--- a/packages/api/settings-controller/tsconfig.json
++++ b/packages/api/settings-controller/tsconfig.json
+@@ -21,6 +21,9 @@
+     {
+       "path": "../../preset/agent-preset-registry"
+     },
++    {
++      "path": "../../credentials/authorization"
++    },
+     {
+       "path": "../../credentials/credentials"
+     },
+diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.module.css b/packages/client/ui-model-selection/src/client/ModelSelect.module.css
+index 6c93471bfb1e25540737d7dc8553eb46a768189f..1fbb2af50c0d0c1236d5795df74bd7e3bb5d65d6 100644
+--- a/packages/client/ui-model-selection/src/client/ModelSelect.module.css
++++ b/packages/client/ui-model-selection/src/client/ModelSelect.module.css
+@@ -304,7 +304,7 @@
+ }
+ 
+ @media (hover: hover) {
+-  .option:not(.modelOption):hover:not(:disabled) {
++  .option:not(.modelOption):hover:not(:disabled, [aria-disabled="true"]) {
+     background: var(--dsw-alias-interactive-bg-hover);
+   }
+ }
+@@ -315,7 +315,7 @@
+   background: transparent;
+ }
+ 
+-.option:disabled {
++.option:is(:disabled, [aria-disabled="true"]) {
+   color: var(--dsw-alias-label-dimmed);
+   cursor: default;
+ }
+diff --git a/packages/client/ui-model-selection/src/client/directory.ts b/packages/client/ui-model-selection/src/client/directory.ts
+index 859ba6b4a0ef6878db7812dec2163052934c8373..0144a39fd5d22e91ae565d15437e93e8e12dee69 100644
+--- a/packages/client/ui-model-selection/src/client/directory.ts
++++ b/packages/client/ui-model-selection/src/client/directory.ts
+@@ -97,8 +97,8 @@ export class ModelDirectory {
+ 
+   /**
+    * Select the complete provider/model/reasoning selection. Projection updates
+-   * carry the saved choice; failures surface on the store
+-   * and return with the operation so each entry can present its own failure.
++   * carry the saved choice. Model and effort failures also surface on the store.
++   * The speed pane localizes failures using the returned result.
+    * @param selection - provider, provider-owned model id, and optional adapter-owned effort.
+    * @returns the selection outcome, including the original Remote failure.
+    */
+@@ -117,7 +117,7 @@ export class ModelDirectory {
+       this.store.update((s) => {
+         s.status = 'error'
+         s.pending = null
+-        s.error = `${result.error.code}: ${result.error.message}`
++        s.error = selection.speed === undefined ? `${result.error.code}: ${result.error.message}` : null
+       })
+       return result
+     }
+diff --git a/packages/client/ui-model-selection/src/client/index.ts b/packages/client/ui-model-selection/src/client/index.ts
+index 702fe66a10c1866a5d2073003f34f5fa7a4a857d..8e1d1ee566ea1259f91c5701682b79f78a534e06 100644
+--- a/packages/client/ui-model-selection/src/client/index.ts
++++ b/packages/client/ui-model-selection/src/client/index.ts
+@@ -21,6 +21,7 @@ import { modelSelectable, type ModelDirectoryState } from './directory.ts'
+ import { ModelDirectoryResolver } from './service.ts'
+ import type { ModelSelectInjected } from './slots.ts'
+ import { ModelSelect } from './ModelSelect.tsx'
++import { registerModelSpeed } from './model-speed-slots.ts'
+ import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
+ import { pickerGroups } from './provider-order.ts'
+ 
+@@ -191,5 +192,6 @@ export function apply(ctx: ClientContext): void {
+         }
+       },
+     }, ModelSelect))
++    registerModelSpeed(scope, NS)
+   })
+ }
+diff --git a/packages/client/ui-model-selection/src/client/locales.ts b/packages/client/ui-model-selection/src/client/locales.ts
+index 71ec819fde85342d0a6522a9ac35abd64499ae57..c678efc343d918df9bdfd02fcf0b8333e137e697 100644
+--- a/packages/client/ui-model-selection/src/client/locales.ts
++++ b/packages/client/ui-model-selection/src/client/locales.ts
+@@ -8,6 +8,8 @@
+  * model".
+  */
+ 
++import { speedCopy } from './locales/speed.ts'
++
+ /** Simplified Chinese dictionary (the key-set source of truth). */
+ export const zh = {
+   'provider.account': 'DeepSeek 账号',
+@@ -23,6 +25,7 @@ export const zh = {
+   'menu.aria': '模型与推理等级',
+   'menu.model': '模型',
+   'menu.effort': '推理等级',
++  ...speedCopy.zh,
+   'effort.providerDefault': 'Default',
+   'status.loading': '正在刷新模型列表…',
+   'error.action': '模型操作失败：{message}',
+@@ -54,6 +57,7 @@ export const en = {
+   'menu.aria': 'Model and reasoning effort',
+   'menu.model': 'Model',
+   'menu.effort': 'Effort',
++  ...speedCopy.en,
+   'effort.providerDefault': 'Default',
+   'status.loading': 'Refreshing model list…',
+   'error.action': 'Model operation failed: {message}',
+@@ -82,6 +86,7 @@ export const ja = {
+   'menu.aria': 'モデルと推論強度',
+   'menu.model': 'モデル',
+   'menu.effort': '強度',
++  ...speedCopy.ja,
+   'effort.providerDefault': 'デフォルト',
+   'status.loading': 'モデル一覧を更新中…',
+   'error.action': 'モデル操作に失敗しました: {message}',
+@@ -110,6 +115,7 @@ export const es = {
+   'menu.aria': 'Esfuerzo de modelo y razonamiento.',
+   'menu.model': 'modelo',
+   'menu.effort': 'Esfuerzo',
++  ...speedCopy.es,
+   'effort.providerDefault': 'Predeterminado',
+   'status.loading': 'Lista de modelos refrescante...',
+   'error.action': 'Error en la operación del modelo: {message}',
+@@ -138,6 +144,7 @@ export const fr = {
+   'menu.aria': 'Effort de modélisation et de raisonnement',
+   'menu.model': 'Modèle',
+   'menu.effort': 'Effort',
++  ...speedCopy.fr,
+   'effort.providerDefault': 'Par défaut',
+   'status.loading': 'Liste des modèles actualisée…',
+   'error.action': "Échec de l'opération du modèle : {message}",
+@@ -166,6 +173,7 @@ export const de = {
+   'menu.aria': 'Modell- und Argumentationsaufwand',
+   'menu.model': 'Modell',
+   'menu.effort': 'Aufwand',
++  ...speedCopy.de,
+   'effort.providerDefault': 'Standard',
+   'status.loading': 'Erfrischende Modellliste…',
+   'error.action': 'Modellvorgang fehlgeschlagen: {message}',
+@@ -194,6 +202,7 @@ export const ru = {
+   'menu.aria': 'Модель и уровень рассуждений',
+   'menu.model': 'Модель',
+   'menu.effort': 'Рассуждения',
++  ...speedCopy.ru,
+   'effort.providerDefault': 'По умолчанию',
+   'status.loading': 'Обновление списка моделей…',
+   'error.action': 'Не удалось выполнить операцию с моделью: {message}',
+@@ -222,6 +231,7 @@ export const pt = {
+   'menu.aria': 'Modelo e esforço de raciocínio',
+   'menu.model': 'Modelo',
+   'menu.effort': 'Esforço',
++  ...speedCopy.pt,
+   'effort.providerDefault': 'Padrão',
+   'status.loading': 'Atualizando lista de modelos…',
+   'error.action': 'Falha na operação do modelo: {message}',
+diff --git a/packages/client/ui-settings-models/src/client/ModelsSection.tsx b/packages/client/ui-settings-models/src/client/ModelsSection.tsx
+index 2763940323af1498e97a577c9ffa8cd544d53b17..c494aa3e60aff987859743d8ce1bf54b8cd64cfb 100644
+--- a/packages/client/ui-settings-models/src/client/ModelsSection.tsx
++++ b/packages/client/ui-settings-models/src/client/ModelsSection.tsx
+@@ -17,6 +17,7 @@ import { CustomProviderCard } from './CustomProviderCard.tsx'
+ import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+ import type { ModelsSettingsStore, ProviderRow } from './store.ts'
+ import type { ModelsOperations } from './operations.ts'
++import { codexEditorProps, codexSignedIn } from './codex-authorization.ts'
+ import type { SettingsSchemaOperations } from './schema-operations.ts'
+ import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
+ import { ModelsGuideLink } from './ModelsGuideLink.tsx'
+@@ -101,7 +102,7 @@ interface CatalogDraft {
+ /** Values that vary around the shared provider-editor rendering. */
+ interface ProviderEditorRenderProps extends Pick<
+   ProviderEditorProps,
+-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
++  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle' | 'codexAuthorization'
+ > {
+   target: EditorTarget
+   row: ProviderRow
+@@ -135,7 +136,7 @@ function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderPro
+ }
+ 
+ /** The add card's catalog editor, whose close reports back to the draft it was opened for. */
+-function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, readOnly, onClose, onBusyChange }: {
++function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, readOnly, onClose, onBusyChange, ...authorization }: {
+   readonly draft: CatalogDraft
+   readonly credentialChecks: ProviderEditorProps['credentialChecks']
+   readonly schema: SettingsSchemaOperations
+@@ -144,7 +145,7 @@ function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, r
+   readonly readOnly: boolean
+   readonly onClose: (changed: boolean, target: ProviderIdentity) => void
+   readonly onBusyChange: (busy: boolean) => void
+-}) {
++} & Pick<ProviderEditorProps, 'codexAuthorization'>) {
+   const close = useCallback((changed: boolean): void => { onClose(changed, draft.target) }, [draft.target, onClose])
+   return (
+     <ProviderEditor
+@@ -159,6 +160,7 @@ function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, r
+       {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
+       {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
+       {...credentialChecks === undefined ? {} : { credentialChecks }}
++      {...authorization}
+       t={t}
+       readOnly={readOnly}
+       onClose={close}
+@@ -432,6 +434,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+   const addRow = draft === undefined
+     ? undefined
+     : state.rows.find(row => row.entry.provider === draft.target.provider)
++  const authorizationFor = (row: ProviderRow | undefined) => codexEditorProps(row, operations.codexAuthorization, () => controller.load())
+ 
+   if (state.status === 'idle') void controller.load()
+   if (state.status === 'error') {
+@@ -500,6 +503,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                   namespace,
+                   schema,
+                   operations,
++                  ...authorizationFor(row),
+                   t,
+                   readOnly: !state.writable,
+                   onClose: (changed) => { closeSetup(changed, target) },
+@@ -508,7 +512,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+             )
+           }
+           const open = !addOpen && editing?.provider === row.entry.provider
+-          const credentialConfigured = row.credential?.configured === true
++          const signedIn = codexSignedIn(row)
++          const credentialConfigured = signedIn || row.credential?.configured === true
++          const configuredLabel = t(signedIn ? 'accountSignedIn' : 'credentialConfigured')
+           const credentialMissing = !credentialConfigured
+             && row.apiKeyEnv !== undefined
+             && row.credential?.configured === false
+@@ -536,24 +542,21 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                       </span>
+                     )
+                     : null}
+-                  {credentialConfigured
+-                    ? (
+-                      <span
+-                        className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`}
+-                        role="img"
+-                        aria-label={t('credentialConfigured')}
+-                        title={t('credentialConfigured')}
+-                      />
+-                    )
+-                    : credentialMissing
+-                      ? (
+-                        // A missing key is the one state the reader must act on, so it is worded.
+-                        <span className={styles['credentialMissing']}>
+-                          <span className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`} aria-hidden="true" />
+-                          {t('credentialMissing')}
+-                        </span>
+-                      )
+-                      : null}
++                  {credentialConfigured && (
++                    <span
++                      className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`}
++                      role="img"
++                      aria-label={configuredLabel}
++                      title={configuredLabel}
++                    />
++                  )}
++                  {credentialMissing && (
++                    // A missing key is the one state the reader must act on, so it is worded.
++                    <span className={styles['credentialMissing']}>
++                      <span className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`} aria-hidden="true" />
++                      {t('credentialMissing')}
++                    </span>
++                  )}
+                 </span>
+                 <span className={styles['rowActions']}>
+                   {/* The account catalog comes from the account listing; its model overrides live in cordis.patch.yml.
+@@ -606,7 +609,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                 { entryKey: row.adapterNs },
+               )}
+               {open
+-                ? renderProviderEditor({
++                && renderProviderEditor({
+                   target,
+                   row,
+                   // A provider row that the profile patch does not override runs with what its own layer
+@@ -617,12 +620,12 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                     : namespace,
+                   schema,
+                   operations,
++                  ...authorizationFor(row),
+                   t,
+                   hideTitle: true,
+                   readOnly: !state.writable,
+                   onClose: (changed) => { closeEditor(changed, target) },
+-                })
+-                : null}
++                })}
+             </li>
+           )
+         })}
+@@ -706,6 +709,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                       credentialChecks={addRow?.credentialChecks}
+                       schema={schema}
+                       operations={operations}
++                      {...authorizationFor(mode === 'catalog' ? addRow : undefined)}
+                       t={t}
+                       readOnly={!state.writable}
+                       onClose={closeEditor}
+diff --git a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
+index db895545a25681f222f9304b3e0a3ff6b88b345a..c17ddfce3871e2c2824df8b72ae39a0c8c5376f5 100644
+--- a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
++++ b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
+@@ -29,6 +29,8 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
+ import type { en } from './locales.ts'
+ import { ApiKeyInput } from './ApiKeyInput.tsx'
+ import { ModelsGuideLink } from './ModelsGuideLink.tsx'
++import { CodexSignInField } from './CodexSignInField.tsx'
++import type { CodexAuthorizationControls } from './codex-authorization.ts'
+ import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'
+ import styles from './ModelsSection.module.css'
+ 
+@@ -80,6 +82,8 @@ export interface ProviderEditorProps {
+   baseURLEnv?: readonly string[]
+   /** Authentication the route performs when its profile names no credential reference; absent when the adapter reports none. */
+   nativeAuth?: LlmNativeAuth
++  /** Native Codex authorization controls, if this is a Codex provider editor. */
++  codexAuthorization?: CodexAuthorizationControls
+   /** Redacted state of the profile's named credential reference, from the page snapshot. */
+   credential?: CredentialInfo
+   /** Redacted checks for the profile's named reference or the provider's native variables. */
+@@ -514,6 +518,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     }
+     return (
+       <>
++        {keylessNativeAuth && props.codexAuthorization !== undefined
++          && <CodexSignInField controls={props.codexAuthorization} t={t} />}
+         {!keylessNativeAuth
+           && <div className={styles['field']}>
+             <span className={styles['fieldLabel']}>
+diff --git a/packages/client/ui-settings-models/src/client/locales.ts b/packages/client/ui-settings-models/src/client/locales.ts
+index 365b4751eb6dcff644e19d9c730714fee87c4607..ae513ddda6614d68683f4db2e2cf0160502d2323 100644
+--- a/packages/client/ui-settings-models/src/client/locales.ts
++++ b/packages/client/ui-settings-models/src/client/locales.ts
+@@ -1,5 +1,7 @@
+ /** Copy dictionaries for the Models settings section. */
+ 
++import { codexCopy } from './locales/codex.ts'
++
+ /** English strings (the key-set source of truth for this pair). */
+ export const en = {
+   nav: 'Models',
+@@ -51,6 +53,7 @@ export const en = {
+   credentialConfigured: 'API key configured',
+   credentialMissing: 'API key missing',
+   accountSignedIn: 'Signed in',
++  ...codexCopy.en,
+   readOnly: 'The settings document is read-only in this deployment.',
+   loadFailed: 'Loading the provider directory failed',
+   conflict: 'Someone else changed these settings while this card was open. Close it and reopen to edit the current values.',
+@@ -251,6 +254,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
+   credentialConfigured: 'API 密钥已配置',
+   credentialMissing: '未配置 API 密钥',
+   accountSignedIn: '已登录',
++  ...codexCopy.zh,
+   readOnly: '当前部署的设置文档为只读。',
+   loadFailed: '加载提供商目录失败',
+   conflict: '这张卡片打开期间，这些设置已被其他地方改动。请关闭后重新打开，在当前值上编辑。',
+@@ -448,6 +452,7 @@ export const ja = {
+   'credentialConfigured': 'APIキー設定済み',
+   'credentialMissing': 'APIキー未設定',
+   'accountSignedIn': 'ログイン済み',
++  ...codexCopy.ja,
+   'readOnly': 'このデプロイでは設定ドキュメントは読み取り専用です。',
+   'loadFailed': 'プロバイダーディレクトリの読み込みに失敗しました',
+   'conflict': 'このカードを開いている間に、他のユーザーが設定を変更しました。閉じて開き直し、最新の値で編集してください。',
+@@ -645,6 +650,7 @@ export const es = {
+   credentialConfigured: 'Clave API configurada',
+   credentialMissing: 'Falta la clave API',
+   accountSignedIn: 'Iniciado sesión',
++  ...codexCopy.es,
+   readOnly: 'El documento de configuración es de solo lectura en esta implementación.',
+   loadFailed: 'Error al cargar el directorio de proveedores',
+   conflict: 'Alguien más cambió esta configuración mientras esta tarjeta estaba abierta. Ciérrelo y vuelva a abrirlo para editar los valores actuales.',
+@@ -842,6 +848,7 @@ export const fr = {
+   credentialConfigured: 'Clé API configurée',
+   credentialMissing: 'Clé API manquante',
+   accountSignedIn: 'Connecté',
++  ...codexCopy.fr,
+   readOnly: 'Le document de paramètres est en lecture seule dans ce déploiement.',
+   loadFailed: 'Le chargement du répertoire du fournisseur a échoué',
+   conflict: "Quelqu'un d'autre a modifié ces paramètres alors que cette carte était ouverte. Fermez-le et rouvrez-le pour modifier les valeurs actuelles.",
+@@ -1039,6 +1046,7 @@ export const de = {
+   credentialConfigured: 'API-Schlüssel konfiguriert',
+   credentialMissing: 'API-Schlüssel fehlt',
+   accountSignedIn: 'Angemeldet',
++  ...codexCopy.de,
+   readOnly: 'Das Einstellungsdokument ist in dieser Bereitstellung schreibgeschützt.',
+   loadFailed: 'Das Laden des Anbieterverzeichnisses ist fehlgeschlagen',
+   conflict: 'Jemand anderes hat diese Einstellungen geändert, während diese Karte geöffnet war. Schließen Sie es und öffnen Sie es erneut, um die aktuellen Werte zu bearbeiten.',
+@@ -1236,6 +1244,7 @@ export const ru = {
+   credentialConfigured: 'Ключ API настроен',
+   credentialMissing: 'Ключ API отсутствует',
+   accountSignedIn: 'Вход выполнен',
++  ...codexCopy.ru,
+   readOnly: 'В этом развертывании документ настроек доступен только для чтения.',
+   loadFailed: 'Не удалось загрузить каталог провайдеров',
+   conflict: 'Кто-то другой изменил эти настройки, пока эта карточка была открыта. Закройте ее и откройте снова, чтобы редактировать текущие значения.',
+@@ -1433,6 +1442,7 @@ export const pt = {
+   credentialConfigured: 'API chave configurada',
+   credentialMissing: 'API chave faltando',
+   accountSignedIn: 'Conectado',
++  ...codexCopy.pt,
+   readOnly: 'O documento de configurações é somente leitura nesta implantação.',
+   loadFailed: 'Falha ao carregar o diretório do provedor',
+   conflict: 'Outra pessoa alterou essas configurações enquanto este cartão estava aberto. Feche-o e abra-o novamente para editar os valores atuais.',
+diff --git a/packages/client/ui-settings-models/src/client/operations.ts b/packages/client/ui-settings-models/src/client/operations.ts
+index f48b92673b5b33c0d4efe0917da376a8b8e6cb09..2f460b5a3611499c02d6b68ae4e8051596ca04d1 100644
+--- a/packages/client/ui-settings-models/src/client/operations.ts
++++ b/packages/client/ui-settings-models/src/client/operations.ts
+@@ -10,6 +10,8 @@ import type {
+   LlmDiscoveredModel, LlmModelDiscoveryRequest,
+   SettingsNamespaceView, SettingsPathOpView,
+ } from '@deepseek-ai/dsh-api-remotes/client'
++import { bindCodexAuthorization } from './codex-authorization.ts'
++import type { CodexAuthorizationControls } from './codex-authorization.ts'
+ 
+ /** What one namespace write answered. */
+ export type SettingsWriteOutcome =
+@@ -34,6 +36,8 @@ export type ModelDiscoveryOutcome =
+ 
+ /** The Host operations the Models page and its cards invoke. */
+ export interface ModelsOperations {
++  /** Codex credential actions when the Client mounts the Authorization Remote namespace. */
++  codexAuthorization?: Pick<CodexAuthorizationControls, 'start' | 'signOut'>
+   /**
+    * Store one credential literal under its reference.
+    * @param ref - credential reference name.
+@@ -76,7 +80,9 @@ export interface ModelsOperations {
+  * @returns the callbacks the section and its cards are injected with.
+  */
+ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
++  const codexAuthorization = bindCodexAuthorization(ctx)
+   return {
++    ...codexAuthorization === undefined ? {} : { codexAuthorization },
+     storeCredential: async (ref, value) => {
+       const response = await ctx.remote.credentials.set(ref, value)
+       return response.ok ? undefined : response.error.message
+diff --git a/packages/client/ui-settings-models/src/client/store.ts b/packages/client/ui-settings-models/src/client/store.ts
+index 7c79e923fd26ca44b875e50ec61e3572e2755fc9..8857287d74961c71e2b4506d8c38e66ca80a48a6 100644
+--- a/packages/client/ui-settings-models/src/client/store.ts
++++ b/packages/client/ui-settings-models/src/client/store.ts
+@@ -16,6 +16,8 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
+ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
++import { codexAuthorizationRow, describeCodexAuthorization } from './codex-authorization.ts'
++import type { CodexAuthorizationStatus } from './codex-authorization.ts'
+ import type { SettingsSchemaOperations } from './schema-operations.ts'
+ 
+ /** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
+@@ -112,6 +114,8 @@ export function joinProviderDirectory(
+ export interface ProviderRow {
+   /** Account route has usable credentials for the configured inference origin. */
+   accountAvailable?: boolean
++  /** Credential record status for Codex routes using native OAuth. */
++  codexAuthorization?: CodexAuthorizationStatus
+   /** The directory entry (route id, display name, settings address, live state). */
+   entry: ProviderDirectoryEntry
+   /** Whether any layer configures this provider (its profile resolves). */
+@@ -394,6 +398,9 @@ export class ModelsSettingsStore {
+         credential: undefined,
+       }
+     })
++    const codex = codexAuthorizationRow(rows, PI_AI_ADAPTER_NS, namespaces)
++    if (codex !== undefined) codex.codexAuthorization = await describeCodexAuthorization(this.ctx)
++    if (generation !== this.generation) return
+     const refs = [...new Set(rows.filter(row => row.entry.provider !== 'deepseek-account').flatMap(row =>
+       row.apiKeyEnv === undefined ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv]))]
+     const credentials: Record<string, CredentialInfo> = {}

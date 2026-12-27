@@ -1,0 +1,2540 @@
+diff --git a/packages/api/session-controller/src/agent.ts b/packages/api/session-controller/src/agent.ts
+index bf764c72735c3b0033fe247c4a2b82f7305adb3e..db4570b050343291808fcd4ce2905b92b12929fb 100644
+--- a/packages/api/session-controller/src/agent.ts
++++ b/packages/api/session-controller/src/agent.ts
+@@ -429,6 +429,14 @@ export class ApiSessionAgentController {
+   }
+ 
+   private created(agent: Agent): ApiSessionCreated {
++    const defaults = this.ctx.agentDefaultModel
++    const route = defaults.currentSelection()
++    const speed = defaults.speedFor(route)
++    if (speed !== undefined) {
++      const { modelSelection } = this.ctx.sessionProjections.getProjections(agent.session, ['modelSelection']).values
++      // Reusing a blank Session must not replace a choice made before its first prompt.
++      if (modelSelection?.next === null) agent.model.select({ ...route, speed })
++    }
+     return { agent, agentPreset: this.presetForSession(agent.session) }
+   }
+ 
+diff --git a/packages/api/session-controller/src/client/contract/sessions.ts b/packages/api/session-controller/src/client/contract/sessions.ts
+index 46bc73f5558d7919f44ad12297b02bc88fb890bb..5e5a60c4fb96b0d8babb04dd943849d986ec9dda 100644
+--- a/packages/api/session-controller/src/client/contract/sessions.ts
++++ b/packages/api/session-controller/src/client/contract/sessions.ts
+@@ -40,6 +40,11 @@ export interface SessionRetainOptions {
+    * such as the composer draft. This is not the page's transport connection.
+    */
+   readonly connection?: boolean | undefined
++  /**
++   * A connected reference requests background Agent activation by default. `false` opens history passively,
++   * keeping its projection baseline local until a connected caller requests activation. Never demotes a live stream.
++   */
++  readonly activate?: boolean | undefined
+   /**
+    * Owner-declared facets this reference keeps computing over the Session's data; an absent key is not computed.
+    * The set is fixed for the reference's lifetime.
+diff --git a/packages/api/session-controller/src/client/sessions/service.ts b/packages/api/session-controller/src/client/sessions/service.ts
+index 568038e1cd2f80c37d1a62dc75313f76a4d7f37f..9b2b87ee2d4209f2724a163a61980bcbcf2c1d81 100644
+--- a/packages/api/session-controller/src/client/sessions/service.ts
++++ b/packages/api/session-controller/src/client/sessions/service.ts
+@@ -220,10 +220,11 @@ class ClientSessionReference implements SessionReference {
+     return this.record.binding
+   }
+ 
+-  attachOpening(opening: Promise<void>, signal?: AbortSignal): void {
+-    const waitSignal = signal === undefined
++  attachOpening(session: Session | undefined, options: SessionRetainOptions): void {
++    const waitSignal = options.signal === undefined
+       ? this.released.signal
+-      : AbortSignal.any([this.released.signal, signal])
++      : AbortSignal.any([this.released.signal, options.signal])
++    const opening = session === undefined ? Promise.resolve() : session.open(options.activate, waitSignal)
+     void waitForOpen(opening, waitSignal).then(
+       () => {
+         try {
+@@ -312,7 +313,7 @@ export class ClientSessions implements ISessions {
+     const id = this.manager.resolveTarget(target)
+     const reference = this.retainScope(id, source, heldFacets(facets), connected)
+     try {
+-      reference.attachOpening(connected ? this.manager.get(id).open() : Promise.resolve(), signal)
++      reference.attachOpening(connected ? this.manager.get(id) : undefined, options)
+       return reference
+     } catch (error) {
+       reference.release()
+diff --git a/packages/api/session-controller/src/client/sessions/session.ts b/packages/api/session-controller/src/client/sessions/session.ts
+index 0db7b86d6257153e61fc0784d4208f1ae8701fb7..f90e72391b61886be3093b3282f871a41f6e82b5 100644
+--- a/packages/api/session-controller/src/client/sessions/session.ts
++++ b/packages/api/session-controller/src/client/sessions/session.ts
+@@ -107,6 +107,11 @@ export class Session implements SessionFace {
+   private openState: OpenState = 'cold'
+   private openError: RemoteFailure | null = null
+   private openPromise: Promise<void> | null = null
++  /** A passive opening must not populate the catalog's long-lived projection store. */
++  private readonly activation = { requested: false }
++  /** A new connection can open while the last one's cancelled activation is still settling. */
++  private readonly activationRequests = new Set<Promise<void>>()
++  private passiveBaseline: ProjectionsBaseline | undefined
+   /** Bumped by stream replacement to invalidate an in-flight doOpen. Stale
+    *  passes drop all writes once the generation moves on. */
+   private openGeneration = 0
+@@ -409,8 +414,24 @@ export class Session implements SessionFace {
+     return { ok: true, value: { matched: result.value !== undefined } }
+   }
+ 
+-  /** First open: pull the tail page (idempotent — in-flight/already-open returns the existing promise). */
+-  open(): Promise<void> {
++  /**
++   * Open history once per connection. Taking over a passive stream requests Agent activation in the
++   * background; a failure is logged without closing history or rejecting the reader's opening.
++   * @param activate - request Agent activation by default; false allows a passive first opening.
++   * @param signal - cancellation of this reader's pending takeover, not of the shared stream.
++   * @returns the shared opening, reusing any passive window and its live stream.
++   */
++  open(activate = true, signal?: AbortSignal): Promise<void> {
++    if (activate && !this.activation.requested) {
++      const events = this.events
++      // Wait for the passive snapshot before activation so the Host can reuse its prepared read.
++      if (events !== undefined && this.openPromise !== null) {
++        return this.openPromise.then(() => {
++          if (this.events === events && !signal?.aborted) this.openActive(events)
++        })
++      }
++      this.openActive(events)
++    }
+     if (this.openState === 'open') return Promise.resolve()
+     if (this.openPromise !== null) return this.openPromise
+     const promise = this.doOpen(this.openGeneration).finally(() => {
+@@ -421,6 +442,47 @@ export class Session implements SessionFace {
+     return promise
+   }
+ 
++  private openActive(events: SessionEventStream | undefined): void {
++    if (this.activation.requested) return
++    this.activation.requested = true
++    if (events === undefined) return
++    if (this.passiveBaseline !== undefined) {
++      this.projections.seed(this.passiveBaseline)
++      this.passiveBaseline = undefined
++    }
++    if (this.events !== events) return
++    const request = this.activateAgent(events).finally(() => { this.activationRequests.delete(request) })
++    this.activationRequests.add(request)
++  }
++
++  private async closeEvents(events: SessionEventStream | undefined): Promise<void> {
++    const requests = [...this.activationRequests]
++    try {
++      await events?.dispose()
++    } finally {
++      await Promise.all(requests)
++    }
++  }
++
++  private async activateAgent(events: SessionEventStream): Promise<void> {
++    try {
++      const result = await this.remote.session.activate({ address: this.sessionAddress() }, events.signal)
++      if (!result.ok) throw result.error
++    } catch (cause) {
++      if (this.events !== events) return
++      let error: RemoteFailure
++      if (isRemoteFailure(cause)) error = cause
++      else error = new RemoteError('gateway/internal', 'Session activation request failed', {}, { cause })
++      this.handleAgentError(error.message)
++      const uncertain = error.code === 'gateway/internal' || error.code === 'gateway/cancelled'
++      const outcome = uncertain ? 'unknown' : 'refused'
++      const action = uncertain ? 'Check the connection and Agent status' : 'Check Session availability and access'
++      console.error(`[session-controller] Agent activation ${outcome}. History remains available. ${action} before continuing.`, {
++        sessionId: this.sessionId, outcome, error,
++      })
++    }
++  }
++
+   /** @inheritdoc */
+   async loadOlder(options?: { deferConsumption?: boolean }): Promise<void> {
+     const request = this.prepareOlder()
+@@ -581,7 +643,7 @@ export class Session implements SessionFace {
+     this.clearOlderHistory()
+     const events = this.events
+     this.events = undefined
+-    await events?.dispose()
++    await this.closeEvents(events)
+     // A disconnect during teardown ends this rebuild; the Session stays cold.
+     if (generation !== this.openGeneration) return
+     this.openPromise = null
+@@ -589,7 +651,7 @@ export class Session implements SessionFace {
+     this.openError = null
+     this.baseSeq = SessionLogOffset(0)
+     this.notifier.markDirty()
+-    await this.open()
++    await this.open(this.activation.requested)
+   }
+ 
+   workingDirectory(): string | undefined {
+@@ -723,7 +785,7 @@ export class Session implements SessionFace {
+   /**
+    * Close the event connection and drop the window while keeping the Session object, including pending
+    * submission echoes; the next `open()` connects as the first open did.
+-   * @returns when the Remote iterator has completed teardown.
++   * @returns when the Remote iterator and outstanding activation requests have settled.
+    */
+   async disconnect(): Promise<void> {
+     if (this.openState === 'cold') return
+@@ -736,14 +798,16 @@ export class Session implements SessionFace {
+     this.openError = null
+     this.baseSeq = SessionLogOffset(0)
+     this.hasMore = false
++    this.activation.requested = false
++    this.passiveBaseline = undefined
+     this.eventSource.replace([], false)
+     this.notifier.markDirty()
+-    await events?.dispose()
++    await this.closeEvents(events)
+   }
+ 
+   /**
+    * Stop the Session's live Remote source.
+-   * @returns when the Remote iterator has completed teardown.
++   * @returns when the Remote iterator and outstanding activation requests have settled.
+    */
+   async dispose(): Promise<void> {
+     this.stopObservingInbox()
+@@ -757,7 +821,7 @@ export class Session implements SessionFace {
+     this.clearOlderHistory()
+     const events = this.events
+     this.events = undefined
+-    await events?.dispose()
++    await this.closeEvents(events)
+   }
+ 
+   // ---- Private ----
+@@ -767,7 +831,9 @@ export class Session implements SessionFace {
+     this.openState = 'loading'
+     this.openError = null
+     this.notifier.markDirty()
++    this.passiveBaseline = undefined
+     const events = new SessionEventStream(this.remote, this.sessionAddress(), {
++      activation: this.activation,
+       publish: (change) => {
+         if (generation !== this.openGeneration || this.events !== events) return
+         this.acceptEventChange(change)
+@@ -841,7 +907,10 @@ export class Session implements SessionFace {
+       this.pendingHistory.pages.length = 0
+     }
+     if (visible.some(entry => entry.event.type === 'turn/start')) this.firstPromptPendingTurn = false
+-    if (projections !== undefined) this.projections.seed(projections)
++    if (projections !== undefined) {
++      if (this.activation.requested) this.projections.seed(projections)
++      else this.passiveBaseline = projections
++    }
+     this.eventSource.replace(visible, hasMore)
+     // A new follow baseline replaces confirmed optimistic inputs with Host-owned rows.
+     // Receipt-backed inputs are accepted, not failed, even if their history is outside this window.
+diff --git a/packages/api/session-controller/src/client/transport.ts b/packages/api/session-controller/src/client/transport.ts
+index 0aee4cb32e184f1e2491145e93c06d139ccaa4bc..205647427a0f15f7b8c07ca1524904a10d32c296 100644
+--- a/packages/api/session-controller/src/client/transport.ts
++++ b/packages/api/session-controller/src/client/transport.ts
+@@ -102,6 +102,8 @@ export interface SessionControlStreamOptions {
+ 
+ /** Domain sinks used by one addressed Session event journal. */
+ export interface SessionEventStreamOptions {
++  /** Read on every physical opening. Omission requests activation, including on reconnect. */
++  readonly activation?: { readonly requested: boolean }
+   /** Apply one complete event-window change. */
+   readonly publish: (change: SessionJournalChange) => void
+   /** Observe a retryable carrier loss before reconnection. */
+@@ -186,8 +188,10 @@ export class SessionEventStream extends RemoteJournalStream<
+       failed: options.failed,
+     })
+     this.buffered = buffered
++    this.activation = options.activation
+   }
+ 
++  private readonly activation: SessionEventStreamOptions['activation']
+   private readonly buffered: BufferedRecords
+ 
+   /**
+@@ -213,7 +217,7 @@ export class SessionEventStream extends RemoteJournalStream<
+     let assistantRevision: number | undefined
+     for await (const frame of this.remote.session.follow({
+       address: this.address,
+-      activate: true,
++      activate: this.activation?.requested ?? true,
+       assistantStream: true,
+       ...this.repairRequest(request),
+     }, signal)) {
+diff --git a/packages/api/session-controller/src/commands.ts b/packages/api/session-controller/src/commands.ts
+index 50f8181ff029ec392a98b6807c81d273a88c56f4..5a523165cc427956d543a2ccf4e7775155f4e3c3 100644
+--- a/packages/api/session-controller/src/commands.ts
++++ b/packages/api/session-controller/src/commands.ts
+@@ -171,30 +171,59 @@ export class SessionCommandController {
+   }
+ 
+   /**
+-   * Validate and record one Session model selection; save the default in the background.
++   * Record an accepted choice. Speed saves settle before the next model switch can read them.
+    * @param request - Session identity and requested model selection.
+-   * @returns the normalized selection recorded for the Session, without waiting for default persistence.
++   * @returns the Session selection without waiting for default route and effort persistence.
+    */
+   async selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue> {
+     const agent = await this.resolveAgent(request.sessionId)
+     return this.agents.serializeImageAdmission(agent, async () => {
+       try {
++        let effort: ReasoningEffortId | undefined
++        const current = agent.model.current()
++        if (request.speed !== undefined) {
++          if (current?.provider !== request.provider || current.model !== request.model) {
++            throw new RemoteError('model-selection/stale-model', 'The Session model changed. Reopen its model menu.', { sessionId: request.sessionId })
++          }
++          effort = current.reasoningEffort
++        } else if (request.reasoningEffort !== undefined) {
++          effort = brandString<ReasoningEffortId>(request.reasoningEffort)
++        }
+         await this.requireModel(request)
+         const selected: AgentModelSelection = {
+           provider: request.provider,
+           model: request.model,
+-          ...(request.reasoningEffort === undefined
+-            ? {}
+-            : { reasoningEffort: brandString<ReasoningEffortId>(request.reasoningEffort) }),
++          ...effort === undefined ? {} : { reasoningEffort: effort },
++          ...request.speed === undefined ? {} : { speed: request.speed },
++        }
++        const config = await this.ctx.llm.resolveCallConfig(selected)
++        if (request.speed !== undefined && request.speed !== config.speed) {
++          throw new RemoteError(
++            'model-selection/unsupported-speed',
++            `Model "${request.model}" does not support speed "${request.speed}".`,
++            { sessionId: request.sessionId },
++          )
+         }
+-        await this.ctx.llm.resolveCallConfig(selected)
+-        agent.model.select(selected)
+-        void this.ctx.agentDefaultModel.saveSelection(selected).catch((error: unknown) => {
++        const defaults = this.ctx.agentDefaultModel
++        const warn = (error: unknown) => {
+           this.ctx.logger.warn(
+             `session-controller: model selection changed for the Session but the default was not saved: ${String(error)}`,
+           )
+-        })
+-        return { selected: { ...selected } }
++        }
++        if (request.speed !== undefined) {
++          agent.model.select(selected)
++          await defaults.saveSpeed(selected, request.speed).catch(warn)
++          return { selected }
++        }
++        let next = selected
++        if (current?.provider !== selected.provider || current.model !== selected.model) {
++          // An omitted speed keeps the Session's previous tier, even on another route.
++          const speed = defaults.speedFor(selected)
++          if (speed !== undefined || current?.speed !== undefined) next = { ...selected, speed: speed ?? 'standard' }
++        }
++        agent.model.select(next)
++        void defaults.saveSelection(selected).catch(warn)
++        return { selected: next }
+       } catch (error) {
+         if (remoteErrorOf(error) !== undefined) throw error
+         throw new RemoteError(
+diff --git a/packages/api/session-controller/src/history/controller.ts b/packages/api/session-controller/src/history/controller.ts
+index 8f64c18a88ac89f9fda2a284d01166bbd0d2df30..0bd33443a89e20834279d9c011be5487d5b6be72 100644
+--- a/packages/api/session-controller/src/history/controller.ts
++++ b/packages/api/session-controller/src/history/controller.ts
+@@ -17,6 +17,9 @@ import type {
+   SessionAddress, SessionProjectionBaseline, SessionProjectionValues, SessionProjectionsValue, SessionWaitOutput, SessionHistoryRecord,
+ } from '../types.ts'
+ 
++type ObservationRequest =
++  | { readonly sessionId: SessionId; readonly projection: boolean }
++  | { readonly address: SessionAddress; readonly projection: boolean }
+ 
+ /** Session snapshots do not share lifetime with passive subscriptions. */
+ export class HistoryController {
+@@ -37,15 +40,8 @@ export class HistoryController {
+    */
+   async events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+     const spec = resolveHistoryRequest(request)
+-    try {
+-      return await this.usingObservation({ sessionId: addressId(request.address), projection: request.address.kind === 'subagent' }, signal, (observation) => {
+-        validateObservationAddress(request.address, observation)
+-        return history(observation, spec)
+-      })
+-    } catch (error: unknown) {
+-      if (remoteErrorOf(error)?.code === 'session/not-found') rejectNotFound(request.address)
+-      throw error
+-    }
++    using observation = await this.usingObservation({ address: request.address, projection: false }, signal)
++    return history(observation, spec)
+   }
+ 
+   /**
+@@ -147,36 +143,39 @@ export class HistoryController {
+ 
+   /**
+    * Acquire a read without activating a Session; projections are opt-in.
+-   * @param request - Session identity and whether to compute projections.
++   * @param request - Session id or address to validate, and whether to include projections. Subagent addresses always require projections.
+    * @param signal - read cancellation.
+    * @param callback - omitted to transfer lease ownership to the caller.
+    * @returns a lease the caller must dispose.
+    */
+   usingObservation(
+-    request: { readonly sessionId: SessionId; readonly projection: boolean }, signal: AbortSignal, callback?: undefined,
++    request: ObservationRequest, signal: AbortSignal, callback?: undefined,
+   ): Promise<SessionObservation>
+   /**
+    * Keep the borrowed lease alive until the callback settles, then dispose it.
+-   * @param request - Session identity and whether to compute projections.
++   * @param request - Session id or address to validate, and whether to include projections. Subagent addresses always require projections.
+    * @param signal - read cancellation.
+    * @param callback - synchronous or asynchronous computation; retain a separate lease if it must escape.
+    * @returns the callback result; read and callback failures propagate.
+    */
+   usingObservation<T>(
+-    request: { readonly sessionId: SessionId; readonly projection: boolean }, signal: AbortSignal,
++    request: ObservationRequest, signal: AbortSignal,
+     callback: (observation: SessionObservation) => T,
+   ): Promise<Awaited<T>>
+   async usingObservation<T>(
+-    { sessionId, projection }: { readonly sessionId: SessionId; readonly projection: boolean }, signal: AbortSignal,
++    request: ObservationRequest, signal: AbortSignal,
+     callback?: (observation: SessionObservation) => T,
+   ): Promise<SessionObservation | Awaited<T>> {
++    const sessionId = 'address' in request ? addressId(request.address) : request.sessionId
++    const projection = request.projection || ('address' in request && request.address.kind === 'subagent')
+     let observation: SessionObservation
+     try {
+       observation = await this.ctx.sessionQuery.observeSession(sessionId, { signal, projectionMode: projection ? 'all' : 'none' })
+     } catch (error: unknown) {
+       const code = (error as { readonly code?: unknown } | null | undefined)?.code
+       if (code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
+-        throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
++        if ('address' in request) rejectNotFound(request.address)
++        rejectNotFound({ kind: 'session', sessionId })
+       }
+       if (code === 'SESSION_QUERY_ABORTED') {
+         // Keep the query's own message: cancellation detail was visible before this mapping.
+@@ -187,6 +186,7 @@ export class HistoryController {
+     }
+     try {
+       signal.throwIfAborted()
++      if ('address' in request) validateObservationAddress(request.address, observation)
+     } catch (error: unknown) {
+       observation[Symbol.dispose]()
+       throw error
+@@ -202,7 +202,7 @@ export class HistoryController {
+  * @param address - caller-supplied Session address.
+  * @param observation - borrowed read; subagent addresses require projections.
+  */
+-export function validateObservationAddress(address: SessionAddress, observation: SessionObservation): void {
++function validateObservationAddress(address: SessionAddress, observation: SessionObservation): void {
+   if (observation.header.cwd === undefined) rejectNotFound(address)
+   validateAddress(address, observation.header, observation.inheritedEventCount, observation.projections)
+ }
+diff --git a/packages/api/session-controller/src/index.ts b/packages/api/session-controller/src/index.ts
+index fe0a72ce943db38a47a7ace645e10f251502d035..2ab59dd816978b6aa01c8d8e7d8eca5bcdf2d117 100644
+--- a/packages/api/session-controller/src/index.ts
++++ b/packages/api/session-controller/src/index.ts
+@@ -26,6 +26,7 @@ import { SessionSkillCatalog } from './skill-catalog.ts'
+ import { SessionMediaReferences } from './media-references.ts'
+ import { ArchivedSessionGate } from './archived-session-gate.ts'
+ import type {
++  SessionAddress,
+   SessionAttachmentRequest,
+   SessionAttachmentValue,
+   SessionCancelRequest,
+@@ -260,9 +261,9 @@ export class SessionController extends TypertRemoteService {
+   }
+ 
+   /**
+-   * Select one Session-local model after explicitly resuming the Session; save the default in the background.
++   * Select a model or change the current model speed after resuming the Session.
+    * @param request - Session identity and requested model selection.
+-   * @returns the normalized selection installed for the Session, without waiting for default persistence.
++   * @returns the Session selection after a speed save settles; default model saves run in the background.
+    */
+   @Remote('selectModel')
+   selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue> {
+@@ -446,6 +447,19 @@ export class SessionController extends TypertRemoteService {
+     return this.stateController.wait(request, signal)
+   }
+ 
++  /**
++   * Request background activation without replacing a passive follower's history.
++   * Live Sessions and subagents need no promotion. Activation failures follow the same reporting path as `follow`.
++   * @param request - durable address validated against the observed Session.
++   * @param signal - cancellation before the background task takes ownership.
++   * @returns once the observation has been checked, without waiting for the Agent to start.
++   */
++  @Remote
++  async activate(request: { readonly address: SessionAddress }, signal: AbortSignal): Promise<void> {
++    using observation = await this.historyController.usingObservation({ address: request.address, projection: true }, signal)
++    this.webController.activate(observation, signal)
++  }
++
+   /**
+    * Follow one Session log from its opening or resume cursor.
+    * @param request - durable address and last committed sequence already held by the caller.
+diff --git a/packages/api/session-controller/src/types.ts b/packages/api/session-controller/src/types.ts
+index 71fcfa1463672256bfa12cd8b58268afaade3ba9..4da07d776e8d6ebefe5440ca4b59f3cabb73b309 100644
+--- a/packages/api/session-controller/src/types.ts
++++ b/packages/api/session-controller/src/types.ts
+@@ -5,8 +5,7 @@ import type {
+   ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType,
+ } from '@deepseek-ai/dsh-attachment/types'
+ import type { Branded } from '@deepseek-ai/dsh-brand'
+-import type { LlmAttemptId, MessageId } from '@deepseek-ai/dsh-llm/types'
+-import type { TextBlock } from '@deepseek-ai/dsh-llm/types'
++import type { LlmAttemptId, MessageId, ModelSpeed, TextBlock } from '@deepseek-ai/dsh-llm/types'
+ import type { SessionId, SessionOrigin, SessionSeq, SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
+ import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
+ import type { SessionSearchField, SessionSearchHighlightSpan, SessionSearchStreamFrame } from '@deepseek-ai/dsh-session-search/types'
+@@ -84,6 +83,8 @@ export interface ModelSelection {
+   readonly provider: string
+   readonly model: string
+   readonly reasoningEffort?: string
++  /** Explicit speed change for the current Session model. */
++  readonly speed?: ModelSpeed
+ }
+ 
+ /** One client-requested mutation of a still-pending queue item. */
+diff --git a/packages/api/session-controller/src/web/controller.ts b/packages/api/session-controller/src/web/controller.ts
+index 7e849e4cca5e503f9169bb3c0cef136fcba13b27..e05dcef39e54d72336d7a84a4f39904645253138 100644
+--- a/packages/api/session-controller/src/web/controller.ts
++++ b/packages/api/session-controller/src/web/controller.ts
+@@ -1,12 +1,11 @@
+ /** Web opening aggregation over one observation and a shared transforming buffer. */
+ 
+ import type { Context } from '@deepseek-ai/cordis'
+-import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+ import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
+ import type { HistoryController } from '../history/controller.ts'
+-import { addressId, rejectNotFound } from '../history.ts'
++import { addressId } from '../history.ts'
+ import { EventListener, ListenerBuffer } from '../history/listener.ts'
+-import { history, projections, resolveHistoryRequest, validateObservationAddress } from '../history/controller.ts'
++import { history, projections, resolveHistoryRequest } from '../history/controller.ts'
+ import type { SessionFollowFrame, SessionFollowRequest } from '../types.ts'
+ 
+ /** Combines opening data and consumes transformed listener output from one queue. */
+@@ -38,12 +37,7 @@ export class WebController {
+     using assistantListener = request.assistantStream === true
+       ? streams.bind(sessionId, signal, queue)
+       : undefined
+-    using observation = await this.historyController.usingObservation({ sessionId, projection: true }, signal)
+-      .catch((error: unknown) => {
+-        if (remoteErrorOf(error)?.code === 'session/not-found') rejectNotFound(request.address)
+-        throw error
+-      })
+-    validateObservationAddress(request.address, observation)
++    using observation = await this.historyController.usingObservation({ address: request.address, projection: true }, signal)
+     let opening: SessionFollowFrame = {
+       type: 'snapshot',
+       header: { ...observation.header },
+@@ -59,8 +53,19 @@ export class WebController {
+     // Increments come from the queue, so the opening ends this lease in every branch;
+     // activation continues on its own retained lease. Promotion starts before the opening is
+     // delivered, so a consumer that stops after the snapshot still gets the activation it asked for.
+-    if (request.activate === true && !signal.aborted
+-      && observation.header.origin !== 'subagent' && observation.source === 'prepared') {
++    if (request.activate === true) this.activate(observation, signal)
++    else observation[Symbol.dispose]()
++    yield opening
++    yield* queue.items()
++  }
++
++  /**
++   * Release a validated observation, handing a separate lease to background activation only for a prepared ordinary Session.
++   * @param observation - owned observation of the addressed Session.
++   * @param signal - cancellation before promotion begins.
++   */
++  activate(observation: SessionObservation, signal: AbortSignal): void {
++    if (!signal.aborted && observation.header.origin !== 'subagent' && observation.source === 'prepared') {
+       const promotion = observation.retain()
+       observation[Symbol.dispose]()
+       try {
+@@ -72,7 +77,5 @@ export class WebController {
+     } else {
+       observation[Symbol.dispose]()
+     }
+-    yield opening
+-    yield* queue.items()
+   }
+ }
+diff --git a/packages/api/workspace-controller/src/client/index.ts b/packages/api/workspace-controller/src/client/index.ts
+index b0219427eca8e12fed4188356f86948ce8d19b06..4a47ae6e244b55f5d2f3cfebdd91a24bd7dc0d03 100644
+--- a/packages/api/workspace-controller/src/client/index.ts
++++ b/packages/api/workspace-controller/src/client/index.ts
+@@ -21,7 +21,7 @@ export type { EnvironmentSource, IWorkspaces, UnavailableDirectorySource, Worksp
+ export type {
+   DirectoryResource, EnvironmentId, EnvironmentResource, EnvironmentView,
+   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
+-  WorkspaceId, WorkspaceView,
++  WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget, WorkspaceId, WorkspaceView,
+ } from '../types.ts'
+ 
+ type WorkspaceBaselineFrame = Extract<WorkspaceFollowFrame, { type: 'baseline' }>
+diff --git a/packages/api/workspace-controller/src/client/model.ts b/packages/api/workspace-controller/src/client/model.ts
+index fe31bc3aa5f14f32e9ffeefac0cbb4089bb89c54..a76c95781ce7247de07ff1ffa6b40cb7ebbc7a17 100644
+--- a/packages/api/workspace-controller/src/client/model.ts
++++ b/packages/api/workspace-controller/src/client/model.ts
+@@ -15,6 +15,8 @@ import type {
+   WorkspaceArchiveValue,
+   WorkspaceArchiveAllSessionsRequest,
+   WorkspaceArchiveAllSessionsValue,
++  WorkspaceArchiveIdleSessionsValue,
++  WorkspaceArchiveTarget,
+   WorkspaceBaseline,
+   WorkspaceCreateRequest,
+   WorkspaceCreateValue,
+@@ -113,7 +115,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
+ 
+   /**
+    * Create or resolve a Workspace and merge the unary result immediately.
+-   * @param input - existing absolute path to adopt.
++   * @param input - existing absolute path and optional initial title.
+    * @returns generated Remote result.
+    */
+   async create(input: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
+@@ -300,6 +302,29 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
+     return result
+   }
+ 
++  /**
++   * Apply a batch receipt unless a newer request or stream frame supersedes it.
++   * @param workspaces - confirmed Workspace titles, optional main directories and unarchived members.
++   * @returns generated Remote result.
++   */
++  async archiveIdleSessions(
++    workspaces: readonly WorkspaceArchiveTarget[],
++  ): Promise<RemoteResult<WorkspaceArchiveIdleSessionsValue>> {
++    const archiveSeq = ++this.archiveRequestSeq
++    const pinSeq = ++this.pinRequestSeq
++    const result = await this.remote.archiveIdleSessions({ workspaces })
++    if (!result.ok) return result
++    if (archiveSeq === this.archiveRequestSeq) this.installArchived(result.value.archivedSessionIds)
++    if (archiveSeq === this.archiveRequestSeq && pinSeq === this.pinRequestSeq) {
++      this.installPinned(result.value.pinnedSessionIds)
++    } else {
++      // The archive frame may precede the pin frame; preserve newer state but never show both flags.
++      const archived = new Set(this.archivedSessionIds)
++      this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
++    }
++    return result
++  }
++
+   /**
+    * Pin one Session and install the returned complete pin set.
+    * A reply superseded by a later pin request or a pushed set installs nothing.
+diff --git a/packages/api/workspace-controller/src/client/service.ts b/packages/api/workspace-controller/src/client/service.ts
+index 13c44b16d00314d502e967ab4dc99dd4b389b099..2aa934145731cb22dfe2dc5e166dac8d67b63657 100644
+--- a/packages/api/workspace-controller/src/client/service.ts
++++ b/packages/api/workspace-controller/src/client/service.ts
+@@ -5,7 +5,9 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
+ import type { EnvironmentId, EnvironmentResource, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+-import type { EnvironmentView, WorkspaceView } from '../types.ts'
++import type {
++  EnvironmentView, WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget, WorkspaceCreateRequest, WorkspaceView,
++} from '../types.ts'
+ import type { ClientWorkspaceModel, WorkspaceSnapshot } from './model.ts'
+ 
+ /** Structured create failure for callers that distinguish Host business errors. */
+@@ -95,10 +97,10 @@ export interface IWorkspaces {
+   readonly environments: EnvironmentSource
+   /**
+    * Register an existing path as a Workspace.
+-   * @param input - Host create payload.
++   * @param input - Directory path and optional initial title for a new registration.
+    * @returns the created or idempotently resolved Workspace.
+    */
+-  create(input: { path: string }): Promise<WorkspaceView>
++  create(input: WorkspaceCreateRequest): Promise<WorkspaceView>
+   /**
+    * Replace the resources of a saved environment.
+    * @param environmentId - environment to change.
+@@ -164,6 +166,13 @@ export interface IWorkspaces {
+    *   work the call fails as `workspace/sessions-active` without archiving any of them.
+    */
+   archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]>
++  /**
++   * Archive idle members of unchanged Workspaces in one owner request, without stopping work or scheduling cleanup.
++   * @param workspaces - confirmed titles, optional main directories and complete unarchived member sets, including pins.
++   * @returns newly archived and active Sessions and the Workspaces skipped as a whole.
++   * @throws {WorkspaceArchiveError} on Host or carrier failure; a lost reply does not imply rollback.
++   */
++  archiveIdleSessions(workspaces: readonly WorkspaceArchiveTarget[]): Promise<WorkspaceArchiveIdleSessionsResult>
+   /**
+    * Pin a Session ahead of unpinned Sessions on Workspace grouping surfaces.
+    * @param sessionId - Session to pin.
+@@ -211,7 +220,7 @@ export class WorkspaceController extends Service implements IWorkspaces {
+     }
+   }
+ 
+-  async create(input: { path: string }): Promise<WorkspaceView> {
++  async create(input: WorkspaceCreateRequest): Promise<WorkspaceView> {
+     const result = await this.model.create(input)
+     if (!result.ok) throw new WorkspaceCreateError(result.error)
+     return result.value.workspace
+@@ -265,6 +274,12 @@ export class WorkspaceController extends Service implements IWorkspaces {
+     return result.value.newlyArchivedSessionIds
+   }
+ 
++  async archiveIdleSessions(workspaces: readonly WorkspaceArchiveTarget[]): Promise<WorkspaceArchiveIdleSessionsResult> {
++    const result = await this.model.archiveIdleSessions(workspaces)
++    if (!result.ok) throw new WorkspaceArchiveError(result.error)
++    return result.value.result
++  }
++
+   async pinSession(sessionId: SessionId): Promise<void> {
+     const result = await this.model.pinSession(sessionId)
+     if (!result.ok) throw commandError('session pin', result.error)
+diff --git a/packages/api/workspace-controller/src/commands.ts b/packages/api/workspace-controller/src/commands.ts
+index 6fe08be4964c0e9cdb0bfb6a7336893218f39c5b..849cce4397ba20ad60c6c618ad4f9a8e19280a2e 100644
+--- a/packages/api/workspace-controller/src/commands.ts
++++ b/packages/api/workspace-controller/src/commands.ts
+@@ -51,17 +51,21 @@ export class WorkspaceCommands {
+ 
+   /**
+    * Create or resolve one Workspace over an existing directory.
+-   * @param request - directory path to register.
++   * @param request - directory path to register and optional initial title.
+    * @returns the Workspace and whether this call created it.
+    */
+   create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue> {
++    const title = request.title?.trim()
++    if (title === '') {
++      return Promise.reject(new RemoteError('gateway/bad-request', 'Workspace creation requires a non-blank title when supplied', {}))
++    }
+     return this.enqueue(async () => {
+       try {
+         const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
+         if (existing !== undefined) {
+           return { workspace: workspaceView(existing, this.ctx.workspaceRegistry.environments), created: false }
+         }
+-        const workspace = await this.ctx.workspaceRegistry.create(request.path)
++        const workspace = await this.ctx.workspaceRegistry.create(request.path, title)
+         return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments), created: true }
+       } catch (error) {
+         if (remoteErrorOf(error) !== undefined) throw error
+diff --git a/packages/api/workspace-controller/src/index.ts b/packages/api/workspace-controller/src/index.ts
+index 3cb0e190b41bd072ec3280cc4915d7a9b650b0c2..89e854668c407623bb88bd77670013b52a5ac798 100644
+--- a/packages/api/workspace-controller/src/index.ts
++++ b/packages/api/workspace-controller/src/index.ts
+@@ -2,7 +2,7 @@
+ 
+ import { Context } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
++import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+ import type {} from '@deepseek-ai/dsh-api-remote-access'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import { WorkspaceCommands } from './commands.ts'
+@@ -19,6 +19,8 @@ import type {
+   WorkspaceArchiveValue,
+   WorkspaceArchiveAllSessionsRequest,
+   WorkspaceArchiveAllSessionsValue,
++  WorkspaceArchiveIdleSessionsRequest,
++  WorkspaceArchiveIdleSessionsValue,
+   WorkspaceBaseline,
+   WorkspaceCreateRequest,
+   WorkspaceCreateValue,
+@@ -91,7 +93,7 @@ export class WorkspaceController extends TypertRemoteService {
+ 
+   /**
+    * Create or idempotently resolve one Workspace over an existing directory.
+-   * @param request - directory path to register.
++   * @param request - directory path and optional nonblank title for a new registration.
+    * @returns the Workspace and whether this call created it.
+    */
+   @Remote('create')
+@@ -222,6 +224,29 @@ export class WorkspaceController extends TypertRemoteService {
+     return this.commands.archiveAllSessions(request)
+   }
+ 
++  /**
++   * Archive confirmed idle Sessions without stopping work or scheduling cleanup. Owner only.
++   * @param request - Workspace titles, optional main directories and unarchived members at confirmation.
++   * @returns the batch outcome and the owner's complete archive and pin sets.
++   * @throws `workspace/archive-check-failed` if activity checks fail or `workspace/archive-write-failed` if storage rejects the batch.
++   */
++  @Remote({
++    resources: {
++      workspace: request => request.workspaces.map(target => target.workspaceId),
++      session: request => request.workspaces.flatMap(target => target.sessionIds),
++    },
++  })
++  async archiveIdleSessions(request: WorkspaceArchiveIdleSessionsRequest): Promise<WorkspaceArchiveIdleSessionsValue> {
++    if (principalOf(this.ctx.invocation) !== undefined) {
++      throw new RemoteError('remote-access/denied', 'Only the owner can archive a batch of Sessions.', {
++        action: 'workspace/archiveIdleSessions', reason: 'no-allow',
++      })
++    }
++    const registry = this.ctx.workspaceRegistry
++    const result = await registry.archiveIdleSessions(request.workspaces)
++    return { result, archivedSessionIds: registry.archivedSessionIds, pinnedSessionIds: registry.pinnedSessionIds }
++  }
++
+   /**
+    * Surface one known unarchived Session ahead of unpinned Sessions.
+    * @param request - Session identity to pin.
+diff --git a/packages/api/workspace-controller/src/types.ts b/packages/api/workspace-controller/src/types.ts
+index 639b93fccc609a8c7483863197b4a491526421d6..ebd88f913001ca07d3ddacecfe5abe05a8673de8 100644
+--- a/packages/api/workspace-controller/src/types.ts
++++ b/packages/api/workspace-controller/src/types.ts
+@@ -6,9 +6,13 @@
+  */
+ 
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+-import type { EnvironmentId, EnvironmentResource, SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
++import type {
++  EnvironmentId, EnvironmentResource, SessionActivity, WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget, WorkspaceId,
++} from '@deepseek-ai/dsh-workspace/types'
+ 
+-export type { DirectoryResource, EnvironmentId, EnvironmentResource, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
++export type {
++  DirectoryResource, EnvironmentId, EnvironmentResource, WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget, WorkspaceId,
++} from '@deepseek-ai/dsh-workspace/types'
+ export type {
+   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
+ } from '@deepseek-ai/dsh-workspace/types'
+@@ -95,6 +99,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+ /** Existing directory requested for Workspace adoption. */
+ export interface WorkspaceCreateRequest {
+   readonly path: string
++  /** Nonblank initial title. Omit to use the directory name. Existing Workspaces retain their title. */
++  readonly title?: string
+ }
+ 
+ /** Created or previously registered Workspace. */
+@@ -174,9 +180,8 @@ export interface WorkspaceArchiveSessionRequest {
+   /**
+    * Stop the Session's running work — its turn, subagent descendants, owned
+    * background jobs, and active schedules — instead of refusing the archive
+-   * as `workspace/session-active`. The stops are requested before the
+-   * archive write and are not awaited; the response arrives once the archive
+-   * set is durable.
++   * as `workspace/session-active`. The Host requests stops after the archive
++   * write and does not wait for the running work to settle.
+    */
+   readonly stopActivity?: boolean
+ }
+@@ -202,6 +207,16 @@ export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue
+   readonly newlyArchivedSessionIds: readonly SessionId[]
+ }
+ 
++/** One confirmed batch of Workspace selections. */
++export interface WorkspaceArchiveIdleSessionsRequest {
++  readonly workspaces: readonly WorkspaceArchiveTarget[]
++}
++
++/** Batch outcome and complete owner state after archive admission. */
++export interface WorkspaceArchiveIdleSessionsValue extends WorkspaceArchiveValue, WorkspacePinValue {
++  readonly result: WorkspaceArchiveIdleSessionsResult
++}
++
+ /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */
+ export interface WorkspacePinSessionRequest {
+   readonly sessionId: SessionId
+diff --git a/packages/core/agent-default-model/src/index.ts b/packages/core/agent-default-model/src/index.ts
+index 83a01f2fb79a382758605a57eda1f2301c4490d3..50b603029e59baadc60a389dab1326bd1c606d79 100644
+--- a/packages/core/agent-default-model/src/index.ts
++++ b/packages/core/agent-default-model/src/index.ts
+@@ -11,7 +11,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+ import type { ModelSelection } from '@deepseek-ai/dsh-agent'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+-import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
++import type { ModelSpeed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+ import type {} from '@deepseek-ai/dsh-config-editor'
+ 
+ declare module '@deepseek-ai/cordis' {
+@@ -29,6 +29,15 @@ export interface Config {
+   model: Volatile<string>
+   /** Adapter-owned reasoning effort; omission follows the provider default. */
+   reasoningEffort: Volatile<string | undefined>
++  /** Accelerated preferences by exact provider and model. Missing routes use Standard. */
++  modelSpeeds: Volatile<Array<{
++    /** Registered provider route. */
++    provider: string
++    /** Provider-owned model id. */
++    model: string
++    /** Last accelerated tier selected for this route. */
++    speed: Exclude<ModelSpeed, 'standard'>
++  }>>
+ }
+ 
+ /** Project stored settings onto the Agent-facing selection type. */
+@@ -53,6 +62,11 @@ export class AgentDefaultModelConfig extends Service {
+     provider: z.string().required().volatile(),
+     model: z.string().required().volatile(),
+     reasoningEffort: z.string().volatile(),
++    modelSpeeds: z.array(z.object({
++      provider: z.string().required(),
++      model: z.string().required(),
++      speed: z.union(['fast', 'ultrafast'] as const).required(),
++    })).default([]).volatile(),
+   })
+ 
+   constructor(private readonly ownerContext: Context, private config: Config) {
+@@ -74,22 +88,50 @@ export class AgentDefaultModelConfig extends Service {
+   }
+ 
+   /**
+-   * Save the complete default model selection. A deployment without a configuration
++   * Read a model’s speed preference independently of the default route.
++   * @param route - provider and provider-owned model id.
++   * @returns the saved acceleration tier, or undefined for Standard.
++   */
++  speedFor(route: Pick<ModelSelection, 'provider' | 'model'>): ModelSpeed | undefined {
++    return this.config.modelSpeeds.get().findLast(item => item.provider === route.provider && item.model === route.model)?.speed
++  }
++
++  /**
++   * Save a speed without changing the default model or effort. Standard removes the override.
++   * @param route - provider and provider-owned model id.
++   * @param speed - validated user selection.
++   * @returns fulfillment after the optional profile write settles.
++   */
++  saveSpeed(route: Pick<ModelSelection, 'provider' | 'model'>, speed: ModelSpeed): Promise<void> {
++    const { provider, model } = route
++    return this.save((current) => {
++      const modelSpeeds = this.config.modelSpeeds.get().filter(item => item.provider !== provider || item.model !== model)
++      if (speed !== 'standard') modelSpeeds.push({ provider, model, speed })
++      return { ...current, modelSpeeds }
++    })
++  }
++
++  /**
++   * Save the default route and effort without replacing speed preferences. A deployment without a configuration
+    * editor keeps its composition entry. Saves commit in submission order; a failed
+    * save rejects its caller without blocking later saves.
+    * @param next - resolved selection accepted by an entry point.
+    * @returns fulfillment after the optional profile write settles.
+    */
+-  async saveSelection(next: ModelSelection): Promise<void> {
+-    const entry = this.ownerContext.fiber.entry
+-    if (entry === undefined) return
+-    const editor = this.ctx.get('configEditor')
+-    if (editor === undefined) return
++  saveSelection(next: ModelSelection): Promise<void> {
+     const config = {
+       provider: next.provider, model: next.model,
+       ...next.reasoningEffort === undefined ? {} : { reasoningEffort: String(next.reasoningEffort) },
+     }
+-    const saved = this.saves.then(() => editor.edit(entry, () => config))
++    return this.save(({ reasoningEffort: _previous, ...current }) => ({ ...current, ...config }))
++  }
++
++  private async save(change: (current: Record<string, unknown>) => Record<string, unknown>): Promise<void> {
++    const entry = this.ownerContext.fiber.entry
++    if (entry === undefined) return
++    const editor = this.ctx.get('configEditor')
++    if (editor === undefined) return
++    const saved = this.saves.then(() => editor.edit(entry, change))
+     this.saves = saved.catch(() => {})
+     await saved
+   }
+diff --git a/packages/core/agent-loop/src/agent.ts b/packages/core/agent-loop/src/agent.ts
+index c07836b886c743aa38fff613d7d9e6c8d2535b38..c24618458dce3d1514b7133f971ad7df71697142 100644
+--- a/packages/core/agent-loop/src/agent.ts
++++ b/packages/core/agent-loop/src/agent.ts
+@@ -246,6 +246,7 @@ export class ReactLoopAgent implements Agent {
+       }
+       return
+     }
++    if (this.loopCtx.bail('workspace/session-guard', this.session.header)) return
+     const driver = Promise.withResolvers<void>()
+     this.activityDone = driver.promise
+     this.setPhase({
+@@ -275,7 +276,9 @@ export class ReactLoopAgent implements Agent {
+ 
+   private async kick(): Promise<void> {
+     try {
+-      while (await this.turn()) {}
++      while (await this.turn()) {
++        if (this.loopCtx.bail('workspace/session-guard', this.session.header)) break
++      }
+     } catch (_error) {
+       // Reported failures and cancellation are contained at the driver boundary.
+     } finally {
+@@ -433,8 +436,10 @@ export class ReactLoopAgent implements Agent {
+ 
+     const { assembly } = decision
+     let firstAttempt = true
++    let capturedSpeed: { speed: LlmCallConfig['speed'] } | undefined
+     while (true) {
+-      const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
++      const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal, capturedSpeed)
++      capturedSpeed ??= { speed: config.speed }
+       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
+         ...assembleContextFor(this, signal), modelSelection: decision.selection,
+       })
+@@ -619,6 +624,7 @@ export class ReactLoopAgent implements Agent {
+     step: number,
+     selection: Readonly<ModelSelection>,
+     signal: AbortSignal,
++    capturedSpeed?: { speed: LlmCallConfig['speed'] },
+   ): Promise<{ config: LlmCallConfig; preparedCall?: PreparedLlmCall }> {
+     const { session } = this
+ 
+@@ -629,8 +635,9 @@ export class ReactLoopAgent implements Agent {
+       // oxlint-disable-next-line typescript/no-non-null-assertion -- the instance logged the header it now folds
+       ? requestProposal(session.requestHeader()!)
+       : maxTokens === undefined ? {} : { maxTokens }
+-    const { provider: _provider, model: _model, reasoningEffort: _effort, ...controls } = persisted
+-    const seedConfig = deepFreeze(structuredClone({ ...controls, ...selection }))
++    const { provider: _provider, model: _model, reasoningEffort: _effort, speed: _speed, ...controls } = persisted
++    const { speed: preference, ...route } = selection
++    const seedConfig = deepFreeze(structuredClone({ ...controls, ...route }))
+     const proposedConfig = await this.dispatch.waterfall(
+       'agent/request', { turn, step, signal },
+       () => Promise.resolve(seedConfig),
+@@ -642,17 +649,26 @@ export class ReactLoopAgent implements Agent {
+     if (proposedConfig.reasoningEffort !== selection.reasoningEffort) {
+       throw new Error(`agent "${this.id}": agent/request proposed reasoning effort "${proposedConfig.reasoningEffort ?? 'adapter default'}" after step preparation fixed "${selection.reasoningEffort ?? 'adapter default'}"; use agent.model.select() before step preparation`)
+     }
++    const { speed: _proposedSpeed, ...proposedControls } = proposedConfig
++    const speed = capturedSpeed === undefined ? preference : capturedSpeed.speed
++    const requestConfig = { ...proposedControls, ...speed === undefined ? {} : { speed } }
+     let config: LlmCallConfig
+     let preparedCall: PreparedLlmCall | undefined
+     try {
+-      preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal)
++      preparedCall = await this.loopCtx.llm.prepareCall(requestConfig, signal)
+       config = preparedCall.config
+     } catch (error: unknown) {
+       // Middleware may serve an unregistered route; terminal dispatch still requires an adapter.
+-      if (!(error instanceof LlmError) || error.code !== 'NO_ADAPTER') throw error
+-      config = proposedConfig
++      if (!(error instanceof LlmError) || error.code !== 'NO_ADAPTER' || capturedSpeed?.speed !== undefined) throw error
++      config = requestConfig
+     }
+     signal.throwIfAborted()
++    if (capturedSpeed !== undefined && config.speed !== capturedSpeed.speed) {
++      throw new LlmError(
++        `Cannot retry "${config.provider}/${config.model}" with its captured speed "${capturedSpeed.speed ?? 'omitted'}"; model speed support changed.`,
++        'UNSUPPORTED_SPEED',
++      )
++    }
+     return { config, ...preparedCall === undefined ? {} : { preparedCall } }
+   }
+ 
+diff --git a/packages/core/agent/src/archive-admission.ts b/packages/core/agent/src/archive-admission.ts
+index 5ef0aaaa6a76f556a4d0d060afb1aa2f8b53f47f..eab8ac44cfd1985d4c6d1704f6b9840eca67666f 100644
+--- a/packages/core/agent/src/archive-admission.ts
++++ b/packages/core/agent/src/archive-admission.ts
+@@ -8,9 +8,8 @@
+  */
+ 
+ import type { Context } from '@deepseek-ai/cordis'
+-import type { SessionId } from '@deepseek-ai/dsh-session'
+ import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
+-import type { Agent } from './types.ts'
++import type { AgentRegistry } from './index.ts'
+ 
+ /**
+  * Answer `workspace/session-activity` with the `turn` family while the
+@@ -19,22 +18,59 @@ import type { Agent } from './types.ts'
+  * each stopped Session with `agent.cancel({ kind: 'user' })`, without the stop
+  * button's `keepInbox`, so queued input is discarded with a logged inbox
+  * splice instead of waking the Session later. Nothing is awaited to
+- * settlement. Both listeners live as long as `ctx`'s fiber.
++ * settlement. Cancellation errors propagate after all attempts.
++ * Batch archival reserves idle Agents through maintenance so
++ * that a failed write automatically releases pending wakes.
+  * @param ctx - the registry's registration context.
+- * @param lookup - the registry's live-Agent lookup by Session id.
++ * @param agents - the registry's live Agents.
+  */
+-export function installTurnArchiveAdmission(ctx: Context, lookup: (sessionId: SessionId) => Agent | undefined): void {
++export function installTurnArchiveAdmission(ctx: Context, agents: Pick<AgentRegistry, 'get' | 'list'>): void {
+   ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
+-    const running = lookup(sessionId)?.status === 'running'
++    const running = agents.get(sessionId)?.status === 'running'
+     const rest = await next()
+     if (!running) return rest
+     const own: SessionActivity = { kind: 'turn' }
+     return [own, ...rest]
+   })
++  ctx.on('workspace/reserve-idle-sessions', async (reservation, next) => {
++    const hold = Promise.withResolvers<undefined>()
++    const pending: Promise<void>[] = []
++    // Creation already owns maintenance. Keep its wake behind the same write.
++    const off = ctx.on('agent/created', async ({ agent }) => {
++      if (reservation.includes(agent.session.header)) await hold.promise
++    }, { global: true })
++    try {
++      for (const agent of agents.list()) {
++        const { header } = agent.session
++        if (!reservation.includes(header)) continue
++        try {
++          pending.push(agent.runMaintenance(() => hold.promise))
++        } catch (_busy) {
++          // Running turns and existing maintenance both refuse the reservation.
++          reservation.exclude(header)
++        }
++      }
++      return await next()
++    } finally {
++      off()
++      hold.resolve(undefined)
++      await Promise.all(pending)
++    }
++  })
+   ctx.on('workspace/session-stop', ({ sessionIds }) => {
++    const failures: unknown[] = []
+     for (const sessionId of sessionIds) {
+-      const agent = lookup(sessionId)
+-      if (agent?.status === 'running') agent.cancel({ kind: 'user' })
++      const agent = agents.get(sessionId)
++      if (agent?.status !== 'running') continue
++      try {
++        agent.cancel({ kind: 'user' })
++      } catch (error) {
++        failures.push(error)
++      }
++    }
++    if (failures.length === 1) throw failures[0]
++    if (failures.length > 1) {
++      throw /* plain-error: The registry logs every stop failure in the group. */ new AggregateError(failures, 'Failed to cancel turns')
+     }
+   })
+ }
+diff --git a/packages/core/agent/src/index.ts b/packages/core/agent/src/index.ts
+index 331545381a3659038b44c038ba9119ba28fab9ec..400bc612a44675a57505033e2e151ffb389dc6aa 100644
+--- a/packages/core/agent/src/index.ts
++++ b/packages/core/agent/src/index.ts
+@@ -22,6 +22,8 @@ import type { Agent, TurnBoundaryProjection } from './types.ts'
+ import type { AgentOptions, SessionStartSource } from './runtime-types.ts'
+ import { turnBoundaryProjectionDefinition } from './projection.ts'
+ 
++// Keep the Session guard event available to drivers in emitted Host declarations.
++export type {} from '@deepseek-ai/dsh-workspace'
+ export * from './runtime-types.ts'
+ export * from './types.ts'
+ export { AgentModel, modelSelectionProjectionDefinition, installModelSelection } from './model-selection.ts'
+@@ -246,7 +248,7 @@ export class AgentRegistry extends Service {
+     }.bind(this), 'agents.initiatorLifecycle()')
+     // Archive admission: the Workspace registry asks what still runs for a
+     // Session before hiding it; a running turn answers here, for every Agent.
+-    installTurnArchiveAdmission(ctx, sessionId => this.get(sessionId))
++    installTurnArchiveAdmission(ctx, this)
+   }
+ 
+   protected async [Service.init](): Promise<void> {
+diff --git a/packages/core/agent/src/model-selection.ts b/packages/core/agent/src/model-selection.ts
+index f3ad6c1fb5076bf14fcac39e373783b5d8b50398..c7aaca53464f6a313acf44b9f7f3d748ef351b50 100644
+--- a/packages/core/agent/src/model-selection.ts
++++ b/packages/core/agent/src/model-selection.ts
+@@ -6,7 +6,7 @@ import type { Model, AgentOptions, PreStepDecision } from './runtime-types.ts'
+ import type { ModelSelection } from './types.ts'
+ import { boundContextSummary, createUserMessage, type ContextFormed } from '@deepseek-ai/dsh-llm'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+-import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
++import type { ModelSpeed, ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
+ import type { Session, EpochHeader } from '@deepseek-ai/dsh-session'
+ import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+ import { z } from 'zod'
+@@ -21,6 +21,8 @@ export interface ModelSelectionProjectionState {
+   readonly lastUsed: ModelSelection | null
+   /** Later recorded selection not yet used by a matching model request. */
+   readonly pending: ModelSelection | null
++  /** Saved speed preference independent of the model and the effective request speed. */
++  readonly speed?: ModelSpeed
+ }
+ 
+ /**
+@@ -60,6 +62,8 @@ function selectionOfHeader({ config, adapterDefaults }: EpochHeader): ModelSelec
+   return toSelection(config.provider, config.model, adapterDefaults?.reasoningEffort === true ? undefined : config.reasoningEffort)
+ }
+ 
++const speedSchema = z.enum(['standard', 'fast', 'ultrafast'])
++
+ const selectionSchema = z.object({
+   provider: z.string().min(1),
+   model: z.string().min(1),
+@@ -72,21 +76,28 @@ const selectionSchema = z.object({
+  */
+ export const modelSelectionProjectionDefinition: Required<ProjectionDefinition<'modelSelection', ModelSelectionProjectionState>> = {
+   key: 'modelSelection',
+-  stateVersion: 3,
+-  stateSchema: z.object({ lastUsed: selectionSchema, pending: selectionSchema }),
++  stateVersion: 4,
++  stateSchema: z.object({ lastUsed: selectionSchema, pending: selectionSchema, speed: speedSchema.exactOptional() }),
+   init: () => ({ lastUsed: null, pending: null }),
+   apply: (state, event) => {
+     if (event.type === 'model/selection') {
+-      return sameModelSelection(state.pending, event.data) ? state : { ...state, pending: event.data }
++      const { speed, ...pending } = event.data
++      const savedSpeed = speed === undefined ? state.speed : speedSchema.parse(speed)
++      if (sameModelSelection(state.pending, pending) && savedSpeed === state.speed) return state
++      return { ...state, pending, ...savedSpeed === undefined ? {} : { speed: savedSpeed } }
+     }
+     if (event.type !== 'request/header') return state
+     const lastUsed = selectionOfHeader(event.data.header)
+     const pending = sameModelSelection(state.pending, lastUsed) ? null : state.pending
+-    return sameModelSelection(state.lastUsed, lastUsed) && pending === state.pending ? state : { lastUsed, pending }
++    return sameModelSelection(state.lastUsed, lastUsed) && pending === state.pending ? state : { ...state, lastUsed, pending }
+   },
+   wire: {
+-    viewSchema: z.object({ lastUsed: selectionSchema, next: selectionSchema }),
+-    view: state => ({ lastUsed: state.lastUsed, next: state.pending ?? state.lastUsed }),
++    viewSchema: z.object({ lastUsed: selectionSchema, next: selectionSchema, speed: speedSchema.exactOptional() }),
++    view: state => ({
++      lastUsed: state.lastUsed,
++      next: state.pending ?? state.lastUsed,
++      ...state.speed === undefined ? {} : { speed: state.speed },
++    }),
+   },
+ }
+ 
+@@ -104,20 +115,21 @@ export class AgentModel implements Model {
+   ) {}
+ 
+   current(): Readonly<ModelSelection> | undefined {
+-    const recorded = this.recordedSelection()
+-    if (recorded !== null) return { ...recorded }
++    const { pending, lastUsed, speed } = this.readState()
++    const recorded = pending ?? lastUsed
++    if (recorded !== null) return { ...recorded, ...speed === undefined ? {} : { speed } }
+     const { provider, model, reasoningEffort } = this.options
+     return provider && model ? toSelection(provider, model, reasoningEffort) : undefined
+   }
+ 
+   select(selection: Readonly<ModelSelection>): void {
+-    if (sameModelSelection(this.recordedSelection(), selection)) return
+-    this.session.append('model/selection', toSelection(selection.provider, selection.model, selection.reasoningEffort))
+-  }
+-
+-  private recordedSelection(): ModelSelection | null {
+-    const state = this.readState()
+-    return state.pending ?? state.lastUsed
++    const { pending, lastUsed, speed } = this.readState()
++    if (sameModelSelection(pending ?? lastUsed, selection)
++      && (selection.speed === undefined || selection.speed === speed)) return
++    this.session.append('model/selection', {
++      ...toSelection(selection.provider, selection.model, selection.reasoningEffort),
++      ...selection.speed === undefined ? {} : { speed: selection.speed },
++    })
+   }
+ }
+ 
+diff --git a/packages/core/agent/src/runtime-types.ts b/packages/core/agent/src/runtime-types.ts
+index 1d8088015ed1cfb0d87911b3c8af74c9ccea30b5..70ecc0ef216717f93e522599b1c3160b0f2b132f 100644
+--- a/packages/core/agent/src/runtime-types.ts
++++ b/packages/core/agent/src/runtime-types.ts
+@@ -57,8 +57,8 @@ export interface CancelOptions {
+ /** Agent-owned access to the model choice for future steps. */
+ export interface Model {
+   /**
+-   * Resolve the choice for the next step to begin preparation. Recorded choices
+-   * take precedence over the last request and then the Agent's live options.
++   * Resolve the choice for the next step, including the saved speed preference.
++   * Recorded choices take precedence over the last request and the Agent's live options.
+    * This read neither starts a step nor changes an already-prepared step.
+    * @returns a detached choice, or undefined when no source names both provider and model.
+    */
+@@ -67,10 +67,11 @@ export interface Model {
+   /**
+    * Replace the next step's complete selection. Omitted effort follows adapter
+    * defaults without inheriting a previous effort or resolving defaults here.
++   * Omitting speed preserves the Session preference.
+    * An equal recorded choice is a no-op; an options-only fallback is
+    * always recorded. Callers own model availability and capability validation.
+    * The append uses the Session's existing persistence and failure guarantees.
+-   * @param selection - complete provider, model, and optional explicit effort.
++   * @param selection - complete provider, model, optional effort, and an optional speed change.
+    */
+   select(selection: Readonly<ModelSelection>): void
+ }
+diff --git a/packages/core/agent/src/types.ts b/packages/core/agent/src/types.ts
+index 703b843c7f6a1bbf356a6ce1cbf229f7055e03b8..541add687c60bbe8fa5efa2c12430ef4792f4315 100644
+--- a/packages/core/agent/src/types.ts
++++ b/packages/core/agent/src/types.ts
+@@ -4,7 +4,7 @@
+  * @module @deepseek-ai/dsh-agent/types
+  */
+ 
+-import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
++import type { ModelSpeed, ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
+ import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
+ // Type-only: the Workspace registry's archive-admission family map this registry merges `turn` into.
+ import type {} from '@deepseek-ai/dsh-workspace/types'
+@@ -34,6 +34,13 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+     /** Agent Context identity shared by Host and Client adapters. */
+     agent: TypertContext<SessionId>
+   }
++
++  interface RemoteErrorDetailsMap {
++    /** The speed choice no longer targets the Session's current model. */
++    'model-selection/stale-model': { readonly sessionId: SessionId }
++    /** The selected model cannot use the requested speed. */
++    'model-selection/unsupported-speed': { readonly sessionId: SessionId }
++  }
+ }
+ 
+ /** One of the two ordered pending-message lists owned by an agent. */
+@@ -75,7 +82,7 @@ export interface TurnBoundaryProjection {
+   readonly lastTurn: number
+ }
+ 
+-/** Complete provider, model, and optional reasoning effort chosen for one Session's model steps. */
++/** Provider, model, optional reasoning effort, and saved speed for one Session. */
+ export interface ModelSelection {
+   /** Registered provider route. */
+   provider: string
+@@ -83,6 +90,8 @@ export interface ModelSelection {
+   model: string
+   /** Adapter-owned reasoning effort, or provider/default behavior when absent. */
+   reasoningEffort?: ReasoningEffortId
++  /** Saved Session speed preference. Omitting it in a selection preserves the saved speed. */
++  speed?: ModelSpeed
+ }
+ 
+ /** Client view of the durable model-selection fold. */
+@@ -91,6 +100,8 @@ export interface ModelSelectionProjection {
+   readonly lastUsed: ModelSelection | null
+   /** Selection the next model step uses; null while the Agent's initial options supply the route. */
+   readonly next: ModelSelection | null
++  /** Saved preference, including a tier the current model cannot use. */
++  readonly speed?: ModelSpeed
+ }
+ 
+ declare module '@deepseek-ai/dsh-session-projection/types' {
+diff --git a/packages/jobs/jobs-local/src/index.ts b/packages/jobs/jobs-local/src/index.ts
+index dfe6ca7375b8e7d5c556382ef86d741fbfc25c6e..14d79b675776af77b41d0acc8f39363bc94bd8b9 100644
+--- a/packages/jobs/jobs-local/src/index.ts
++++ b/packages/jobs/jobs-local/src/index.ts
+@@ -211,6 +211,9 @@ export class LocalJobRegistry extends JobRegistry {
+ 
+   start(spec: JobSpec): JobId {
+     const owner = this.resolveOwner(spec.owner)
++    if (owner !== undefined && this.selfCtx.bail('workspace/session-guard', owner.session.header)) {
++      throw new JobError('This session cannot start background jobs. Use another session.', 'JOB_OWNER_GUARDED')
++    }
+     if (!this.servesOwner(owner)) {
+       throw new JobError(
+         'background jobs unavailable: no job controller serves this agent (load @deepseek-ai/dsh-tool-jobs in its composition)',
+diff --git a/packages/jobs/jobs/src/error.ts b/packages/jobs/jobs/src/error.ts
+index 6070b6630582fdcc1d0d4f455c7d5158ffc33f32..1baaffd16ea19bace82c24ca43e73aa599cf0325 100644
+--- a/packages/jobs/jobs/src/error.ts
++++ b/packages/jobs/jobs/src/error.ts
+@@ -8,6 +8,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
+  *   job's owner. A call whose composition lacks the jobs service itself throws `ToolContextUnavailableError`.
+  * - `JOB_NOT_FOUND` — the job id names no listed job.
+  * - `JOB_FOREIGN_SESSION` — the job belongs to another Session.
++ * - `JOB_OWNER_GUARDED` — a Session guard vetoed work for this owner.
+  * - `JOB_OWNER_NOT_LIVE` — the owning Agent is no longer live.
+  * - `JOB_OWNER_REGISTRY_UNAVAILABLE` — a job names an owner, but the composition has no Agent registry to resolve it.
+  * - `JOB_LIMIT_REACHED` — the registry's configured job limit is reached.
+@@ -16,6 +17,7 @@ export const JOB_ERROR_CODES = [
+   'JOB_CONTROLLER_UNAVAILABLE',
+   'JOB_NOT_FOUND',
+   'JOB_FOREIGN_SESSION',
++  'JOB_OWNER_GUARDED',
+   'JOB_OWNER_NOT_LIVE',
+   'JOB_OWNER_REGISTRY_UNAVAILABLE',
+   'JOB_LIMIT_REACHED',
+diff --git a/packages/jobs/tool-jobs/package.json b/packages/jobs/tool-jobs/package.json
+index 7a18a00b1729d2e4be47544a6bc21f9e6161e109..55ecd8947abef0f51e8ed895c5ec8a4693936dca 100644
+--- a/packages/jobs/tool-jobs/package.json
++++ b/packages/jobs/tool-jobs/package.json
+@@ -39,6 +39,7 @@
+     "@deepseek-ai/dsh-agent": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+     "@deepseek-ai/dsh-output-retention": "workspace:*",
++    "@deepseek-ai/dsh-scope": "workspace:*",
+     "@deepseek-ai/dsh-system-prompt": "workspace:*",
+     "@deepseek-ai/dsh-jobs": "workspace:*",
+     "@deepseek-ai/dsh-tools": "workspace:*",
+@@ -48,6 +49,7 @@
+     "@deepseek-ai/dsh-agent": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+     "@deepseek-ai/dsh-output-retention": "workspace:*",
++    "@deepseek-ai/dsh-scope": "workspace:*",
+     "@deepseek-ai/dsh-session": "workspace:*",
+     "@deepseek-ai/dsh-session-store": "workspace:*",
+     "@deepseek-ai/dsh-system-prompt": "workspace:*",
+diff --git a/packages/jobs/tool-jobs/src/index.ts b/packages/jobs/tool-jobs/src/index.ts
+index ce3a1abc6e5ff2842fcb820d85fb48b44e6f9e8f..4d47b23200d991827e01490b360c8a2587a717df 100644
+--- a/packages/jobs/tool-jobs/src/index.ts
++++ b/packages/jobs/tool-jobs/src/index.ts
+@@ -15,7 +15,7 @@ import type { GenericCallView, ToolDefinition, ToolExecution } from '@deepseek-a
+ import type { JobId } from '@deepseek-ai/dsh-jobs'
+ import type { JobEvent, JobView, JobRead } from '@deepseek-ai/dsh-jobs'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+-import type {} from '@deepseek-ai/dsh-agent'
++import { scopeTarget, type Scoped } from '@deepseek-ai/dsh-scope'
+ import { publicJob, renderModelDelta, statusLine } from './render.ts'
+ import type { PublicJobSnapshot } from './render.ts'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+@@ -25,6 +25,29 @@ declare module '@deepseek-ai/dsh-llm/types' {
+   }
+ }
+ 
++/** Timing of one agent's `job_output` wait, without job output or inbox content. */
++interface JobWaitEvent {
++  readonly sessionId: Agent['id']
++  readonly callId: ToolExecution['callId']
++  readonly jobId: JobId
++  readonly requestedMs?: number
++  readonly budgetMs: number
++  readonly elapsedMs: number
++  readonly reason: 'terminal' | 'timeout' | 'interrupted' | 'cancelled' | 'error'
++}
++
++declare module '@deepseek-ai/cordis' {
++  interface Events {
++    /**
++     * One live notification after an agent's wait and consuming read, including failed waits.
++     * Listener failures do not change the result.
++     * @param event - IDs, explicit timeout if supplied, effective budget, elapsed milliseconds and outcome.
++     * @mode emit
++     */
++    'tool-jobs/wait'(this: Scoped<Agent>, event: JobWaitEvent): void
++  }
++}
++
+ export const name = 'tool-jobs'
+ export const inject = ['tools', 'jobs', 'systemPrompt']
+ 
+@@ -39,8 +62,15 @@ export type CompletionDelivery = 'quiet' | 'wakeup'
+ export interface Config {
+   /** Wait duration applied when `job_output` sets `wait` without `timeout_ms` (default 30s). */
+   waitTimeoutMs?: number
+-  /** Hard cap on any single wait; a larger model-supplied `timeout_ms` is clamped down to it (default 10min). */
++  /** Cap for waits without a relay policy, including calls without an agent (default 10min). */
+   maxWaitTimeoutMs?: number
++  /** Opt in to relay interruption and a separate cap for explicit agent waits. */
++  relayWait?: {
++    /** Message source kind whose next-step `relay` messages also interrupt a wait. */
++    source: string
++    /** Cap in milliseconds for an agent's explicit `timeout_ms`; omitted timeouts still use `waitTimeoutMs`. */
++    maxTimeoutMs: number
++  }
+   /** Whether a completion opens a turn on an idle owner (default `wakeup`). */
+   completionDelivery?: CompletionDelivery
+   /**
+@@ -64,6 +94,11 @@ export interface Config {
+ export const Config: z<Config> = z.object({
+   waitTimeoutMs: z.number().min(1).default(30_000),
+   maxWaitTimeoutMs: z.number().min(1).default(600_000),
++  // A bare object schema defaults to {}, which would require both fields even without opt-in.
++  relayWait: z.union([z.object({
++    source: z.string().pattern(/^\S+$/).required(),
++    maxTimeoutMs: z.number().step(1).min(1).max(2_147_483_647).required(),
++  })]),
+   completionDelivery: z.union(['quiet', 'wakeup'] as const).default('wakeup'),
+   maxConsecutiveWakes: z.number().min(1),
+   inlineOutputBytes: z.natural().default(2048),
+@@ -460,20 +495,23 @@ export function apply(ctx: Context, config: Config): void {
+       // reason from the caller's signals.
+       let endReleasedRead: (() => void) | undefined
+       let releasedBy: string | undefined
++      let wait: { budgetMs: number; startedAt: number; reason: JobWaitEvent['reason'] } | undefined
+       try {
+         if (args.wait === true) {
++          const relayWait = agent === undefined ? undefined : config.relayWait
++          const cap = relayWait?.maxTimeoutMs ?? waitCap
++          const budgetMs = args.timeout_ms === undefined ? waitDefault : Math.min(args.timeout_ms, cap)
++          wait = { budgetMs, startedAt: performance.now(), reason: 'error' }
+           const input = new AbortController()
+           // FIXME: A user source identifies authorship, not steering intent. Waiters need an explicit
+           // signal from the operation that delivered the input. Tracked in #5965.
+           const checkInput = (): void => {
+-            // Only a user-authored message releases the wait. Other current-step
+-            // inputs — completion notices and injected context — stay queued for
+-            // the next step instead of interrupting a wait the user did not.
+-            if (agent === undefined || !agent.inbox.nextStep.some(message => message.source.kind === 'user')) return
+-            if (endReleasedRead === undefined) {
+-              endReleasedRead = beginReleasedRead(id)
+-              releasedBy = 'user steered'
+-            }
++            if (agent === undefined || input.signal.aborted) return
++            const steer = agent.inbox.nextStep.find(({ source }) => source.kind === 'user'
++              || (source.kind === relayWait?.source && 'form' in source && source.form === 'relay'))
++            if (steer === undefined) return
++            endReleasedRead = beginReleasedRead(id)
++            releasedBy = steer.source.kind === 'user' ? 'user steered' : 'relay received'
+             input.abort()
+           }
+           // Subscribe before reading pending input; each parallel wait owns its
+@@ -487,20 +525,13 @@ export function apply(ctx: Context, config: Config): void {
+           })
+           try {
+             checkInput()
+-            await jobs.wait(id, Math.min(args.timeout_ms ?? waitDefault, waitCap), agent?.id, AbortSignal.any([exec.signal, input.signal]))
++            await jobs.wait(id, budgetMs, agent?.id, AbortSignal.any([exec.signal, input.signal]))
+           } catch (error) {
+-            // The registry reports every abort as a cancellation. A wait this
+-            // tool released with its own input controller ends the same way,
+-            // so the abort reason is read from the caller's own signal here.
+-            if (!input.signal.aborted) throw error
+-            // An input released this wait, so the read below carries the
+-            // current state; a cancellation leaves no consumer for that read,
+-            // and the claim's release delivers the settlement it withheld.
+-            if (exec.signal.aborted) {
+-              const aborted = new Error('wait aborted')
+-              aborted.name = 'AbortError'
+-              throw aborted
+-            }
++            // Only an input abort leaves a reader. Caller cancellation takes
++            // precedence and releases any withheld notice without consuming it.
++            const aborted = error instanceof Error && error.name === 'AbortError'
++            if (aborted && exec.signal.aborted) wait.reason = 'cancelled'
++            if (!aborted || !input.signal.aborted || exec.signal.aborted) throw error
+           } finally {
+             unsubscribe()
+           }
+@@ -517,12 +548,29 @@ export function apply(ctx: Context, config: Config): void {
+         }
+         // The result, not the schema, explains an interruption: the model sees
+         // why a running job came back early beside its unchanged progress line.
+-        if (releasedBy !== undefined && (body.job.status === 'running' || body.job.status === 'stopping')) {
++        const live = body.job.status === 'running' || body.job.status === 'stopping'
++        if (releasedBy !== undefined && live) {
+           body.job.detail = body.job.detail === undefined ? releasedBy : `${body.job.detail}; ${releasedBy}`
+         }
++        if (wait !== undefined) {
++          if (!live) wait.reason = 'terminal'
++          else wait.reason = releasedBy === undefined ? 'timeout' : 'interrupted'
++        }
+         return body
+       } finally {
+         endReleasedRead?.()
++        if (wait !== undefined && agent !== undefined) {
++          try {
++            ctx.emit(scopeTarget(agent, agent), 'tool-jobs/wait', Object.freeze({
++              sessionId: agent.id, callId: exec.callId, jobId: id,
++              ...args.timeout_ms === undefined ? {} : { requestedMs: args.timeout_ms },
++              budgetMs: wait.budgetMs, elapsedMs: Math.round(performance.now() - wait.startedAt), reason: wait.reason,
++            }))
++          } catch (error) {
++            const failures: readonly unknown[] = error instanceof AggregateError ? error.errors : [error]
++            for (const failure of failures) ctx.logger.warn('tool-jobs/wait listener failed', failure)
++          }
++        }
+       }
+     },
+     presentCall: args => presentJobCall(`Read output from background job ${args.job_id}`, 'read', args.job_id),
+diff --git a/packages/jobs/tool-jobs/tsconfig.json b/packages/jobs/tool-jobs/tsconfig.json
+index cb25a30f691a961f53e8d523e35f578490070a25..0c11fc0cacc50fafe3e32bd651216c9fb6c090dc 100644
+--- a/packages/jobs/tool-jobs/tsconfig.json
++++ b/packages/jobs/tool-jobs/tsconfig.json
+@@ -26,6 +26,9 @@
+     {
+       "path": "../../core/agent"
+     },
++    {
++      "path": "../../core/scope"
++    },
+     {
+       "path": "../../core/system-prompt"
+     },
+diff --git a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
+index 5ee13640581c2a136f5e65fb7b9da680c2ba54cb..61c077951d19dd888cf3c14c20cca532a6029158 100644
+--- a/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
++++ b/packages/preset/agent-preset/skills/dsh-doc/references/packages.md
+@@ -507,7 +507,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
+ | `@deepseek-ai/dsh-bash-sandbox` | yes | Sandbox-consuming implementation of the DeepSeek Harness bash executor seam (confines every command via ctx.sandbox, reports denial/enforcement result facts) |
+ | `@deepseek-ai/dsh-pwsh-local` | yes | Local PowerShell implementation of the DeepSeek Harness bash executor seam |
+ | `@deepseek-ai/dsh-pwsh-sandbox` | yes | Sandbox-consuming implementation of the DeepSeek Harness PowerShell executor seam (confines every command via ctx.sandbox, reports denial/enforcement result facts) |
+-| `@deepseek-ai/dsh-shell-env` | yes | Tool-independent managed DSH_* shell environment registry |
++| `@deepseek-ai/dsh-shell-env` | yes | Host execution policies and managed DSH_* shell variables |
+ | `@deepseek-ai/dsh-tool-bash` | yes | Model-facing bash tool with optional generic background-job and sandbox-escalation support |
+ | `@deepseek-ai/dsh-tool-bash-persistent` | yes | Model-facing owner-scoped persistent Bash tool backed by the Harness PTY service |
+ | `@deepseek-ai/dsh-tool-pwsh` | yes | Model-facing pwsh tool over the bash executor seam |
+diff --git a/packages/session/session-title-llm/src/index.ts b/packages/session/session-title-llm/src/index.ts
+index b1846062e60e6d306b3e51a98dbe87ffe90877d9..36ef4ad712d03ee351929bfa5e3c0c90286ad000 100644
+--- a/packages/session/session-title-llm/src/index.ts
++++ b/packages/session/session-title-llm/src/index.ts
+@@ -28,6 +28,7 @@ import type {
+   FinishReason,
+   GenerateOptions,
+   Message,
++  ModelSpeed,
+   ReasoningEffortId,
+ } from '@deepseek-ai/dsh-llm'
+ import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+@@ -55,6 +56,8 @@ export interface SessionTitleLlmRequestEventData {
+   readonly maxTokens: number
+   /** Resolved reasoning effort when recorded; older requests can omit it. */
+   readonly reasoningEffort?: ReasoningEffortId
++  /** Effective speed captured for the title model, when that route supports speed. */
++  readonly speed?: ModelSpeed
+ }
+ 
+ declare module '@deepseek-ai/dsh-session/types' {
+@@ -207,7 +210,7 @@ function terminalFinish(finish: FinishReason): SessionTitleLlmFinish {
+  * exact `session/title-llm-request` record, and stream assembly.
+  * @param ctx - context exposing the registered LLM service.
+  * @param config - validated execution controls.
+- * @param request - service-owned session, route, message snapshot, current title, and cancellation.
++ * @param request - service-owned session, route, message snapshot, title, optional speed preference, and cancellation.
+  * @param titleProvider - registered title-provider identity recorded with the request.
+  * @param prepared - title slot, system prompt, input and source-message seqs.
+  * @returns assembled response blocks, terminal finish, and the exact route used.
+@@ -235,7 +238,11 @@ export async function executeSessionTitleLlm(
+   using callDeadline = deadline(request.signal, config.timeoutMs, SESSION_TITLE_TIMEOUT_CODE)
+   const { route, configure } = await prepared.slot.resolve(request.route, callDeadline.signal)
+   const maxTokens = config.maxOutputTokens
+-  const call = await ctx.llm.prepareCall({ ...route, maxTokens }, callDeadline.signal, configure)
++  const call = await ctx.llm.prepareCall({
++    ...route,
++    maxTokens,
++    ...request.speed === undefined ? {} : { speed: request.speed },
++  }, callDeadline.signal, configure)
+   const options: GenerateOptions = deepFreeze({
+     ...call.config,
+     messages,
+@@ -252,6 +259,7 @@ export async function executeSessionTitleLlm(
+     messages,
+     maxTokens,
+     ...call.config.reasoningEffort === undefined ? {} : { reasoningEffort: call.config.reasoningEffort },
++    ...call.config.speed === undefined ? {} : { speed: call.config.speed },
+   })
+   callDeadline.signal.throwIfAborted()
+   const assembler = new BlockAssembler()
+diff --git a/packages/session/session-title/src/index.ts b/packages/session/session-title/src/index.ts
+index dda0aa082bdb6702056be8cec248bd433440230d..b13f74f707a6dfb1774aa3671353e26ff3078e0c 100644
+--- a/packages/session/session-title/src/index.ts
++++ b/packages/session/session-title/src/index.ts
+@@ -10,7 +10,7 @@ import type { ZodType } from 'zod'
+ import type { Branded } from '@deepseek-ai/dsh-brand'
+ import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+ import { isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
+-import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
++import type { GenerateOptions, ModelSpeed } from '@deepseek-ai/dsh-llm'
+ import { assertNever, deepFreeze } from '@deepseek-ai/dsh-util-values'
+ import type {
+   Session,
+@@ -100,6 +100,8 @@ export interface SessionTitleProviderRequest {
+   readonly messages: readonly SessionTitleUserMessage[]
+   /** Exact current logged main-request route, when one has been recorded. */
+   readonly route?: SessionTitleModelIdentity
++  /** Owning conversation's saved speed for automatic generation, resolved against the title model. */
++  readonly speed?: ModelSpeed
+   /**
+    * Latest accepted title captured at invocation, including an accepted
+    * fallback whose event may follow the last eligible message. Absent before
+@@ -128,7 +130,7 @@ export interface SessionTitleProvider {
+   readonly automatic: SessionTitleAutomaticMode
+   /**
+    * Produce one title revision.
+-   * @param request - message snapshot, current title, current route, session, and cancellation.
++   * @param request - message snapshot, current title, route, optional speed preference, session, and cancellation.
+    * @returns proposed title plus exact input seqs and the optional provider/model route used to generate it.
+    */
+   generate(request: SessionTitleProviderRequest): Promise<SessionTitleProviderResult>
+@@ -515,7 +517,7 @@ export class SessionTitleService extends Service {
+     }, state, signal)
+     const config = session.requestHeader()?.config
+     const route = config === undefined ? undefined : { provider: config.provider, model: config.model }
+-    return this.startProvider(session, work, route)
++    return this.startProvider(session, work, 'refresh', route)
+   }
+ 
+   /**
+@@ -627,7 +629,7 @@ export class SessionTitleService extends Service {
+         || state.revision !== pending.revision) return
+       const work = this.activate(pending, state)
+       try {
+-        await this.startProvider(session, work, route)
++        await this.startProvider(session, work, 'automatic', route)
+       } catch (error: unknown) {
+         if (work.signal.aborted || !this.serviceActive()) return
+         this.ctx.logger.warn(`session "${session.id}": automatic title generation failed: ${String(error)}`)
+@@ -639,9 +641,10 @@ export class SessionTitleService extends Service {
+   private startProvider(
+     session: Session,
+     work: ActiveProviderWork,
++    trigger: 'automatic' | 'refresh',
+     route?: SessionTitleModelIdentity,
+   ): Promise<SessionTitleSnapshot | undefined> {
+-    const run = Promise.resolve().then(() => this.runProvider(session, work, route))
++    const run = Promise.resolve().then(() => this.runProvider(session, work, trigger, route))
+     return this.track(run, work.registration)
+   }
+ 
+@@ -649,6 +652,7 @@ export class SessionTitleService extends Service {
+   private async runProvider(
+     session: Session,
+     work: ActiveProviderWork,
++    trigger: 'automatic' | 'refresh',
+     route?: SessionTitleModelIdentity,
+   ): Promise<SessionTitleSnapshot | undefined> {
+     try {
+@@ -661,10 +665,13 @@ export class SessionTitleService extends Service {
+       const events = session.snapshotEvents()
+       const messages = collectSessionTitleMessages(events, work.throughSeq)
+       const currentTitle = foldSessionTitle(events)
++      const owner = trigger === 'automatic' ? this.ctx.agents.get(session.id) : undefined
++      const speed = owner?.session === session ? owner.model.current()?.speed : undefined
+       const result = await work.registration.provider.generate({
+         session,
+         messages,
+         ...route === undefined ? {} : { route },
++        ...speed === undefined ? {} : { speed },
+         ...currentTitle === undefined ? {} : { currentTitle },
+         signal: work.signal,
+       })
+diff --git a/packages/test-support/client-runtime/src/workspaces.ts b/packages/test-support/client-runtime/src/workspaces.ts
+index a5c23e1ab73795153195438caa21f900a8485cc3..f0a574152b01d4a5174cf8fcb6378191be9036f1 100644
+--- a/packages/test-support/client-runtime/src/workspaces.ts
++++ b/packages/test-support/client-runtime/src/workspaces.ts
+@@ -1,7 +1,8 @@
+ /** Test-owned workspaces face: the renderer standard-kit observable plus recorded actions. */
+ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import type {
+-  EnvironmentId, EnvironmentResource, EnvironmentView, IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
++  EnvironmentId, EnvironmentResource, EnvironmentView, IWorkspaces,
++  WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+ } from '@deepseek-ai/dsh-api-workspace-controller/client'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+@@ -92,16 +93,20 @@ export class TestWorkspaces implements IWorkspaces {
+    * @param input - the Host create payload.
+    * @returns the created Workspace view.
+    */
+-  async create(input: { path: string }): Promise<WorkspaceView> {
++  async create(input: Parameters<IWorkspaces['create']>[0]): Promise<WorkspaceView> {
+     this.calls.push({ method: 'create', args: [input] })
+     const stub = this.stubs.get('create')
+     if (stub !== undefined) return await (stub(input) as Promise<WorkspaceView>)
++    const epoch = new Date(0).toISOString()
+     return {
+       workspaceId: `ws-${input.path}` as WorkspaceId,
+-      title: input.path,
++      defaultEnvironmentId: `env-${input.path}` as EnvironmentId,
++      title: input.title ?? input.path,
+       path: input.path,
+       sessionIds: [],
+-    } as unknown as WorkspaceView
++      createdAt: epoch,
++      updatedAt: epoch,
++    }
+   }
+ 
+   /**
+@@ -246,6 +251,23 @@ export class TestWorkspaces implements IWorkspaces {
+     return added
+   }
+ 
++  /**
++   * Record one batch. Stub for active Sessions or stale selections.
++   * @param workspaces - confirmed titles and unarchived members.
++   * @returns the stub result or all supplied members as newly archived.
++   */
++  async archiveIdleSessions(workspaces: readonly WorkspaceArchiveTarget[]): Promise<WorkspaceArchiveIdleSessionsResult> {
++    this.calls.push({ method: 'archiveIdleSessions', args: [workspaces] })
++    const stub = this.stubs.get('archiveIdleSessions')
++    if (stub !== undefined) return await (stub(workspaces) as Promise<WorkspaceArchiveIdleSessionsResult>)
++    const added = new Set(workspaces.flatMap(target => target.sessionIds))
++    await this.update((draft) => {
++      draft.archivedSessionIds = [...draft.archivedSessionIds, ...added]
++      draft.pinnedSessionIds = draft.pinnedSessionIds.filter(id => !added.has(id))
++    })
++    return { newlyArchivedSessionIds: [...added], activeSessionIds: [], changedWorkspaceIds: [] }
++  }
++
+   /**
+    * Pin a session (recorded). The default mirrors the production face's
+    * observable effect: the id leads the list state's pin set.
+diff --git a/packages/workspace/workspace/src/entity.ts b/packages/workspace/workspace/src/entity.ts
+index b9481783c45573881b43992fd9b717292026870d..4c5c019787ec1ef59467f8a993bb28deca28280e 100644
+--- a/packages/workspace/workspace/src/entity.ts
++++ b/packages/workspace/workspace/src/entity.ts
+@@ -52,6 +52,13 @@ export interface WorkspaceEntityHost {
+    */
+   table(): KvTable<WorkspaceId, StoredWorkspaceRecord>
+ 
++  /**
++   * Read the current main directory without caching it in the workspace record.
++   * @param id - Default environment of the workspace.
++   * @returns the physical path; throws if the environment was deleted.
++   */
++  mainDirectory(id: EnvironmentId): string
++
+   /**
+    * Tell whether the registry has indexed a Session's header.
+    * @param id - Session present in a workspace's account.
+@@ -95,6 +102,12 @@ const unchangedSentinel = new Error('workspace record unchanged (internal sentin
+ /** The single {@link Workspace} implementation; constructed only by the registry. */
+ export class WorkspaceEntity implements Workspace {
+   private record: WorkspaceRecord
++  private pendingWrites = 0
++
++  /** Whether a queued edit could invalidate the published title or members before an archive write. */
++  get hasPendingWrites(): boolean {
++    return this.pendingWrites > 0
++  }
+ 
+   /**
+    * @param host - Registry-owned table and header index.
+@@ -113,6 +126,10 @@ export class WorkspaceEntity implements Workspace {
+     return this.record.defaultEnvironmentId
+   }
+ 
++  get path(): string {
++    return this.host.mainDirectory(this.defaultEnvironmentId)
++  }
++
+   get title(): string {
+     return this.record.title
+   }
+@@ -199,9 +216,9 @@ export class WorkspaceEntity implements Workspace {
+    * skips storage and notification only when pruning also leaves it unchanged.
+    */
+   private async mutate(fn: (record: WorkspaceRecord) => WorkspaceRecord): Promise<void> {
+-    let next: WorkspaceRecord
++    this.pendingWrites++
+     try {
+-      next = currentWorkspaceRecord(this.id, await this.host.table().update(this.id, (stored) => {
++      this.record = currentWorkspaceRecord(this.id, await this.host.table().update(this.id, (stored) => {
+         const current = currentWorkspaceRecord(this.id, stored)
+         const changed = fn(current)
+         const sessionIds = changed.sessionIds.filter(id => this.host.sessionIndexed(id))
+@@ -213,7 +230,8 @@ export class WorkspaceEntity implements Workspace {
+     } catch (error) {
+       if (error === unchangedSentinel) return
+       throw error
++    } finally {
++      this.pendingWrites--
+     }
+-    this.record = next
+   }
+ }
+diff --git a/packages/workspace/workspace/src/index.ts b/packages/workspace/workspace/src/index.ts
+index c14057424215143bc2ae1d96467ff22027f55cb3..cb4f017d9e9267edb413fcb2e970e9e102a8416d 100644
+--- a/packages/workspace/workspace/src/index.ts
++++ b/packages/workspace/workspace/src/index.ts
+@@ -7,6 +7,7 @@
+ 
+ import { randomUUID } from 'node:crypto'
+ import { brandString } from '@deepseek-ai/dsh-brand'
++import { HarnessError } from '@deepseek-ai/dsh-error'
+ import { mkdir, stat } from 'node:fs/promises'
+ import { Context, Service } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+@@ -14,6 +15,7 @@ import pLimit, { type LimitFunction } from 'p-limit'
+ import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+ import type { SessionDeletionReservation } from '@deepseek-ai/dsh-session-persistence'
+ import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
++import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+ import { collectDeletionSet } from './deletion.ts'
+ import { currentWorkspaceRecord, WorkspaceEntity } from './entity.ts'
+ import type { WorkspaceEntityHost } from './entity.ts'
+@@ -25,12 +27,14 @@ import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize }
+ import { workspaceDomainSpec } from './spec.ts'
+ import type { EnvironmentRecord, StoredWorkspaceRecord, WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+ import type {
+-  Environment, EnvironmentId, EnvironmentStore, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand,
++  Environment, EnvironmentId, EnvironmentStore, SessionActivity, Workspace,
++  WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget, WorkspaceId as WorkspaceIdBrand,
+ } from './types.ts'
+ 
+ export type {
+   DirectoryResource, Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
+   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
++  WorkspaceArchiveIdleSessionsResult, WorkspaceArchiveTarget,
+ } from './types.ts'
+ export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
+ export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+@@ -119,6 +123,32 @@ export class WorkspaceSessionDeleteUnsupportedError extends /* plain-error: Rout
+   }
+ }
+ 
++/** A deletion guard refused the whole set before history removal. */
++export class WorkspaceSessionDeleteGuardedError extends HarnessError {
++  /**
++   * @param sessionId - The requested root.
++   * @param guardedSessionId - The member that blocked deletion.
++   * @param options - The guard's exception, omitted for an explicit veto.
++   */
++  constructor(readonly sessionId: SessionId, readonly guardedSessionId: SessionId, options?: ErrorOptions) {
++    const reason = options === undefined ? 'is protected from deletion' : 'could not be checked for deletion'
++    super(`cannot delete session '${sessionId}': session '${guardedSessionId}' ${reason}`,
++      'WORKSPACE_SESSION_DELETE_GUARDED', options)
++  }
++}
++
++/** A single archived Session could not be deleted safely. No history was removed. */
++export class WorkspaceArchivedSessionDeleteRefusedError extends HarnessError {
++  /**
++   * @param sessionId - The requested Session.
++   * @param reason - The unmet deletion condition.
++   * @param options - The holder's error if releasing its handle failed.
++   */
++  constructor(readonly sessionId: SessionId, reason: string, options?: ErrorOptions) {
++    super(`cannot delete archived session '${sessionId}': ${reason}`, 'WORKSPACE_ARCHIVED_SESSION_DELETE_REFUSED', options)
++  }
++}
++
+ /**
+  * A deleteSession request waited `deleteReleaseTimeoutMs` for the
+  * `workspace/session-stop` listeners to release the deletion set's live
+@@ -227,12 +257,20 @@ declare module '@deepseek-ai/cordis' {
+   }
+ 
+   interface Events {
++    /**
++     * Check for a synchronous veto before waking a Session or starting its job.
++     * @param header - Session requesting work.
++     * @returns true to block work, undefined to defer to other guards.
++     * @mode bail
++     */
++    'workspace/session-guard'(header: SessionHeader): true | undefined
+     /**
+      * Ask the composed providers what still runs for a session before it is
+      * archived. A listener prepends its own {@link SessionActivity} entries to
+      * the result of `next()`; the registry's innermost callback returns an
+      * empty list, so a composition without providers archives freely. Any
+-     * non-empty result refuses the archive without a write.
++     * non-empty result excludes this Session from a batch or refuses the
++     * entire single-Session or single-Workspace archive.
+      * @param request - the session about to be archived.
+      * @param next - delegate to the remaining providers.
+      * @mode waterfall
+@@ -241,6 +279,18 @@ declare module '@deepseek-ai/cordis' {
+       request: SessionActivityRequest,
+       next: () => Promise<readonly SessionActivity[]>,
+     ): Promise<readonly SessionActivity[]>
++    /**
++     * Hold waking input across a batch archive write. Reserve before calling
++     * `next()` and release after it settles, without waiting for a turn.
++     * @param reservation - Check a Session and its subagent ancestors; exclude any that cannot be held.
++     * @param next - Delegate to the remaining providers and the archive write.
++     * @returns the batch outcome after releasing reservations.
++     * @mode waterfall
++     */
++    'workspace/reserve-idle-sessions'(
++      reservation: { includes(header: SessionHeader): boolean; exclude(header: SessionHeader): void },
++      next: () => Promise<WorkspaceArchiveIdleSessionsResult>,
++    ): Promise<WorkspaceArchiveIdleSessionsResult>
+     /**
+      * Stop the work of Sessions and release their holders. Dispatched for the
+      * Session that an archive with `stopActivity` made durable, and for every
+@@ -363,6 +413,9 @@ export class WorkspaceRegistry extends Service {
+   private operationTail: Promise<void> = Promise.resolve()
+   /** Serializes Session deletions so their release and removal steps never interleave. */
+   private deletionTail: Promise<void> = Promise.resolve()
++  private readonly deletionGuards = new Set<{ guard: (sessionId: SessionId) => boolean }>()
++  private readonly pendingProtection = new Map<string, Set<SessionId>>()
++  private deletion: { kind: 'tree' | 'archived'; sessionIds: readonly SessionId[] } | undefined
+ 
+   /**
+    * The environments. Each workspace names exactly one as its default
+@@ -377,6 +430,7 @@ export class WorkspaceRegistry extends Service {
+ 
+   private readonly host: WorkspaceEntityHost = {
+     table: () => this.requireTable(),
++    mainDirectory: id => this.environments.mainDirectory(id),
+     sessionIndexed: id => this.headers.has(id),
+     readSessionHeader: id => this.readSessionHeader(id),
+     sessionHeader: (id) => {
+@@ -405,6 +459,88 @@ export class WorkspaceRegistry extends Service {
+     this.environments = this.environmentRecords
+   }
+ 
++  /**
++   * Veto new turns and owned jobs without stopping active work or blocking history reads.
++   * @param guard - Synchronous listener for the Session id and known subagent ancestors.
++   *   Returning true or throwing blocks the start. Exceptions are logged.
++   * @returns Disposer for this registration. Removal does not wake queued input.
++   */
++  registerSessionGuard(guard: (sessionId: SessionId) => boolean): () => void {
++    return this.ctx.on('workspace/session-guard', (header) => {
++      try {
++        return this.matchesSession(header, guard) || undefined
++      } catch (error) {
++        this.ctx.logger.warn(`Session guard failed; blocking work for '${header.id}': ${String(error)}`)
++        return true
++      }
++    }, { global: true })
++  }
++
++  /**
++   * Veto permanent deletion without blocking work or archival.
++   * @param guard - Synchronous check for each member, root first. Returning true
++   *   or throwing refuses admission before any stop, release or write lock.
++   *   Single archived deletions repeat the check under the write lock.
++   * @returns Disposer for this registration.
++   */
++  registerSessionDeletionGuard(guard: (sessionId: SessionId) => boolean): () => void | Promise<void> {
++    return this.ctx.effect(() => {
++      const entry = { guard }
++      this.deletionGuards.add(entry)
++      return () => { this.deletionGuards.delete(entry) }
++    })
++  }
++
++  /**
++   * Retain bindings while an owner is offline. New protections apply immediately;
++   * removals wait for the write. A failed write leaves protection in memory until retry.
++   * @param owner - Stable identifier for one owner's binding store.
++   * @param sessionIds - Complete protected set, or empty after a live guard takes over.
++   * @returns Resolves when the replacement has been persisted.
++   * @throws {WorkspaceSessionDeleteGuardedError} if deletion is already in progress.
++   */
++  async setSessionDeletionProtection(owner: string, sessionIds: readonly SessionId[]): Promise<void> {
++    const next = new Set(sessionIds)
++    for (const id of next) {
++      if (this.isSessionDeleting(id)) throw new WorkspaceSessionDeleteGuardedError(id, id)
++    }
++    const pending = new Set([...this.pendingProtection.get(owner) ?? [], ...next])
++    this.pendingProtection.set(owner, pending)
++    await this.enqueueOperation(async () => {
++      const state = this.requireState()
++      const others = state.deletionProtection?.filter(entry => entry.owner !== owner) ?? []
++      if (next.size || others.length !== (state.deletionProtection?.length ?? 0)) {
++        if (next.size) others.push({ owner, sessionIds: [...next] })
++        await this.setState({ ...state, deletionProtection: others })
++      }
++      if (this.pendingProtection.get(owner) === pending) this.pendingProtection.delete(owner)
++    })
++  }
++
++  /**
++   * Check before adding protection synchronously. An admitted deletion may already be releasing holders.
++   * @param sessionId - The root or descendant to check.
++   * @returns true from admission through reservation cleanup in this registry, not while queued.
++   */
++  isSessionDeleting(sessionId: SessionId): boolean {
++    return this.deletion?.sessionIds.includes(sessionId) ?? false
++  }
++
++  private matchesSession(header: SessionHeader, matches: (id: SessionId) => boolean): boolean {
++    if (matches(header.id)) return true
++    const seen = new Set<SessionId>()
++    while (header.origin === 'subagent' && header.parentSession !== undefined) {
++      const parent = header.parentSession
++      if (seen.has(parent)) break
++      if (matches(parent)) return true
++      seen.add(parent)
++      const ancestor = this.ctx.get('sessions')?.get(parent)?.header ?? this.headers.get(parent)
++      if (ancestor === undefined) break
++      header = ancestor
++    }
++    return false
++  }
++
+   /** Open the domain, rewrite version 2 records, finish bootstrap when required, and rebuild the ordered cache. */
+   protected async [Service.init](): Promise<void> {
+     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
+@@ -413,6 +549,7 @@ export class WorkspaceRegistry extends Service {
+     // effects would let the close race the drain.
+     this.ctx.effect(() => async () => {
+       await this.deletionTail
++      await this.operationTail
+       await domain.close()
+     }, 'workspace.domainClose')
+     this.table = domain.table('workspaces')
+@@ -450,11 +587,6 @@ export class WorkspaceRegistry extends Service {
+    * @param title - Display title used only when a new record is created.
+    * @returns the existing or newly durable workspace.
+    */
+-  // TODO: `title` lost its last production caller when the gateway's
+-  // create-by-name branch was deleted
+-  // (.agents/notes/archived/simplification/2026-07-31-one-route-to-add-a-workspace.md);
+-  // drop the parameter with its @param clause and the `create(path, title?)`
+-  // lines in this package's README pair.
+   async create(path: string, title?: string): Promise<Workspace> {
+     const canonical = await realpathNormalize(path)
+     if (!(await stat(canonical)).isDirectory()) {
+@@ -631,26 +763,116 @@ export class WorkspaceRegistry extends Service {
+       const archived = new Set(this.requireState().archivedSessionIds)
+       const candidates = entity.sessionIds.filter(id => !archived.has(id))
+       if (candidates.length === 0) return []
+-      const active: ActiveWorkspaceSession[] = []
+-      for (const sessionId of candidates) {
+-        const activity = await this.ctx.waterfall(
+-          'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+-        )
+-        if (activity.length > 0) active.push({ sessionId, activity })
+-      }
++      const active = await this.activeSessions(candidates)
+       if (active.length > 0) throw new WorkspaceActiveSessionsError(workspaceId, active)
+-      const state = this.requireState()
+-      const added = new Set(candidates)
+-      await this.setState({
+-        ...state,
+-        archivedSessionIds: [...state.archivedSessionIds, ...candidates],
+-        pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
+-      })
++      await this.writeArchive(new Set(candidates))
+       await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
+       return candidates
+     })
+   }
+ 
++  /**
++   * Archive idle members in one write without stopping work or admitting archive cleanup.
++   * @param workspaces - confirmed Workspace titles, unarchived member sets and optional main directories.
++   * @returns the newly archived members, active members and skipped Workspaces.
++   * @throws `workspace/archive-check-failed` before writing if a provider fails, or
++   *   `workspace/archive-write-failed` if the archive and pin write fails. Neither commits the batch.
++   */
++  archiveIdleSessions(workspaces: readonly WorkspaceArchiveTarget[]): Promise<WorkspaceArchiveIdleSessionsResult> {
++    return this.enqueueOperation(async () => {
++      const archived = new Set(this.archivedSessionIds)
++      const selected = new Map<WorkspaceId, WorkspaceArchiveTarget>()
++      const changed = new Set<WorkspaceId>()
++      for (const target of workspaces) {
++        if (selected.has(target.workspaceId)) changed.add(target.workspaceId)
++        selected.set(target.workspaceId, target)
++      }
++      // Entity edits run on the domain write chain independently of this registry queue.
++      const confirmedMembers = (): SessionId[] => {
++        const members: SessionId[] = []
++        for (const [id, target] of selected) {
++          if (changed.has(id)) continue
++          const entity = this.entities.get(id)
++          if (entity === undefined || entity.hasPendingWrites || entity.title !== target.title
++            || (target.mainDirectory !== undefined && entity.path !== target.mainDirectory)) {
++            changed.add(id)
++            continue
++          }
++          const current = entity.sessionIds.filter(member => !archived.has(member))
++          const expected = new Set(target.sessionIds)
++          if (current.length !== target.sessionIds.length || !current.every(member => expected.has(member))) {
++            changed.add(id)
++            continue
++          }
++          for (const member of current) members.push(member)
++        }
++        return members
++      }
++      // A turn or owned job (including a descendant's) can start after its provider
++      // answered. Let it win until admission, then reserve only the committing ids.
++      const candidates = new Set(confirmedMembers())
++      let committing: ReadonlySet<SessionId> | undefined
++      const markActive = (id: SessionId): false => {
++        candidates.delete(id)
++        return false
++      }
++      const release = this.registerSessionGuard(id => committing?.has(id) ?? markActive(id))
++      let committed: WorkspaceArchiveIdleSessionsResult | undefined
++      let writeFailure: RemoteError | undefined
++      try {
++        for (const { sessionId } of await this.activeSessions([...candidates])) candidates.delete(sessionId)
++        return await this.ctx.waterfall('workspace/reserve-idle-sessions', {
++          includes: header => this.matchesSession(header, id => candidates.has(id)),
++          exclude: (header) => { this.matchesSession(header, markActive) },
++        }, async () => {
++          const confirmed = confirmedMembers()
++          const newlyArchivedSessionIds = confirmed.filter(id => candidates.has(id))
++          const activeSessionIds = confirmed.filter(id => !candidates.has(id))
++          committing = new Set(newlyArchivedSessionIds)
++          try {
++            if (committing.size > 0) await this.writeArchive(committing)
++          } catch (cause) {
++            // Maintenance replays pending wakes as soon as the reservation unwinds.
++            committing = undefined
++            writeFailure = new RemoteError('workspace/archive-write-failed', 'Could not save the archive and pin changes.', {}, { cause })
++            throw writeFailure
++          }
++          committed = { newlyArchivedSessionIds, activeSessionIds, changedWorkspaceIds: [...changed] }
++          return committed
++        })
++      } catch (cause) {
++        if (committed) {
++          this.ctx.logger.warn(`Failed to release idle Session reservations after archiving: ${String(cause)}`)
++          return committed
++        }
++        if (writeFailure) throw writeFailure
++        throw new RemoteError('workspace/archive-check-failed', 'Could not check Session activity. No Sessions were archived.', {}, { cause })
++      } finally {
++        release()
++      }
++    })
++  }
++
++  private async activeSessions(candidates: readonly SessionId[]): Promise<ActiveWorkspaceSession[]> {
++    const active: ActiveWorkspaceSession[] = []
++    for (const sessionId of candidates) {
++      const activity = await this.ctx.waterfall(
++        'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
++      )
++      if (activity.length > 0) active.push({ sessionId, activity })
++    }
++    return active
++  }
++
++  private writeArchive(added: ReadonlySet<SessionId>): Promise<void> {
++    const state = this.requireState()
++    return this.setState({
++      ...state,
++      archivedSessionIds: [...state.archivedSessionIds, ...added],
++      pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
++    })
++  }
++
+   /**
+    * Unarchive one session durably by dropping it from the registry-global
+    * archive set; the accounting slot was never touched, so the session
+@@ -660,6 +882,7 @@ export class WorkspaceRegistry extends Service {
+    * resolves without writing.
+    * @param sessionId - The session to unarchive.
+    * @returns resolution after durability.
++   * @throws {HarnessError} with code `WORKSPACE_SESSION_DELETING` during an admitted single archived deletion.
+    */
+   unarchiveSession(sessionId: SessionId): Promise<void> {
+     return this.enqueueOperation(async () => {
+@@ -667,6 +890,9 @@ export class WorkspaceRegistry extends Service {
+       // check-then-write pair cannot interleave with a concurrent archive.
+       const state = this.requireState()
+       if (!state.archivedSessionIds.includes(sessionId)) return
++      if (this.deletion?.kind === 'archived' && this.isSessionDeleting(sessionId)) {
++        throw new HarnessError(`cannot restore session '${sessionId}': deletion is already in progress`, 'WORKSPACE_SESSION_DELETING')
++      }
+       await this.ctx.parallel('workspace/session-unarchiving', { sessionId })
+       await this.setState({
+         ...state,
+@@ -739,34 +965,148 @@ export class WorkspaceRegistry extends Service {
+    *
+    * Before anything is written the root must exist and must not be a
+    * subagent whose creator still exists and session persistence must support
+-   * deletion. The registry dispatches `workspace/session-stop` for the whole
+-   * set, waits up to `deleteReleaseTimeoutMs`, and then takes each member's
+-   * write lock; a stop that does not finish in time or a member still owned
+-   * by another process refuses the deletion before any state changes. With
++   * deletion. After all members pass the deletion guards, the registry
++   * dispatches `workspace/session-stop` for the whole set, waits up to
++   * `deleteReleaseTimeoutMs`, and then takes each member's write lock.
++   * A timeout or a member still owned by another process refuses the
++   * deletion without changing the registry or undoing stops. With
+    * every lock held it removes the stored history, descendants first. It
+    * then checks which members are gone and removes those from the header
+    * index, their Workspace accounts, and the archive and pin sets; members
+    * that still exist keep their registry state. `workspace/session-deleted`
+    * announces the gone members, which is a subset of the set when some
+-   * member survives. The registry writes no state while
+-   * the deletion runs, so admission is not blocked, and a crash mid-deletion
+-   * is not recovered. The deletion dispatches no `workspace/session-archived`
++   * member survives. The registry does not persist the deletion in progress,
++   * block new work or recover a deletion after a crash. The deletion
++   * dispatches no `workspace/session-archived`
+    * and asks no `workspace/session-activity` provider.
+    * @param sessionId - The Session to delete.
+    * @returns the deleted Session ids, root first.
+    * @throws {WorkspaceUnknownSessionError} when the root does not exist.
+    * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.
+    * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
++   * @throws {WorkspaceSessionDeleteGuardedError} when a guard vetoes deletion or throws.
+    * @throws {WorkspaceSessionReleaseTimeoutError} when releasing the live holders does not finish in time.
+    * @throws {SessionAlreadyOwnedError} when another process holds a member's write lock.
+    * @throws {WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.
+    */
+   deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
+-    const result = this.deletionTail.then(() => this.deleteSerialized(sessionId))
++    return this.enqueueDeletion(() => this.deleteSerialized(sessionId))
++  }
++
++  /**
++   * Delete one idle, archived Session without stopping work or deleting descendants.
++   * @param sessionId - Archived Session with no children.
++   * @param release - Optional owner operation called once after admission, even for a missing Session.
++   *   Release only the matching idle handle. Throw on failure; do not wait for another deletion.
++   *   Without a callback a live Session is refused. The registry waits for release outside its write queue.
++   * @returns The deleted id, or an empty list after clearing a missing Session's archive entry.
++   * @throws {WorkspaceArchivedSessionDeleteRefusedError} when a safety check or handle release fails.
++   * @throws {WorkspaceSessionDeleteGuardedError} when a guard vetoes deletion or throws.
++   * @throws {WorkspaceSessionDeleteOriginError} when a subagent's creator still exists.
++   * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
++   * @throws {SessionAlreadyOwnedError} when a writer still holds the Session.
++   * @throws {WorkspaceSessionDeleteFailedError} when removing history or updating the registry fails.
++   */
++  deleteArchivedSession(sessionId: SessionId, release?: () => Promise<void>): Promise<readonly SessionId[]> {
++    return this.enqueueDeletion(() => this.deleteArchivedSerialized(sessionId, release))
++  }
++
++  private enqueueDeletion(operation: () => Promise<readonly SessionId[]>): Promise<readonly SessionId[]> {
++    const result = this.deletionTail.then(operation)
+     this.deletionTail = result.then(() => {}, () => {})
+     return result
+   }
+ 
++  private async archivedTarget(id: SessionId): Promise<SessionHeader | undefined> {
++    if (!this.archivedSessionIds.includes(id)) throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'not archived')
++    if ((await this.activeSessions([id])).length > 0) throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'still active')
++    const headers = [
++      ...await this.listStoredHeaders(),
++      ...(this.ctx.get('sessions')?.list() ?? []).map(session => session.header),
++    ]
++    if (headers.some(header => header.parentSession === id)) {
++      throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'has child sessions')
++    }
++    const root = headers.find(header => header.id === id)
++    if (root?.origin === 'subagent' && headers.some(header => header.id === root.parentSession)) {
++      throw new WorkspaceSessionDeleteOriginError(id)
++    }
++    return root
++  }
++
++  private async deleteArchivedSerialized(id: SessionId, release?: () => Promise<void>): Promise<readonly SessionId[]> {
++    const persistence = this.ctx.sessionPersistence
++    if (!persistence.capabilities().delete) throw new WorkspaceSessionDeleteUnsupportedError(id)
++    const sessionIds = [id]
++    let started = false
++    const off = this.registerSessionGuard((member) => {
++      if (member !== id) return false
++      if (this.isSessionDeleting(id)) return true
++      started = true
++      return false
++    })
++    const reservations: SessionDeletionReservation[] = []
++    try {
++      const initial = await this.archivedTarget(id)
++      // Serialize admission with unarchive, but never wait for a holder under the registry write queue.
++      await this.enqueueOperation(() => {
++        if (started || !this.archivedSessionIds.includes(id)) {
++          throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'work started or the session was restored')
++        }
++        this.checkDeletionGuards(id, sessionIds)
++        this.deletion = { kind: 'archived', sessionIds }
++        return Promise.resolve()
++      })
++      if (release) {
++        try {
++          await release()
++        } catch (cause) {
++          throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'handle release failed', { cause })
++        }
++      }
++      if (this.ctx.get('sessions')?.get(id)) throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'still live')
++      reservations.push(await persistence.reserveDeletion(id))
++      const stored = await persistence.stat(id)
++      const current = await this.archivedTarget(id)
++      if (this.ctx.get('sessions')?.get(id) || current?.createdAt !== initial?.createdAt
++        || current?.createdAt !== stored?.header.createdAt || current?.id !== stored?.header.id) {
++        throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'session changed during release')
++      }
++      this.checkDeletionGuards(id, sessionIds)
++      if (current === undefined) {
++        // Never call delete on a missing log: a listing can omit an unreadable artifact.
++        const { remaining } = await this.enqueueOperation(() => this.forgetDeletedSessions(sessionIds))
++        if (remaining.length) throw new WorkspaceArchivedSessionDeleteRefusedError(id, 'session is no longer missing')
++        return []
++      }
++      return await this.removeReserved(id, sessionIds, reservations)
++    } finally {
++      try {
++        await this.releaseReservations(reservations)
++      } finally {
++        this.deletion = undefined
++        off()
++      }
++    }
++  }
++
++  private checkDeletionGuards(rootId: SessionId, sessionIds: readonly SessionId[]): void {
++    for (const id of sessionIds) {
++      if (this.requireState().deletionProtection?.some(entry => entry.sessionIds.includes(id))
++        || [...this.pendingProtection.values()].some(ids => ids.has(id))) {
++        throw new WorkspaceSessionDeleteGuardedError(rootId, id)
++      }
++      for (const { guard } of this.deletionGuards) {
++        try {
++          if (!guard(id)) continue
++        } catch (cause) {
++          throw new WorkspaceSessionDeleteGuardedError(rootId, id, { cause })
++        }
++        throw new WorkspaceSessionDeleteGuardedError(rootId, id)
++      }
++    }
++  }
++
+   private async deleteSerialized(rootId: SessionId): Promise<readonly SessionId[]> {
+     const persistence = this.ctx.sessionPersistence
+     const root = await this.knownHeader(rootId)
+@@ -779,40 +1119,55 @@ export class WorkspaceRegistry extends Service {
+       ...await this.listStoredHeaders(),
+       ...(this.ctx.get('sessions')?.list() ?? []).map(session => session.header),
+     ])
++    this.checkDeletionGuards(rootId, sessionIds)
++    // Publish the admitted set without yielding between the last guard and the first stop.
++    this.deletion = { kind: 'tree', sessionIds }
+     let reservations: SessionDeletionReservation[] = []
+     try {
+       reservations = await this.acquireDeletionReservations(rootId, sessionIds)
+       // A live-only root can end during its release; nothing is left to delete.
+       if (!(await this.sessionKnown(rootId))) throw new WorkspaceUnknownSessionError(rootId, 'delete')
+-      let failure: { readonly cause: unknown } | undefined
+-      try {
+-        // Descendants go first: a failed child leaves the root as the retry entry.
+-        for (const reservation of [...reservations].reverse()) await reservation.delete()
+-      } catch (error: unknown) {
+-        failure = { cause: error }
+-      }
+-      let remaining: readonly SessionId[]
++      return await this.removeReserved(rootId, sessionIds, reservations)
++    } finally {
+       try {
+-        const forgotten = await this.enqueueOperation(() => this.forgetDeletedSessions(sessionIds))
+-        remaining = forgotten.remaining
+-        this.announceDeletion(forgotten.gone)
+-      } catch (error: unknown) {
+-        throw new WorkspaceSessionDeleteFailedError(rootId, sessionIds, failure === undefined
+-          ? error
+-          : /* plain-error: Groups the removal and registry update failures as the coded failure's cause. */ new AggregateError(
+-            [failure.cause, error], `deleting session '${rootId}' and updating the registry both failed`,
+-          ))
+-      }
+-      if (failure !== undefined || remaining.length > 0) {
+-        throw new WorkspaceSessionDeleteFailedError(rootId, remaining, failure?.cause
+-          ?? /* plain-error: Cause of the coded deletion failure. */ new Error(`session(s) ${remaining.join(', ')} still exist after deletion`))
++        await this.releaseReservations(reservations)
++      } finally {
++        this.deletion = undefined
+       }
+-      return sessionIds
+-    } finally {
+-      await this.releaseReservations(reservations)
+     }
+   }
+ 
++  private async removeReserved(
++    rootId: SessionId,
++    sessionIds: readonly SessionId[],
++    reservations: readonly SessionDeletionReservation[],
++  ): Promise<readonly SessionId[]> {
++    let failure: { readonly cause: unknown } | undefined
++    try {
++      // Descendants go first: a failed child leaves the root as the retry entry.
++      for (const reservation of [...reservations].reverse()) await reservation.delete()
++    } catch (error: unknown) {
++      failure = { cause: error }
++    }
++    let remaining: readonly SessionId[]
++    try {
++      const forgotten = await this.enqueueOperation(() => this.forgetDeletedSessions(sessionIds))
++      remaining = forgotten.remaining
++      this.announceDeletion(forgotten.gone)
++    } catch (error: unknown) {
++      throw new WorkspaceSessionDeleteFailedError(rootId, sessionIds, failure === undefined
++        ? error
++        : /* plain-error: Groups the removal and registry update failures as the coded failure's cause. */ new AggregateError(
++          [failure.cause, error], `deleting session '${rootId}' and updating the registry both failed`,
++        ))
++    }
++    if (failure !== undefined || remaining.length > 0) {
++      throw new WorkspaceSessionDeleteFailedError(rootId, remaining, failure?.cause
++        ?? /* plain-error: Cause of the coded deletion failure. */ new Error(`session(s) ${remaining.join(', ')} still exist after deletion`))
++    }
++    return sessionIds
++  }
++
+   /**
+    * Stop the deletion set and take every member's write lock. A stop timeout
+    * or a lock held by another process throws; every reservation already
+@@ -1302,17 +1657,15 @@ export class WorkspaceRegistry extends Service {
+ 
+     if (!sameIds(state.workspaceIds, workspaceIds)) {
+       await this.setState({
++        ...state,
+         initialized: false,
+         workspaceIds,
+-        archivedSessionIds: state.archivedSessionIds,
+-        pinnedSessionIds: state.pinnedSessionIds,
+       })
+     }
+     await this.setState({
++      ...state,
+       initialized: true,
+       workspaceIds,
+-      archivedSessionIds: state.archivedSessionIds,
+-      pinnedSessionIds: state.pinnedSessionIds,
+     })
+   }
+ 
+diff --git a/packages/workspace/workspace/src/spec.ts b/packages/workspace/workspace/src/spec.ts
+index 0bd0b35cb3d95341f8984e65e432faf7d097a554..427230799698588462544180b10105f02abff76c 100644
+--- a/packages/workspace/workspace/src/spec.ts
++++ b/packages/workspace/workspace/src/spec.ts
+@@ -112,6 +112,8 @@ export const workspaceDomainState = z.object({
+   workspaceIds: z.array(workspaceId),
+   archivedSessionIds: z.array(sessionId).default([]),
+   pinnedSessionIds: z.array(sessionId).default([]),
++  /** Bindings retained while their deletion guard is offline. */
++  deletionProtection: z.array(z.object({ owner: z.string(), sessionIds: z.array(sessionId) })).optional(),
+   pendingMutation: workspacePendingMutation.optional(),
+ })
+ 
+diff --git a/packages/workspace/workspace/src/types.ts b/packages/workspace/workspace/src/types.ts
+index 3f709c05d29c0e2348b8cadc02ecee88208926ae..9fd95394d3fc1d780f6ea38c21e805fc6350b039 100644
+--- a/packages/workspace/workspace/src/types.ts
++++ b/packages/workspace/workspace/src/types.ts
+@@ -135,6 +135,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+   interface RemoteErrorDetailsMap {
+     /** No registration carries that Workspace identity. */
+     'workspace/not-found': { readonly workspaceId: WorkspaceId }
++    /** Activity could not be verified. The batch made no archive write. */
++    'workspace/archive-check-failed': {}
++    /** The batch could not save its archive and pin changes. */
++    'workspace/archive-write-failed': {}
+   }
+ }
+ 
+@@ -170,6 +174,24 @@ export interface SessionActivity {
+   readonly items?: readonly SessionActivityItem[]
+ }
+ 
++/** Confirmed Workspace title and complete set of unarchived members, including pins, in any order. */
++export interface WorkspaceArchiveTarget {
++  readonly workspaceId: WorkspaceId
++  readonly title: string
++  /** Skip the Workspace if its main directory differs from this path. Omit to ignore directory changes. */
++  readonly mainDirectory?: string
++  readonly sessionIds: readonly SessionId[]
++}
++
++/** Neither Session list includes members of a Workspace skipped as a whole. */
++export interface WorkspaceArchiveIdleSessionsResult {
++  readonly newlyArchivedSessionIds: readonly SessionId[]
++  /** Reported activity (including active reminders), concurrent starts or Agents busy with maintenance. */
++  readonly activeSessionIds: readonly SessionId[]
++  /** Missing or repeated Workspaces, pending edits, or a mismatch in any confirmed field. */
++  readonly changedWorkspaceIds: readonly WorkspaceId[]
++}
++
+ /**
+  * One workspace: a stable id, a display title, an ordered account of
+  * Sessions, and the default environment new Sessions of the group start in. The
+@@ -189,6 +211,9 @@ export interface Workspace {
+    */
+   readonly defaultEnvironmentId: EnvironmentId
+ 
++  /** Current main directory of the default environment for path-based callers. Not a workspace identity. */
++  readonly path: string
++
+   /**
+    * Display title. Defaults to the final path segment of the directory the workspace was created for, or a
+    * filesystem root's own spelling; duplicates are allowed.
+diff --git a/scripts/session-snapshot-corpus.corpus.ts b/scripts/session-snapshot-corpus.corpus.ts
+index 969260798d94dbbee406e4a19bf06dcdd52d57df..d2ebbd2de00653dfc066fe1eb6d4bef682d99307 100644
+--- a/scripts/session-snapshot-corpus.corpus.ts
++++ b/scripts/session-snapshot-corpus.corpus.ts
+@@ -28,8 +28,10 @@ const snapshotAdapters = [
+   'apps/web/tests/chat-preset.snapshot.ts',
+   'apps/web/tests/code-language.snapshot.ts',
+   'apps/web/tests/creation-recommendations.snapshot.ts',
++  'apps/web/tests/desktop-deployment.snapshot.ts',
+   'apps/web/tests/message-feedback-protocol.snapshot.ts',
+   'apps/web/tests/minimal-preset.snapshot.ts',
++  'apps/web/tests/model-speed.snapshot.ts',
+   'apps/web/tests/preset-migration.snapshot.ts',
+   'apps/web/tests/session-send-message.snapshot.ts',
+   'apps/web/tests/sidechat-branch-reminder.snapshot.ts',
+diff --git a/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/session.v4.jsonl b/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/session.v4.jsonl
+index 9e6ee99de7000964a4efda8f1db44cf1ecfba6dd..54ff75f4684a1fdfc7aaa8c26275983b2ccb5f9f 100644
+--- a/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/session.v4.jsonl
++++ b/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/session.v4.jsonl
+@@ -28,4 +28,6 @@
+ {"type":"user/message","data":{"content":[{"type":"text","text":"Continue after the scheduler failure without repeating any tools."}],"source":{"kind":"user","clientTimeZone":"UTC"},"role":"user","id":"{{messageId}}"},"surfaceOp":"append"}
+ {"type":"assistant/message","data":{"turn":2,"step":1,"message":{"role":"assistant","content":[{"type":"text","text":"SCHEDULER_RECOVERY_OK"}],"source":{"kind":"model","provider":"deepseek-official","model":"smoke-model","replayState":{"response":{"kind":"deepseek-messages","version":1,"model":"smoke-model"},"blocks":[{"type":"text"}]}},"id":"{{messageId}}"},"usage":{"inputTokens":3,"outputTokens":3,"totalTokens":6},"stream":[{"type":"chunk","time":0,"chunk":{"type":"block-start","index":0,"blockType":"text"}},{"type":"text-chunks","time0":0,"index":0,"dt":[],"texts":["SCHEDULER_RECOVERY_OK"]},{"type":"chunk","time":0,"chunk":{"type":"block-end","index":0,"block":{"type":"text","text":"SCHEDULER_RECOVERY_OK"}}},{"type":"chunk","time":0,"chunk":{"type":"usage","usage":{"inputTokens":3,"outputTokens":3,"totalTokens":6}}},{"type":"chunk","time":0,"chunk":{"type":"finish","reason":{"kind":"stop"},"replayState":{"response":{"kind":"deepseek-messages","version":1,"model":"smoke-model"},"blocks":[{"type":"text"}]}}}]},"surfaceOp":"append"}
+ {"type":"step/end","data":{"turn":2,"step":1}}
++{"type":"agent/inbox/spliced","data":{"target":"next-turn","start":0,"inserted":[{"content":[{"type":"text","text":"Keep this follow-up queued."}],"source":{"kind":"user"},"role":"user","id":"{{messageId}}"}]}}
+ {"type":"turn/end","data":{"turn":2,"reason":{"kind":"completed"}}}
++{"type":"agent/inbox/spliced","data":{"target":"next-turn","start":0,"removedCount":1,"inserted":[],"outcome":"canceled"}}

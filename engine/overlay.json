@@ -1,0 +1,778 @@
+{
+  "support": [
+    "docs/spec.md",
+    "scripts/artifacts.mjs",
+    "scripts/build.mjs",
+    "scripts/cli.mjs",
+    "scripts/engine.mjs",
+    "scripts/upgrade.mjs",
+    "tests/build.test.mjs",
+    "tests/engine.test.mjs",
+    "tests/upgrade.test.mjs"
+  ],
+  "files": [
+    {
+      "from": "docs/engine/agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.i18n.yaml",
+      "to": ".agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.md",
+      "to": ".agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.md"
+    },
+    {
+      "from": "docs/engine/agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.zh.md",
+      "to": ".agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.zh.md"
+    },
+    {
+      "from": "docs/engine/agents/notes/proposed/feature/2026-12-05-codex-conversation-speed.i18n.yaml",
+      "to": ".agents/notes/proposed/feature/2026-12-05-codex-conversation-speed.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/agents/notes/proposed/feature/2026-12-05-codex-conversation-speed.md",
+      "to": ".agents/notes/proposed/feature/2026-12-05-codex-conversation-speed.md"
+    },
+    {
+      "from": "docs/engine/agents/notes/proposed/feature/2026-12-05-codex-conversation-speed.zh.md",
+      "to": ".agents/notes/proposed/feature/2026-12-05-codex-conversation-speed.zh.md"
+    },
+    {
+      "from": "docs/engine/agents/skills/dsh-dev-workflow/SKILL.md",
+      "to": ".agents/skills/dsh-dev-workflow/SKILL.md"
+    },
+    {
+      "from": "desktop/desktop-host/src/automatic-deployment.ts",
+      "to": "apps/desktop-host/src/automatic-deployment.ts"
+    },
+    {
+      "from": "desktop/desktop-host/src/deployment-chat.ts",
+      "to": "apps/desktop-host/src/deployment-chat.ts"
+    },
+    {
+      "from": "desktop/desktop-host/src/deployment-result.ts",
+      "to": "apps/desktop-host/src/deployment-result.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop-host/tests/automatic-deployment.spec.ts",
+      "to": "apps/desktop-host/tests/automatic-deployment.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop-host/tests/deployment-consent.spec.ts",
+      "to": "apps/desktop-host/tests/deployment-consent.spec.ts"
+    },
+    {
+      "from": "product/icons/renderer/assets/M59-Mac-Dark.png",
+      "to": "apps/desktop/renderer/assets/M59-Mac-Dark.png"
+    },
+    {
+      "from": "product/icons/renderer/assets/M59-Symbol.svg",
+      "to": "apps/desktop/renderer/assets/M59-Symbol.svg"
+    },
+    {
+      "from": "product/icons/renderer/assets/fusion/concepts.jpg",
+      "to": "apps/desktop/renderer/assets/fusion/concepts.jpg"
+    },
+    {
+      "from": "product/icons/renderer/assets/fusion/dock-comparison.png",
+      "to": "apps/desktop/renderer/assets/fusion/dock-comparison.png"
+    },
+    {
+      "from": "product/icons/renderer/assets/fusion/f1-star-125.png",
+      "to": "apps/desktop/renderer/assets/fusion/f1-star-125.png"
+    },
+    {
+      "from": "product/icons/renderer/assets/fusion/f1.jpg",
+      "to": "apps/desktop/renderer/assets/fusion/f1.jpg"
+    },
+    {
+      "from": "product/icons/resources/fusion/icon-macos.png",
+      "to": "apps/desktop/resources/fusion/icon-macos.png"
+    },
+    {
+      "from": "product/icons/resources/olumi/M59-Mac-Light.icns",
+      "to": "apps/desktop/resources/olumi/M59-Mac-Light.icns"
+    },
+    {
+      "from": "product/icons/resources/olumi/M59-Mac-Light.png",
+      "to": "apps/desktop/resources/olumi/M59-Mac-Light.png"
+    },
+    {
+      "from": "desktop/desktop/scripts/deploy-macos-local.ts",
+      "to": "apps/desktop/scripts/deploy-macos-local.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/install-macos-local.ts",
+      "to": "apps/desktop/scripts/install-macos-local.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-deployment-bundle.ts",
+      "to": "apps/desktop/scripts/macos-deployment-bundle.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-deployment-client.ts",
+      "to": "apps/desktop/scripts/macos-deployment-client.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-deployment-command.ts",
+      "to": "apps/desktop/scripts/macos-deployment-command.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-deployment-databases.ts",
+      "to": "apps/desktop/scripts/macos-deployment-databases.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-deployment-runtime.ts",
+      "to": "apps/desktop/scripts/macos-deployment-runtime.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-local-build.ts",
+      "to": "apps/desktop/scripts/macos-local-build.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-local-command.ts",
+      "to": "apps/desktop/scripts/macos-local-command.ts"
+    },
+    {
+      "from": "desktop/desktop/scripts/macos-local-install.ts",
+      "to": "apps/desktop/scripts/macos-local-install.ts"
+    },
+    {
+      "from": "desktop/desktop/src/deployment-protocol.ts",
+      "to": "apps/desktop/src/deployment-protocol.ts"
+    },
+    {
+      "from": "desktop/desktop/src/local-deployment.ts",
+      "to": "apps/desktop/src/local-deployment.ts"
+    },
+    {
+      "from": "desktop/desktop/src/local-mac.ts",
+      "to": "apps/desktop/src/local-mac.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/deploy-macos-local.spec.ts",
+      "to": "apps/desktop/tests/deploy-macos-local.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/deployment-shutdown.e2e.ts",
+      "to": "apps/desktop/tests/deployment-shutdown.e2e.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/fixtures/local-bundle.ts",
+      "to": "apps/desktop/tests/fixtures/local-bundle.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/local-deployment.spec.ts",
+      "to": "apps/desktop/tests/local-deployment.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/macos-deployment-bundle.spec.ts",
+      "to": "apps/desktop/tests/macos-deployment-bundle.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/macos-deployment-client.spec.ts",
+      "to": "apps/desktop/tests/macos-deployment-client.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/macos-deployment-command.spec.ts",
+      "to": "apps/desktop/tests/macos-deployment-command.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/macos-deployment-databases.spec.ts",
+      "to": "apps/desktop/tests/macos-deployment-databases.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/macos-deployment-runtime.spec.ts",
+      "to": "apps/desktop/tests/macos-deployment-runtime.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/macos-local-install.spec.ts",
+      "to": "apps/desktop/tests/macos-local-install.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/capture.ts",
+      "to": "apps/desktop/tests/performance/capture.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/compare.spec.ts",
+      "to": "apps/desktop/tests/performance/compare.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/compare.ts",
+      "to": "apps/desktop/tests/performance/compare.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/desktop.spec.ts",
+      "to": "apps/desktop/tests/performance/desktop.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/desktop.ts",
+      "to": "apps/desktop/tests/performance/desktop.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/evidence.spec.ts",
+      "to": "apps/desktop/tests/performance/evidence.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/evidence.ts",
+      "to": "apps/desktop/tests/performance/evidence.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/fixture.spec.ts",
+      "to": "apps/desktop/tests/performance/fixture.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/fixture.ts",
+      "to": "apps/desktop/tests/performance/fixture.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/launch.ts",
+      "to": "apps/desktop/tests/performance/launch.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/measure.spec.ts",
+      "to": "apps/desktop/tests/performance/measure.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/measure.ts",
+      "to": "apps/desktop/tests/performance/measure.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/run.perf.ts",
+      "to": "apps/desktop/tests/performance/run.perf.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/trace.spec.ts",
+      "to": "apps/desktop/tests/performance/trace.spec.ts"
+    },
+    {
+      "from": "tests/regression/apps/desktop/tests/performance/trace.ts",
+      "to": "apps/desktop/tests/performance/trace.ts"
+    },
+    {
+      "from": "tests/regression/apps/web/tests/desktop-deployment.snapshot.ts",
+      "to": "apps/web/tests/desktop-deployment.snapshot.ts"
+    },
+    {
+      "from": "tests/regression/apps/web/tests/expected/models-settings/codex-manual.expected.md",
+      "to": "apps/web/tests/expected/models-settings/codex-manual.expected.md"
+    },
+    {
+      "from": "tests/regression/apps/web/tests/expected/models-settings/codex-signed-in.expected.md",
+      "to": "apps/web/tests/expected/models-settings/codex-signed-in.expected.md"
+    },
+    {
+      "from": "tests/regression/apps/web/tests/model-speed.snapshot.ts",
+      "to": "apps/web/tests/model-speed.snapshot.ts"
+    },
+    {
+      "from": "tests/regression/apps/web/tests/models-settings-oauth-fixture.ts",
+      "to": "apps/web/tests/models-settings-oauth-fixture.ts"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-codex-conversation-speed.i18n.yaml",
+      "to": "docs/persistence-changes/2026-12-05-codex-conversation-speed.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-codex-conversation-speed.md",
+      "to": "docs/persistence-changes/2026-12-05-codex-conversation-speed.md"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-codex-conversation-speed.schema.json",
+      "to": "docs/persistence-changes/2026-12-05-codex-conversation-speed.schema.json"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-codex-conversation-speed.zh.md",
+      "to": "docs/persistence-changes/2026-12-05-codex-conversation-speed.zh.md"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-title-compaction-speed.i18n.yaml",
+      "to": "docs/persistence-changes/2026-12-05-title-compaction-speed.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-title-compaction-speed.md",
+      "to": "docs/persistence-changes/2026-12-05-title-compaction-speed.md"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-title-compaction-speed.schema.json",
+      "to": "docs/persistence-changes/2026-12-05-title-compaction-speed.schema.json"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-05-title-compaction-speed.zh.md",
+      "to": "docs/persistence-changes/2026-12-05-title-compaction-speed.zh.md"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-11-subagent-role-descriptor.i18n.yaml",
+      "to": "docs/persistence-changes/2026-12-11-subagent-role-descriptor.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-11-subagent-role-descriptor.md",
+      "to": "docs/persistence-changes/2026-12-11-subagent-role-descriptor.md"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-11-subagent-role-descriptor.schema.json",
+      "to": "docs/persistence-changes/2026-12-11-subagent-role-descriptor.schema.json"
+    },
+    {
+      "from": "docs/engine/docs/persistence-changes/2026-12-11-subagent-role-descriptor.zh.md",
+      "to": "docs/persistence-changes/2026-12-11-subagent-role-descriptor.zh.md"
+    },
+    {
+      "from": "docs/engine/docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-provider-defaults/guide.i18n.yaml",
+      "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-provider-defaults/guide.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-provider-defaults/guide.md",
+      "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-provider-defaults/guide.md"
+    },
+    {
+      "from": "docs/engine/docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-provider-defaults/guide.zh.md",
+      "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-provider-defaults/guide.zh.md"
+    },
+    {
+      "from": "docs/engine/docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.i18n.yaml",
+      "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.i18n.yaml"
+    },
+    {
+      "from": "docs/engine/docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.md",
+      "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.md"
+    },
+    {
+      "from": "docs/engine/docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.zh.md",
+      "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.zh.md"
+    },
+    {
+      "from": "modules/models/authorization-stream.ts",
+      "to": "packages/api/settings-controller/src/authorization-stream.ts"
+    },
+    {
+      "from": "modules/models/authorization.ts",
+      "to": "packages/api/settings-controller/src/authorization.ts"
+    },
+    {
+      "from": "tests/regression/packages/api/settings-controller/tests/authorization-controller.host.spec.ts",
+      "to": "packages/api/settings-controller/tests/authorization-controller.host.spec.ts"
+    },
+    {
+      "from": "modules/input/core/candidate-policy.ts",
+      "to": "packages/client/input-trigger/src/core/candidate-policy.ts"
+    },
+    {
+      "from": "modules/input/core/explicit-prompt.ts",
+      "to": "packages/client/input-trigger/src/core/explicit-prompt.ts"
+    },
+    {
+      "from": "modules/conversation/client/input/editor/line-breaks.ts",
+      "to": "packages/client/ui-conversation/src/client/input/editor/line-breaks.ts"
+    },
+    {
+      "from": "modules/conversation/client/model-menu-shortcut.ts",
+      "to": "packages/client/ui-conversation/src/client/model-menu-shortcut.ts"
+    },
+    {
+      "from": "tests/regression/packages/client/ui-conversation/tests/line-breaks.client.spec.ts",
+      "to": "packages/client/ui-conversation/tests/line-breaks.client.spec.ts"
+    },
+    {
+      "from": "modules/layout/client/track-motion.ts",
+      "to": "packages/client/ui-layout/src/client/track-motion.ts"
+    },
+    {
+      "from": "modules/models/client/ModelSpeed.module.css",
+      "to": "packages/client/ui-model-selection/src/client/ModelSpeed.module.css"
+    },
+    {
+      "from": "modules/models/client/ModelSpeed.tsx",
+      "to": "packages/client/ui-model-selection/src/client/ModelSpeed.tsx"
+    },
+    {
+      "from": "modules/models/client/locales/speed.ts",
+      "to": "packages/client/ui-model-selection/src/client/locales/speed.ts"
+    },
+    {
+      "from": "modules/models/client/model-speed-slots.ts",
+      "to": "packages/client/ui-model-selection/src/client/model-speed-slots.ts"
+    },
+    {
+      "from": "tests/regression/packages/client/ui-model-selection/tests/model-speed.client.spec.tsx",
+      "to": "packages/client/ui-model-selection/tests/model-speed.client.spec.tsx"
+    },
+    {
+      "from": "modules/preferences/client/workspace-menu.ts",
+      "to": "packages/client/ui-open-in-app/src/client/workspace-menu.ts"
+    },
+    {
+      "from": "modules/preferences/client/workspace-preferences.ts",
+      "to": "packages/client/ui-open-in-app/src/client/workspace-preferences.ts"
+    },
+    {
+      "from": "modules/models/client/CodexSignInField.module.css",
+      "to": "packages/client/ui-settings-models/src/client/CodexSignInField.module.css"
+    },
+    {
+      "from": "modules/models/client/CodexSignInField.tsx",
+      "to": "packages/client/ui-settings-models/src/client/CodexSignInField.tsx"
+    },
+    {
+      "from": "modules/models/client/codex-authorization.ts",
+      "to": "packages/client/ui-settings-models/src/client/codex-authorization.ts"
+    },
+    {
+      "from": "modules/models/client/locales/codex.ts",
+      "to": "packages/client/ui-settings-models/src/client/locales/codex.ts"
+    },
+    {
+      "from": "tests/regression/packages/client/ui-settings-models/tests/codex-sign-in.client.spec.tsx",
+      "to": "packages/client/ui-settings-models/tests/codex-sign-in.client.spec.tsx"
+    },
+    {
+      "from": "modules/agents/client/SubagentRoleFields.module.css",
+      "to": "packages/client/ui-settings-subagent/src/client/SubagentRoleFields.module.css"
+    },
+    {
+      "from": "modules/agents/client/SubagentRoleFields.tsx",
+      "to": "packages/client/ui-settings-subagent/src/client/SubagentRoleFields.tsx"
+    },
+    {
+      "from": "modules/agents/client/locales/roles.ts",
+      "to": "packages/client/ui-settings-subagent/src/client/locales/roles.ts"
+    },
+    {
+      "from": "modules/agents/client/subagent-role-draft.ts",
+      "to": "packages/client/ui-settings-subagent/src/client/subagent-role-draft.ts"
+    },
+    {
+      "from": "modules/agents/client/subagent-role-editor.ts",
+      "to": "packages/client/ui-settings-subagent/src/client/subagent-role-editor.ts"
+    },
+    {
+      "from": "modules/layout/client/sidebar-collapse.ts",
+      "to": "packages/client/ui-sidebar/src/client/sidebar-collapse.ts"
+    },
+    {
+      "from": "modules/workspace/client/dock-unread.ts",
+      "to": "packages/client/ui-workspace/src/client/dock-unread.ts"
+    },
+    {
+      "from": "modules/workspace/client/rows/BrowseSections.tsx",
+      "to": "packages/client/ui-workspace/src/client/rows/BrowseSections.tsx"
+    },
+    {
+      "from": "modules/workspace/client/rows/TaskDayArchive.tsx",
+      "to": "packages/client/ui-workspace/src/client/rows/TaskDayArchive.tsx"
+    },
+    {
+      "from": "modules/workspace/client/rows/section-drag.ts",
+      "to": "packages/client/ui-workspace/src/client/rows/section-drag.ts"
+    },
+    {
+      "from": "modules/workspace/client/rows/sections.ts",
+      "to": "packages/client/ui-workspace/src/client/rows/sections.ts"
+    },
+    {
+      "from": "modules/workspace/client/section-locales.ts",
+      "to": "packages/client/ui-workspace/src/client/section-locales.ts"
+    },
+    {
+      "from": "modules/workspace/client/section-order.ts",
+      "to": "packages/client/ui-workspace/src/client/section-order.ts"
+    },
+    {
+      "from": "modules/workspace/client/task-day-menu.ts",
+      "to": "packages/client/ui-workspace/src/client/task-day-menu.ts"
+    },
+    {
+      "from": "modules/workspace/client/task-days.ts",
+      "to": "packages/client/ui-workspace/src/client/task-days.ts"
+    },
+    {
+      "from": "tests/regression/packages/client/ui-workspace/tests/section-drag.client.spec.tsx",
+      "to": "packages/client/ui-workspace/tests/section-drag.client.spec.tsx"
+    },
+    {
+      "from": "tests/regression/packages/client/ui-workspace/tests/task-days.client.spec.ts",
+      "to": "packages/client/ui-workspace/tests/task-days.client.spec.ts"
+    },
+    {
+      "from": "tests/regression/packages/experimental/subagent-oar/tests/execution-environment.spec.ts",
+      "to": "packages/experimental/subagent-oar/tests/execution-environment.spec.ts"
+    },
+    {
+      "from": "tests/regression/packages/llm/llm-pi-ai/tests/codex-speed.spec.ts",
+      "to": "packages/llm/llm-pi-ai/tests/codex-speed.spec.ts"
+    },
+    {
+      "from": "modules/agents/role.ts",
+      "to": "packages/subagent/subagent/src/role.ts"
+    },
+    {
+      "from": "modules/agents/role-selection.ts",
+      "to": "packages/subagent/tool-subagent/src/role-selection.ts"
+    },
+    {
+      "from": "tests/regression/packages/subagent/tool-subagent/tests/role-selection.spec.ts",
+      "to": "packages/subagent/tool-subagent/tests/role-selection.spec.ts"
+    },
+    {
+      "from": "tests/regression/scripts/fixtures/session-speed-resume.mjs",
+      "to": "scripts/fixtures/session-speed-resume.mjs"
+    },
+    {
+      "from": "tests/regression/scripts/test-support/external-environment.ts",
+      "to": "scripts/test-support/external-environment.ts"
+    },
+    {
+      "from": "tests/regression/scripts/test-support/identity-probe.mjs",
+      "to": "scripts/test-support/identity-probe.mjs"
+    },
+    {
+      "from": "tests/replay/snapshots/sdk/session-title-stability/title-speed.mjs",
+      "to": "snapshots/sdk/session-title-stability/title-speed.mjs"
+    },
+    {
+      "from": "tests/replay/snapshots/session/bash-execution-env/session.v4.jsonl",
+      "to": "snapshots/session/bash-execution-env/session.v4.jsonl"
+    },
+    {
+      "from": "tests/replay/snapshots/session/bash-execution-env/snapshot.yml",
+      "to": "snapshots/session/bash-execution-env/snapshot.yml"
+    },
+    {
+      "from": "tests/replay/snapshots/session/pi-ai-websocket-retry/session.v4.jsonl",
+      "to": "snapshots/session/pi-ai-websocket-retry/session.v4.jsonl"
+    },
+    {
+      "from": "tests/replay/snapshots/session/pi-ai-websocket-retry/snapshot.yml",
+      "to": "snapshots/session/pi-ai-websocket-retry/snapshot.yml"
+    },
+    {
+      "from": "tests/replay/snapshots/session/pi-ai-websocket-retry/workspace.expected/notes.txt",
+      "to": "snapshots/session/pi-ai-websocket-retry/workspace.expected/notes.txt"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/runtime.cordis.yml",
+      "to": "snapshots/session/subagent-project-directory/runtime.cordis.yml"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/session.1.v4.jsonl",
+      "to": "snapshots/session/subagent-project-directory/session.1.v4.jsonl"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/session.v4.jsonl",
+      "to": "snapshots/session/subagent-project-directory/session.v4.jsonl"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/snapshot.yml",
+      "to": "snapshots/session/subagent-project-directory/snapshot.yml"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/workspace/AGENTS.md",
+      "to": "snapshots/session/subagent-project-directory/workspace/AGENTS.md"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/workspace/project/.agents/skills/project-check/SKILL.md",
+      "to": "snapshots/session/subagent-project-directory/workspace/project/.agents/skills/project-check/SKILL.md"
+    },
+    {
+      "from": "tests/replay/snapshots/session/subagent-project-directory/workspace/project/AGENTS.md",
+      "to": "snapshots/session/subagent-project-directory/workspace/project/AGENTS.md"
+    },
+    {
+      "from": "tests/replay/snapshots/web/desktop-deployment/session.v4.jsonl",
+      "to": "snapshots/web/desktop-deployment/session.v4.jsonl"
+    },
+    {
+      "from": "tests/replay/snapshots/web/desktop-deployment/snapshot.yml",
+      "to": "snapshots/web/desktop-deployment/snapshot.yml"
+    },
+    {
+      "from": "tests/replay/snapshots/web/model-speed/session.v4.jsonl",
+      "to": "snapshots/web/model-speed/session.v4.jsonl"
+    },
+    {
+      "from": "tests/replay/snapshots/web/model-speed/snapshot.yml",
+      "to": "snapshots/web/model-speed/snapshot.yml"
+    },
+    {
+      "from": "tests/replay/snapshots/web/workspace-management/archive-day.expected.md",
+      "to": "snapshots/web/workspace-management/archive-day.expected.md"
+    }
+  ],
+  "patches": [
+    {
+      "id": "workspace",
+      "patch": "engine/patches/workspace.patch",
+      "purpose": "工作区分区、日期、置顶及搜索入口",
+      "test": "ui-workspace",
+      "retire": "官方支持分区策略与归档菜单",
+      "files": 18,
+      "dependsOn": [
+        "sessions"
+      ]
+    },
+    {
+      "id": "agents",
+      "patch": "engine/patches/agents.patch",
+      "purpose": "角色选择、绑定和委派约束",
+      "test": "subagent",
+      "retire": "角色冷恢复、目录权限和回退在官方实现等效",
+      "files": 32,
+      "dependsOn": [
+        "execution",
+        "inference"
+      ]
+    },
+    {
+      "id": "models",
+      "patch": "engine/patches/models.patch",
+      "purpose": "模型授权、速度与草稿",
+      "test": "ui-settings-models",
+      "retire": "官方机主授权和速度选择等效",
+      "files": 14,
+      "dependsOn": [
+        "inference"
+      ]
+    },
+    {
+      "id": "conversation",
+      "patch": "engine/patches/conversation.patch",
+      "purpose": "页面保留、阅读位置、输入法和快捷键",
+      "test": "ui-conversation",
+      "retire": "官方缓存与中文输入行为等效",
+      "files": 13,
+      "dependsOn": [
+        "sessions",
+        "input"
+      ]
+    },
+    {
+      "id": "layout",
+      "patch": "engine/patches/layout.patch",
+      "purpose": "侧栏开合与焦点",
+      "test": "ui-sidebar",
+      "retire": "原生开合及焦点等效",
+      "files": 8,
+      "dependsOn": []
+    },
+    {
+      "id": "preferences",
+      "patch": "engine/patches/preferences.patch",
+      "purpose": "编辑器打开偏好",
+      "test": "ui-open-in-app",
+      "retire": "官方支持按工作区保存偏好",
+      "files": 5,
+      "dependsOn": []
+    },
+    {
+      "id": "input",
+      "patch": "engine/patches/input.patch",
+      "purpose": "输入候选与显式选择",
+      "test": "input-trigger",
+      "retire": "官方优先级和显式选择可配置",
+      "files": 6,
+      "dependsOn": []
+    },
+    {
+      "id": "execution",
+      "patch": "engine/patches/execution.patch",
+      "purpose": "目录和执行环境隔离",
+      "test": "shell-env",
+      "retire": "上游执行宿主、目录和工具限制等效",
+      "files": 21,
+      "dependsOn": []
+    },
+    {
+      "id": "sessions",
+      "patch": "engine/patches/sessions.patch",
+      "purpose": "会话控制、批量归档、后台任务和维护保护",
+      "test": "workspace",
+      "retire": "上游支持并发归档及停止前保护",
+      "files": 38,
+      "dependsOn": [
+        "execution"
+      ]
+    },
+    {
+      "id": "inference",
+      "patch": "engine/patches/inference.patch",
+      "purpose": "模型请求、断流和摘要速度",
+      "test": "compaction-basic",
+      "retire": "上游提供速度快照及回放",
+      "files": 12,
+      "dependsOn": []
+    },
+    {
+      "id": "catalog",
+      "patch": "engine/patches/catalog.patch",
+      "purpose": "扩展服务目录",
+      "test": "cordis-host-runner",
+      "retire": "适配接口均已上游化并重新生成目录",
+      "files": 4,
+      "dependsOn": [
+        "sessions",
+        "agents",
+        "models"
+      ]
+    },
+    {
+      "id": "desktop",
+      "patch": "engine/patches/desktop.patch",
+      "purpose": "品牌、桌面运行与单次授权部署",
+      "test": "apps/desktop/tests",
+      "retire": "上游提供相同构建和授权入口",
+      "files": 23,
+      "dependsOn": [
+        "integration"
+      ]
+    },
+    {
+      "id": "documentation",
+      "patch": "engine/patches/documentation.patch",
+      "purpose": "随行为同步的文档及迁移记录",
+      "test": "test:docs",
+      "retire": "上游已记录对应接口及迁移",
+      "files": 263,
+      "dependsOn": [
+        "catalog"
+      ]
+    },
+    {
+      "id": "regression",
+      "patch": "engine/patches/regression.patch",
+      "purpose": "既有定制的回归与测试适配",
+      "test": "vitest",
+      "retire": "对应行为由上游测试覆盖",
+      "files": 207,
+      "dependsOn": [
+        "workspace",
+        "models",
+        "agents",
+        "conversation",
+        "preferences",
+        "layout",
+        "desktop"
+      ]
+    },
+    {
+      "id": "replay",
+      "patch": "engine/patches/replay.patch",
+      "purpose": "会话与 Web 回放对照",
+      "test": "test:snapshot",
+      "retire": "上游录制覆盖等效行为",
+      "files": 176,
+      "dependsOn": [
+        "regression"
+      ]
+    },
+    {
+      "id": "integration",
+      "patch": "engine/patches/integration.patch",
+      "purpose": "引擎组装、构建及跨服务接入",
+      "test": "build:check",
+      "retire": "上游原生构建及相关接入满足产品需求",
+      "files": 43,
+      "dependsOn": [
+        "sessions",
+        "inference"
+      ]
+    }
+  ]
+}

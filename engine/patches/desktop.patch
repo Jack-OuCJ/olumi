@@ -1,0 +1,1514 @@
+diff --git a/apps/desktop-host/package.json b/apps/desktop-host/package.json
+index fcfa1a86e834a772a9255715de7299ccb2a846e9..09ce622e9def2d01e667ed7dbf02f324f285826e 100644
+--- a/apps/desktop-host/package.json
++++ b/apps/desktop-host/package.json
+@@ -26,6 +26,7 @@
+     "@deepseek-ai/dsh-client-connection": "workspace:*",
+     "@deepseek-ai/dsh-host-webserver": "workspace:*",
+     "@deepseek-ai/dsh-host-authentication-desktop": "workspace:*",
++    "@deepseek-ai/dsh-error": "workspace:*",
+     "@deepseek-ai/dsh-jobs": "workspace:*",
+     "@deepseek-ai/dsh-schedule": "workspace:*",
+     "@deepseek-ai/dsh-deepseek-account": "workspace:*",
+@@ -39,6 +40,14 @@
+     "ws": "^8.21.3",
+     "@types/ws": "^8.18.1",
+     "@deepseek-ai/dsh-api-gateway": "workspace:*",
++    "@deepseek-ai/dsh-api-session-controller": "workspace:*",
++    "@deepseek-ai/dsh-commands": "workspace:*",
++    "@deepseek-ai/dsh-llm": "workspace:*",
++    "@deepseek-ai/dsh-tool-jobs": "workspace:*",
++    "@deepseek-ai/dsh-shell": "workspace:*",
++    "@deepseek-ai/dsh-shell-env": "workspace:*",
++    "@deepseek-ai/dsh-client-remote-connection": "workspace:*",
++    "@deepseek-ai/dsh-host-authentication-token": "workspace:*",
+     "@deepseek-ai/dsh-api-remote-access": "workspace:*",
+     "@deepseek-ai/dsh-typert-registry": "workspace:*",
+     "@deepseek-ai/dsh-fs": "workspace:*",
+@@ -46,6 +55,8 @@
+     "@deepseek-ai/dsh-session": "workspace:*",
+     "@deepseek-ai/dsh-session-store": "workspace:*",
+     "@deepseek-ai/dsh-session-persistence": "workspace:*",
++    "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
++    "@deepseek-ai/dsh-tool-testkit": "workspace:*",
+     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
+     "@deepseek-ai/dsh-brand": "workspace:*",
+diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
+index e38d10c84a0e01672371b20ed9d50c6990a06208..0f6468f8ac99f261f0e18b7b94a97c21f0ddf7a1 100644
+--- a/apps/desktop-host/src/index.ts
++++ b/apps/desktop-host/src/index.ts
+@@ -1,8 +1,11 @@
+ /** Launch the Desktop profile through the Web application and report its URL to Electron. */
+ 
++import { readFileSync, realpathSync, statSync } from 'node:fs'
++import { homedir } from 'node:os'
+ import { delimiter, isAbsolute, join } from 'node:path'
+ import { parseArgs } from 'node:util'
+ import { randomUUID } from 'node:crypto'
++import { HarnessError } from '@deepseek-ai/dsh-error'
+ import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+ import { formatFatalDiagnostic, formatFatalMessage } from './fatal-diagnostic.ts'
+ import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
+@@ -15,12 +18,30 @@ import { localDragResource } from './file-drag.ts'
+ import * as sharedTexture from './shared-texture.ts'
+ 
+ import { installDesktopUpdateTaskControl } from './update-tasks.ts'
+-import { installDesktopQuitInspection } from './quit-inspection.ts'
++import { installDesktopQuitInspection, watchDeploymentConsent } from './quit-inspection.ts'
++import { installDeploymentChat } from './deployment-chat.ts'
+ import { installPlatformSessionPublisher } from './platform-session.ts'
+ import { installOperationDiagnostics } from './operation-diagnostics.ts'
+ import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
+ import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
+ 
++function localCheckout(runtimeDir: string): string | undefined {
++  try {
++    const manifest: unknown = JSON.parse(readFileSync(join(runtimeDir, '..', 'package.json'), 'utf8'))
++    if (manifest && typeof manifest === 'object' && 'dshLocalDeployment' in manifest && manifest.dshLocalDeployment === true
++      && 'dshLocalCheckout' in manifest) {
++      const root = manifest.dshLocalCheckout
++      if (typeof root === 'string' && isAbsolute(root) && realpathSync(root) === root
++        && statSync(join(root, 'apps/desktop/scripts/macos-deployment-command.ts')).isFile()) return root
++    }
++  } catch (error) {
++    console.warn('Automatic deployment disabled: cannot verify the local checkout. Rebuild the local app.', error)
++    return undefined
++  }
++  console.warn('Automatic deployment disabled: missing or invalid local checkout. Rebuild the local app.')
++  return undefined
++}
++
+ async function main(): Promise<void> {
+   const runId = randomUUID() as PluginOperationRunId
+   const authentication = receiveDesktopSecret(process)
+@@ -46,9 +67,10 @@ async function main(): Promise<void> {
+   const { values, positionals: [pnpm, nodeBin] } = parseArgs({
+     args: process.argv.slice(5),
+     allowPositionals: true,
+-    options: { 'frame-receiver-path': { type: 'string' } },
++    options: { 'frame-receiver-path': { type: 'string' }, 'local-deployment': { type: 'boolean' } },
+   })
+   const receiverPath = values['frame-receiver-path']
++  const checkout = values['local-deployment'] ? localCheckout(runtimeDir) : undefined
+   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
+   // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
+   process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
+@@ -79,10 +101,32 @@ async function main(): Promise<void> {
+   const control: {
+     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
+     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
++    deployment?: ReturnType<typeof installDeploymentChat>
+   } = {}
+-  const stop = (): Promise<void> => stopping ??= (async () => {
++  let consent: { requestId: number; cancel: () => void } | undefined
++  const stop = (deployment = false): Promise<void> => stopping ??= (async () => {
++    consent?.cancel()
+     for (const abort of dragReads.values()) abort.abort()
+     await Promise.allSettled(dragTasks)
++    if (deployment) {
++      // The ordinary shutdown controller can exit on a deadline, even while disposal is pending.
++      try {
++        const running = await application
++        await running.dispose()
++        await send({ type: 'deployment-complete' })
++      } catch (error) {
++        process.exitCode = 1
++        console.error('Desktop deployment shutdown failed', error)
++        const { name, code } = error instanceof HarnessError ? error
++          : new HarnessError('Desktop Host cleanup failed', 'DESKTOP_DEPLOYMENT_HOST_CLEANUP', { cause: error })
++        await send({ type: 'fatal', name, code, message: 'Desktop Host cleanup failed; deployment cancelled' }).catch(console.error)
++      } finally {
++        if (process.connected) process.disconnect()
++      }
++      // Disposal and the IPC reply have settled. A leftover handle must not keep the Host alive;
++      // preserve any failure status so Main can refuse the installation.
++      process.exit()
++    }
+     // Startup failure is reported by main; shutdown only owns a tree that booted.
+     const running = await application.catch(() => undefined)
+     await running?.shutdown.shutdown(0)
+@@ -95,6 +139,35 @@ async function main(): Promise<void> {
+   process.on('message', (message: unknown) => {
+     if (typeof message !== 'object' || message === null || !('type' in message)) return
+     if (message.type === 'shutdown') { void stop(); return }
++    if (message.type === 'deployment-shutdown') { void stop(true); return }
++    if (message.type === 'deployment-check') {
++      if (!('requestId' in message) || !Number.isSafeInteger(message.requestId)) return
++      let accepted = false
++      try {
++        accepted = !stopping && 'check' in message && control.deployment?.(message.check) === true
++      } catch (error) { console.error('Local Dev deployment check failed', error) }
++      void send({ type: 'deployment-check', requestId: message.requestId,
++        ...accepted ? {} : { error: 'Local Dev authorization or loaded plugin did not match.' },
++      }).catch(console.error)
++      return
++    }
++    if (message.type === 'deployment-consent' || message.type === 'deployment-cancel') {
++      if (stopping || !control.quitInspection || !('requestId' in message) || typeof message.requestId !== 'number'
++        || !Number.isSafeInteger(message.requestId)) return
++      const { requestId } = message
++      if (message.type === 'deployment-cancel') {
++        if (consent?.requestId === requestId) { consent.cancel(); consent = undefined }
++        return
++      }
++      if (!('phrase' in message) || typeof message.phrase !== 'string' || !message.phrase || message.phrase.length > 512) return
++      consent?.cancel()
++      const cancel = watchDeploymentConsent(ctx, message.phrase, () => {
++        consent = undefined
++        void send({ type: 'deployment-consent', requestId }).catch(console.error)
++      })
++      consent = { requestId, cancel }
++      return
++    }
+     if (message.type === 'file-drag-cancel') {
+       if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
+       return
+@@ -174,6 +247,10 @@ async function main(): Promise<void> {
+     headers: { cookie: `dsh-desktop-session=${secret}` },
+   })
+   if ('rejection' in admission) throw new Error('Desktop authentication provider did not accept its startup credential')
++  if (checkout !== undefined) {
++    const parent = join(homedir(), 'Library', 'Application Support', 'DSH Local Deployments')
++    control.deployment = installDeploymentChat(ctx, admission.peer, checkout, parent)
++  }
+   const url = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/`
+   const injections = ctx.webServer.collectIndexInjections(admission.peer)
+   if (!canPublish()) return
+diff --git a/apps/desktop-host/src/quit-inspection.ts b/apps/desktop-host/src/quit-inspection.ts
+index d6e1e36071090fce7979778ef1af08c57966a6d1..c13f2bf6f3fe2bd795c23bfa1b6a21ab286bb6e5 100644
+--- a/apps/desktop-host/src/quit-inspection.ts
++++ b/apps/desktop-host/src/quit-inspection.ts
+@@ -1,10 +1,53 @@
+-/** Quit-time inspection of interruptible work and armed scheduled reminders for the Electron shell. */
++/** Quit-time inspection and live Local Dev deployment consent for the Electron shell. */
+ 
++import { AsyncLocalStorage } from 'node:async_hooks'
+ import type { Context } from '@deepseek-ai/cordis'
+ import type {} from '@deepseek-ai/dsh-workspace'
+ import type {} from '@deepseek-ai/dsh-schedule'
+ import { desktopActiveWork } from './update-tasks.ts'
+ 
++/**
++ * Observe chat admission before a queued message waits for its turn or a model fails to start.
++ * @param ctx - Booted Desktop profile.
++ * @param phrase - Main's one-use challenge for the requesting connection.
++ * @param approve - Report a match once, without forwarding chat content.
++ * @returns Cancel the pending listener.
++ */
++export function watchDeploymentConsent(ctx: Context, phrase: string, approve: () => void): () => void {
++  // Queue edits and steering retain the original sender. Only a new, authenticated
++  // session/prompt request may authorize, and concurrent prompts have separate admissions.
++  const prompt = new AsyncLocalStorage<{ pending: boolean }>()
++  const disable = ctx.effect(() => () => { prompt.disable() })
++  const offRequest = ctx.on('connection/request', async (request, _response, next) => {
++    if (request.method !== 'POST' || request.url !== '/api/session/prompt') return next()
++    const admission = { pending: true }
++    try { await prompt.run(admission, next) }
++    finally { admission.pending = false }
++  }, { global: true })
++  const offInbox = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
++    const admission = prompt.getStore()
++    const { source } = message
++    // Cold recovery precedes Agent publication. Plugin input can precede a browser
++    // prompt, but only SessionController adds rpcId to a direct chat submission.
++    if (!admission?.pending || agent.session.header.origin === 'subagent'
++      || source.kind !== 'user' || !('rpcId' in source) || ctx.get('agents')?.get(agent.id) !== agent) return
++    // SessionController omits principal for the owner. Even a guest or a non-match
++    // may wake a turn that reinserts older claims in this request.
++    admission.pending = false
++    if (typeof source.rpcId !== 'string' || !source.rpcId || 'principal' in source || message.content.length !== 1) return
++    const block = message.content[0]
++    if (block?.type !== 'text' || block.text !== phrase) return
++    cancel()
++    approve()
++  }, { global: true })
++  function cancel(): void {
++    offInbox()
++    offRequest()
++    void disable()
++  }
++  return cancel
++}
++
+ /** What quitting the Host now would affect. */
+ export interface DesktopQuitInspection {
+   /** Work the shared update-restart check also counts: running agents, queued messages, live jobs. */
+diff --git a/apps/desktop-host/tsconfig.json b/apps/desktop-host/tsconfig.json
+index 1df1532b94d547f80b51e1973a90299e20bd85b5..22735713a5cf17f9abb5e57e1105484afd8c4636 100644
+--- a/apps/desktop-host/tsconfig.json
++++ b/apps/desktop-host/tsconfig.json
+@@ -8,10 +8,18 @@
+     "src"
+   ],
+   "references": [
++    { "path": "../../packages/util/error" },
++    { "path": "../../packages/shell/shell" },
++    { "path": "../../packages/shell/shell-env" },
+     { "path": "../../packages/boot/remote-config" },
+     { "path": "../../packages/host/authentication-desktop" },
+     { "path": "../../vendor/cordis" },
+     { "path": "../../packages/core/agent" },
++    { "path": "../../packages/interaction/commands" },
++    { "path": "../../packages/llm/llm" },
++    { "path": "../../packages/jobs/tool-jobs" },
++    { "path": "../../packages/client/remote-connection/tsconfig.host.json" },
++    { "path": "../../packages/api/session-controller/tsconfig.host.json" },
+     { "path": "../../packages/api/workspace-files/tsconfig.host.json" },
+     { "path": "../../packages/jobs/jobs" },
+     { "path": "../../packages/schedule/schedule" },
+diff --git a/apps/desktop/electron-builder.config.d.mts b/apps/desktop/electron-builder.config.d.mts
+index e90fafe2e00c1eadda8c17875ca94a3fdf48c948..509d7c31194d5ed08403bfb100255fea15a8ccd7 100644
+--- a/apps/desktop/electron-builder.config.d.mts
++++ b/apps/desktop/electron-builder.config.d.mts
+@@ -5,7 +5,9 @@ export interface DesktopElectronBuilderConfig {
+   readonly appId: string
+   readonly copyright: string
+   readonly artifactName: string
+-  readonly protocols: readonly [{ readonly name: 'DeepSeek Harness'; readonly schemes: readonly ['dsh'] }]
++  readonly productName: 'DeepSeek Harness' | 'olumi'
++  readonly executableName?: 'DeepSeek Harness'
++  readonly protocols: readonly [{ readonly name: 'DeepSeek Harness' | 'olumi'; readonly schemes: readonly ['dsh'] }]
+   readonly directories: {
+     readonly output: string
+   }
+@@ -14,6 +16,7 @@ export interface DesktopElectronBuilderConfig {
+   readonly asarUnpack: readonly string[]
+   readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
+   readonly mac: {
++    readonly icon: string
+     readonly extendInfo: {
+       readonly CFBundleLocalizations: readonly string[]
+       readonly NSMicrophoneUsageDescription: string
+diff --git a/apps/desktop/package.json b/apps/desktop/package.json
+index eb91c2da66d4debed3a7754604f60d9d5fbd08c7..9e711f45588b959509e34b73d277f526722a64c5 100644
+--- a/apps/desktop/package.json
++++ b/apps/desktop/package.json
+@@ -66,6 +66,15 @@
+     "@deepseek-ai/cordis": "workspace:~"
+   },
+   "devDependencies": {
++    "@deepseek-ai/dsh-workspace": "workspace:*",
++    "@deepseek-ai/dsh-storage-json": "workspace:*",
++    "@deepseek-ai/dsh-storage-domain": "workspace:*",
++    "@deepseek-ai/dsh-storage": "workspace:*",
++    "@deepseek-ai/dsh-session-title": "workspace:*",
++    "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
++    "@deepseek-ai/dsh-session": "workspace:*",
++    "@deepseek-ai/dsh-llm": "workspace:*",
++    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
+     "@deepseek-ai/dsh-shared-texture": "workspace:*",
+     "@deepseek-ai/dsh-brand": "workspace:*",
+     "@deepseek-ai/dsh-app-boot": "workspace:*",
+diff --git a/apps/desktop/renderer/welcome.css b/apps/desktop/renderer/welcome.css
+index c3f67b73cd4bdd64c20d057e8710623487ac090e..bc17e5b7cee32f9fc2064bda702a9a21d887392a 100644
+--- a/apps/desktop/renderer/welcome.css
++++ b/apps/desktop/renderer/welcome.css
+@@ -95,15 +95,19 @@ body {
+   grid-column: 1;
+ }
+ 
+-.brand {
++.brand,
++.brand-symbol {
+   display: block;
+   flex: none;
+-  width: 100%;
+   height: 40px;
+   user-select: none;
+   -webkit-user-drag: none;
+ }
+ 
++.brand {
++  width: 100%;
++}
++
+ .tagline {
+   margin: 0;
+   color: var(--dsw-alias-label-secondary);
+diff --git a/apps/desktop/scripts/desktop-build-commit.d.mts b/apps/desktop/scripts/desktop-build-commit.d.mts
+index 82118e24e1226e1c871af841c7cc62bf1490250c..1df6df4295556e151d971896ad939128a68a1d6e 100644
+--- a/apps/desktop/scripts/desktop-build-commit.d.mts
++++ b/apps/desktop/scripts/desktop-build-commit.d.mts
+@@ -13,9 +13,10 @@ export const DESKTOP_BUILD_DIRTY_ENV: 'DSH_DESKTOP_BUILD_DIRTY'
+ /**
+  * Read the checkout's current commit and whether it carries uncommitted changes.
+  * @param repositoryRoot - Directory to inspect.
++ * @param timeout - Deadline in milliseconds per Git invocation during deployment.
+  * @returns The commit being packaged and whether its tree was modified.
+  */
+-export function readDesktopBuildCommit(repositoryRoot: string): DesktopBuildCommit
++export function readDesktopBuildCommit(repositoryRoot: string, timeout?: number): DesktopBuildCommit
+ 
+ /**
+  * Resolve the commit a parent packaging process recorded.
+diff --git a/apps/desktop/scripts/desktop-build-commit.mjs b/apps/desktop/scripts/desktop-build-commit.mjs
+index 28d7cda5136c576a0134f41071740ba7b6687e39..3f0987323ca902ea5440a510b9c9ddee0db06661 100644
+--- a/apps/desktop/scripts/desktop-build-commit.mjs
++++ b/apps/desktop/scripts/desktop-build-commit.mjs
+@@ -18,10 +18,11 @@ export const DESKTOP_BUILD_DIRTY_ENV = 'DSH_DESKTOP_BUILD_DIRTY'
+ /**
+  * Read the checkout's current commit and whether it carries uncommitted changes.
+  * @param {string} repositoryRoot - Directory to inspect.
++ * @param {number} [timeout] - Deadline in milliseconds per Git invocation during deployment.
+  * @returns {{ commit: string, dirty: boolean }} The commit being packaged and whether its tree was modified.
+  */
+-export function readDesktopBuildCommit(repositoryRoot) {
+-  const git = (args) => execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8' }).trim()
++export function readDesktopBuildCommit(repositoryRoot, timeout) {
++  const git = (args) => execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8', timeout }).trim()
+   return {
+     commit: git(['rev-parse', 'HEAD']),
+     dirty: git(['status', '--porcelain', '--untracked-files=normal']) !== '',
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 660248fc7c8217dd86bb1001aaf3f471c5761eb5..fadcb2352d0998f374c5cd01ab2d052bd1ce7f9e 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -1,8 +1,9 @@
+ import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
++import { LOCAL_MAC_BRAND, LOCAL_MAC_EXECUTABLE } from '../src/local-mac.ts'
+ import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
+ import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
+ import { X509Certificate } from 'node:crypto'
+-import { readFileSync } from 'node:fs'
++import { readFileSync, realpathSync } from 'node:fs'
+ import { readFile, writeFile } from 'node:fs/promises'
+ import { join, relative, sep } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+@@ -66,6 +67,10 @@ export function createElectronBuilderConfig(
+   }
+   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
+   const packagesMacOS = resolvedPlatform === 'darwin'
++  const localMac = packagesMacOS && unsigned && env.DSH_DESKTOP_STAGE_LOCAL === '1'
++  const displayName = localMac ? LOCAL_MAC_BRAND : 'DeepSeek Harness'
++  const macIcon = localMac ? '../resources/olumi/M59-Mac-Light.icns' : '../resources/fusion/icon-macos.png'
++  const aboutIcon = localMac ? '../resources/olumi/M59-Mac-Light.png' : '../resources/icon-windows.png'
+   const packagesWindows = resolvedPlatform === 'win32'
+   const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
+@@ -115,15 +120,18 @@ export function createElectronBuilderConfig(
+   const packaged = resolveDesktopBuildCommit(env)
+   return {
+     appId,
+-    protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
++    protocols: [{ name: displayName, schemes: ['dsh'] }],
+     extraMetadata: {
+       dshDesktopAppId: appId,
++      ...(localMac ? { dshLocalDeployment: true, dshLocalCheckout: realpathSync(join(import.meta.dirname, '../../..')) } : {}),
+       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
+       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
+       ...buildVersion === productVersion ? {} : { version: buildVersion },
+       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
+     },
+-    productName: 'DeepSeek Harness',
++    // Electron resolves helpers by CFBundleName. The CLI and runtime checks use the executable filename.
++    productName: displayName,
++    ...(localMac ? { executableName: LOCAL_MAC_EXECUTABLE } : {}),
+     // The default copyright uses author.name; this line names the product instead.
+     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
+     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
+@@ -159,6 +167,7 @@ export function createElectronBuilderConfig(
+       ...(sharedTextureAddonNames(resolvedPlatform).includes('frame-forwarding') ? [`${receiverBase}.json`, `${receiverBase}.LICENSE`] : []),
+       'native/shared-texture/win-delay-load.LICENSE',
+       'renderer/**/*',
++      ...(localMac ? [] : ['!renderer/assets/M59-*']),
+       'package.json',
+       '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
+       '!node_modules/**/*.tsbuildinfo',
+@@ -169,17 +178,17 @@ export function createElectronBuilderConfig(
+     asarUnpack: unpack,
+     extraResources: [
+       { from: buildPaths.runtime, to: 'runtime' },
+-      { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
++      { from: fileURLToPath(new URL(aboutIcon, import.meta.url)), to: 'icon.png' },
+       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
+       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+     ],
+     mac: {
+-      icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
++      icon: fileURLToPath(new URL(macIcon, import.meta.url)),
+       category: 'public.app-category.developer-tools',
+       // macOS matches the application locale against this bundle, not Electron Framework resources.
+       extendInfo: {
+         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
+-        NSMicrophoneUsageDescription: 'DeepSeek Harness uses your microphone to transcribe speech into message drafts.',
++        NSMicrophoneUsageDescription: `${displayName} uses your microphone to transcribe speech into message drafts.`,
+       },
+       // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
+       identity: unsigned ? '-' : macOSSigning?.signingIdentity,
+diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
+index ca8893abd8d892af268628e474135a53b966ba12..b075e469f31a54e9924a622e6c387179838d257e 100644
+--- a/apps/desktop/scripts/package-target.ts
++++ b/apps/desktop/scripts/package-target.ts
+@@ -26,6 +26,7 @@ import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBu
+ import { requireDesktopToolchain } from './desktop-toolchain-preflight.ts'
+ import { nativeBuildEnvironment } from './native-package-builds.mjs'
+ import { withMacOSNotarizationProxy } from './macos-notarization-proxy.ts'
++import { stageMacOSLocalBuild } from './macos-local-build.ts'
+ 
+ const APP_ROOT = resolve(import.meta.dirname, '..')
+ const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
+@@ -210,6 +211,7 @@ interface DesktopPackageInvocation {
+   readonly directory: boolean
+   readonly prepareOnly: boolean
+   readonly unsigned: boolean
++  readonly stageLocal: boolean
+   readonly skipNotarization: boolean
+   readonly check: boolean
+   /** Build identifier to publish under, when this build does not publish the product version. */
+@@ -227,7 +229,7 @@ function hostTargetName(platform: NodeJS.Platform, arch: string): DesktopBuildTa
+  * @param argv - Arguments after the script entry point.
+  * @param hostPlatform - Build-host Node.js platform.
+  * @param hostArch - Build-host Node.js architecture.
+- * @returns The validated target and whether to emit an unpacked directory.
++ * @returns The validated target, output mode, and local staging selection.
+  */
+ export function parseDesktopPackageInvocation(
+   argv: readonly string[],
+@@ -243,6 +245,7 @@ export function parseDesktopPackageInvocation(
+       dir: { type: 'boolean', default: false },
+       'prepare-only': { type: 'boolean', default: false },
+       unsigned: { type: 'boolean', default: false },
++      'stage-local': { type: 'boolean', default: false },
+       'skip-notarization': { type: 'boolean', default: false },
+       check: { type: 'boolean', default: false },
+       'build-version': { type: 'string' },
+@@ -254,6 +257,9 @@ export function parseDesktopPackageInvocation(
+   if (values['skip-notarization'] && (!name.startsWith('mac-') || values.unsigned || values['prepare-only'])) {
+     throw new Error('desktop package: --skip-notarization requires a signed macOS build, without --prepare-only')
+   }
++  if (values['stage-local'] && (!name.startsWith('mac-') || !values.unsigned || !values.dir)) {
++    throw new Error('desktop package: --stage-local requires an unsigned macOS directory build')
++  }
+   const requestedBuildVersion = values['build-version']?.trim()
+   if (values['build-version'] !== undefined && (requestedBuildVersion === undefined || requestedBuildVersion === '')) {
+     throw new Error('desktop package: --build-version requires a value')
+@@ -263,12 +269,23 @@ export function parseDesktopPackageInvocation(
+     directory: values.dir,
+     prepareOnly: values['prepare-only'],
+     unsigned: values.unsigned,
++    stageLocal: values['stage-local'],
+     skipNotarization: values['skip-notarization'],
+     check: values.check,
+     requestedBuildVersion,
+   }
+ }
+ 
++/**
++ * Locate the application directory electron-builder produces for macOS.
++ * @param artifacts - Output directory selected for the packaging mode.
++ * @param arch - macOS build architecture.
++ * @returns Path of the assembled bundle, not its DMG.
++ */
++export function macOSPackagedApp(artifacts: string, arch: DesktopPackageTarget['arch']): string {
++  return join(artifacts, arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
++}
++
+ /**
+  * Build the electron-builder command arguments for one validated target.
+  * @param target - Supported release target.
+@@ -351,8 +368,7 @@ async function resolveRequestedBuildVersion(
+   })
+ }
+ 
+-async function main(): Promise<void> {
+-  const invocation = parseDesktopPackageInvocation(process.argv.slice(2))
++async function buildDesktop(invocation: DesktopPackageInvocation): Promise<string | undefined> {
+   const { target } = invocation
+   if (invocation.skipNotarization) {
+     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
+@@ -389,6 +405,7 @@ async function main(): Promise<void> {
+   const previousDirectory = process.env.DSH_DESKTOP_PACKAGING_RUN_DIR
+   process.env.DSH_DESKTOP_PACKAGING_RUN_DIR = run.directory
+   let success = false
++  let localApp: string | undefined
+   try {
+     await packagingStep(run.directory, 'configuration', async () => { validateDesktopPackageEnvironment(environment, target, invocation) }, secrets)
+     await packagingStep(run.directory, 'toolchain', () => requireDesktopToolchain(target.platform, toolchainEnv), secrets)
+@@ -397,9 +414,12 @@ async function main(): Promise<void> {
+       recordPackagingEvent(run.directory, { type: 'macos-settings', packConcurrency: settings.packConcurrency, zipCompressionLevel: settings.zipCompressionLevel,
+         downloadProxyConfigured: settings.downloadProxy !== undefined,
+         notarizationProxyConfigured: settings.notarizationProxy !== undefined })
+-      await packagingStep(run.directory, 'macos-package', () => invocation.unsigned
+-        ? packageTarget(invocation, environment, run)
+-        : withMacOSSigningKeychain(environment, signingEnvironment => packageTarget(invocation, signingEnvironment, run)), secrets)
++      await packagingStep(run.directory, 'macos-package', async () => {
++        if (invocation.unsigned) localApp = await packageTarget(invocation, environment, run)
++        else await withMacOSSigningKeychain(environment, async (signingEnvironment) => {
++          await packageTarget(invocation, signingEnvironment, run)
++        })
++      }, secrets)
+     } else {
+       await packagingStep(run.directory, target.platform === 'linux' ? 'linux-package' : 'windows-package', () => packageTarget(invocation, environment, run), secrets)
+     }
+@@ -413,12 +433,28 @@ async function main(): Promise<void> {
+     else process.env.DSH_DESKTOP_PACKAGING_RUN_DIR = previousDirectory
+     run.finish(success)
+   }
+-  if (success && target.platform === 'darwin' && !invocation.directory && !invocation.prepareOnly) {
++  if (!success) return
++  if (target.platform === 'darwin' && !invocation.directory && !invocation.prepareOnly) {
+     const paths = desktopTargetBuildPaths(target.name, environment)
+     const output = desktopArtifactOutput(paths, invocation)
+     const filename = `deepseek-harness-${buildVersion}-mac-${target.arch}${output.suffix}.dmg`
+     console.log(`DMG: ${join(output.directory, filename)}`)
+   }
++  return localApp
++}
++
++async function main(): Promise<void> {
++  const invocation = parseDesktopPackageInvocation(process.argv.slice(2))
++  if (!invocation.stageLocal || invocation.check) {
++    await buildDesktop(invocation)
++    return
++  }
++  const { root } = desktopTargetBuildPaths(invocation.target.name)
++  const staged = await stageMacOSLocalBuild(root, () => buildDesktop(invocation))
++  if (staged !== undefined) {
++    console.log(`READY APP: ${staged}`)
++    console.log('Quit olumi or DeepSeek Harness Local Dev (⌘Q), then run: pnpm run install:desktop:mac:local')
++  }
+ }
+ 
+ /**
+@@ -426,13 +462,13 @@ async function main(): Promise<void> {
+  * @param invocation Validated host, target and packaging mode.
+  * @param environment File-owned release configuration.
+  * @param run Persistent stage supervisor; required for signed Windows packaging and enabled for all release commands.
+- * @returns Resolves after preparation or complete packaging; any failed stage prevents a release record.
++ * @returns Path of the verified app if local staging was requested; otherwise undefined.
+  */
+ export async function packageTarget(
+   invocation: DesktopPackageInvocation,
+   environment: NodeJS.ProcessEnv,
+   run: ReturnType<typeof createPackagingRun> | undefined,
+-): Promise<void> {
++): Promise<string | undefined> {
+   const { target } = invocation
+   const execute = (args: readonly string[], env: NodeJS.ProcessEnv, cwd: string = APP_ROOT) => runPnpm(args, env, cwd, run)
+   const journal = target.platform === 'darwin' ? process.env.DSH_DESKTOP_PACKAGING_RUN_DIR : undefined
+@@ -457,6 +493,7 @@ export async function packageTarget(
+   }
+   const downloadEnv = macOSDownloadEnvironment(targetEnv, mac?.downloadProxy)
+   const electronBuilderEnv = desktopElectronBuilderEnvironment(downloadEnv, invocation.unsigned)
++  electronBuilderEnv.DSH_DESKTOP_STAGE_LOCAL = invocation.stageLocal ? '1' : '0'
+   if (target.platform === 'win32') {
+     electronBuilderEnv.ELECTRON_BUILDER_COMPRESSION_LEVEL = String(resolveWindowsPackageSettings(environment).compressionLevel)
+   }
+@@ -585,13 +622,13 @@ export async function packageTarget(
+   } else if (target.platform === 'darwin' && !invocation.unsigned && !invocation.skipNotarization) {
+     await execute([...desktopElectronBuilderArguments(target, true), '--config.mac.notarize=false'], electronBuilderEnv)
+     await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts'], targetEnv)
+-    const appPath = join(buildPaths.artifacts, target.arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
++    const appPath = macOSPackagedApp(buildPaths.artifacts, target.arch)
+     await withMacOSNotarizationProxy(mac?.notarizationProxy,
+       () => notarizeMacOS({ appPath, ...resolveMacOSNotarizationEnvironment(environment) }), undefined, undefined, proxyEvent)
+   } else {
+     if (target.platform === 'darwin' && invocation.skipNotarization && !invocation.directory) {
+       await execute(desktopElectronBuilderArguments(target, true), electronBuilderEnv)
+-      const appPath = join(artifactsRoot, target.arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
++      const appPath = macOSPackagedApp(artifactsRoot, target.arch)
+       for (const format of ['dmg', 'zip'] as const) {
+         await buildMacArtifact({ format, appPath, output: artifactsRoot })
+       }
+@@ -605,6 +642,7 @@ export async function packageTarget(
+     writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
+   }
+   if (journal) recordPackagingEvent(journal, { type: 'artifacts', directory: artifactsRoot })
++  return invocation.stageLocal ? macOSPackagedApp(artifactsRoot, target.arch) : undefined
+ }
+ 
+ if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) await main()
+diff --git a/apps/desktop/src/client/WelcomePage.tsx b/apps/desktop/src/client/WelcomePage.tsx
+index ba2cd03e5aca1f431fb8cf97a54e4fd13a810789..fa2c95017455955fb4c598812929cdb311716782 100644
+--- a/apps/desktop/src/client/WelcomePage.tsx
++++ b/apps/desktop/src/client/WelcomePage.tsx
+@@ -177,7 +177,10 @@ export function Welcome({ api }: { api: WelcomeApi }) {
+     {notice !== undefined && <Toast text={notice === 'session-expired' ? m.welcomeSessionExpired : m.welcomeCredentialsReset} onDone={dismissNotice} />}
+     <div className="titlebar" aria-hidden="true" />
+     <main className="welcome" aria-labelledby={heading}>
+-      <img className="brand" src="assets/welcome-brand.svg" alt={m.welcomeBrand} width="472" height="40" />
++      {api.localMac ? <picture>
++        <source media="(prefers-color-scheme: dark)" srcSet="assets/M59-Mac-Dark.png" />
++        <img className="brand-symbol" src="assets/M59-Symbol.svg" alt={m.welcomeBrand} width="40" height="40" />
++      </picture> : <img className="brand" src="assets/welcome-brand.svg" alt={m.welcomeBrand} width="472" height="40" />}
+       <div id="tagline" className="tagline" hidden={page !== 'entry'}>
+         <h1 id="welcome-heading"><span>{m.welcomeTaglineBefore}</span><em>{m.welcomeTaglineBrand}</em><span>{m.welcomeTaglineAfter}</span></h1>
+         <p id="welcome-description">{m.welcomeDescription}</p>
+diff --git a/apps/desktop/src/command-installation.ts b/apps/desktop/src/command-installation.ts
+index a708da9060e99da9aa406e4ffccce0c63fe015fc..aa205cd8c949232944135420829aa3c0f9532752 100644
+--- a/apps/desktop/src/command-installation.ts
++++ b/apps/desktop/src/command-installation.ts
+@@ -17,6 +17,18 @@ export type FileCommandInstallation = {
+   readonly launcher: string
+ } & ({ readonly linkHelper: string } | { readonly script: string })
+ 
++/** Fixed macOS command managed by Desktop. */
++export const MAC_COMMAND_DESTINATION = '/usr/local/bin/dsh'
++
++/**
++ * @param resources - Application's Contents/Resources directory.
++ * @returns Launcher and link helper installed together in the packaged runtime.
++ */
++export function macCommandPaths(resources: string) {
++  const cli = join(resources, 'runtime', 'cli')
++  return { launcher: join(cli, 'bin', 'dsh'), linkHelper: join(cli, 'link-entry') }
++}
++
+ type Entry = { readonly kind: 'symlink'; readonly fingerprint: string; readonly target: string }
+   | { readonly kind: 'missing' | 'file' | 'unsupported'; readonly fingerprint: string }
+ 
+diff --git a/apps/desktop/src/command-manager-entry.ts b/apps/desktop/src/command-manager-entry.ts
+index 9204485cc5d75fae7ba95b004c86db49108e8807..94ab171790482024dbfceb187e51867f5d9bb694 100644
+--- a/apps/desktop/src/command-manager-entry.ts
++++ b/apps/desktop/src/command-manager-entry.ts
+@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
+ import { dirname, join, resolve } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+ import { linuxCommandOptions } from './linux-command.ts'
+-import { CommandInstallationError, inspectFileCommand, installFileCommand, removeFileCommand } from './command-installation.ts'
++import { CommandInstallationError, inspectFileCommand, installFileCommand, MAC_COMMAND_DESTINATION, macCommandPaths, removeFileCommand } from './command-installation.ts'
+ 
+ const [operation, expected] = process.argv.slice(2)
+ const fingerprint = expected ?? ''
+@@ -22,8 +22,7 @@ try {
+   if (process.platform === 'darwin' || process.platform === 'linux') {
+     const options = process.platform === 'linux'
+       ? await linuxCommandOptions(homedir(), process.env.APPIMAGE, process.env.XDG_DATA_HOME, operation)
+-      : { destination: '/usr/local/bin/dsh', launcher: join(resources, 'runtime', 'cli', 'bin', 'dsh'),
+-        linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
++      : { destination: MAC_COMMAND_DESTINATION, ...macCommandPaths(resources) }
+     const state = operation === 'inspect' ? await inspectFileCommand(options)
+       : operation === 'install' ? await installFileCommand(options, fingerprint) : await removeFileCommand(options, fingerprint)
+     process.stdout.write(JSON.stringify({ ok: true, state: {
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 784c25566057b4c7638697010a5a642e76644fbe..a4671b53f8ce384bf666d2e0f9353047dc653421 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -4,6 +4,10 @@ import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
+ import { DesktopParentAuthentication } from './parent-authentication.ts'
+ import { join } from 'node:path'
+ import { z } from 'zod'
++import { HarnessError } from '@deepseek-ai/dsh-error'
++import {
++  DEPLOYMENT_CHECK_MS, DEPLOYMENT_CONSENT_MS, type DeploymentCheck, deploymentErrorFields, restoreDeploymentError,
++} from './deployment-protocol.ts'
+ import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
+ import { desktopNodeEnvironment } from './node-environment.ts'
+ import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+@@ -53,7 +57,11 @@ interface PlatformSessionEvent {
+ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
+   readonly type: 'starting'
+   readonly runId: PluginOperationRunId
+-} | { readonly type: 'shutdown-complete' } | {
++} | { readonly type: 'shutdown-complete' } | { readonly type: 'deployment-complete' } | {
++  readonly type: 'deployment-consent' | 'deployment-check'
++  readonly requestId: number
++  readonly error?: string
++} | {
+   readonly type: 'file-drag-resource'
+   readonly requestId: number
+   readonly resource: { readonly path: string; readonly sha256: string; readonly size: number } | null
+@@ -106,6 +114,11 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
+       return runIdSchema.safeParse(candidate.runId).success
+     case 'shutdown-complete':
+       return true
++    case 'deployment-complete':
++      return Object.keys(candidate).length === 1
++    case 'deployment-consent':
++    case 'deployment-check':
++      return Number.isSafeInteger(candidate.requestId) && Object.keys(candidate).length === 2
+     case 'ready':
+       return isOwnedHostUrl(candidate.url)
+     case 'platform-session': {
+@@ -205,6 +218,8 @@ export interface DesktopHostProcessOptions {
+   readonly packageManager?: { readonly pnpm: string; readonly nodeBin: string }
+   /** Absolute path of the receiver preinstalled by Desktop. */
+   readonly frameReceiverPath?: string
++  /** Observe owner deployment requests only in local macOS builds. */
++  readonly localDeployment?: boolean
+   /** Receives the first unexpected child failure, including after readiness. */
+   readonly onFailure?: ((error: Error) => void) | undefined
+   /** Private credential updates for embedded Platform views. */
+@@ -231,6 +246,8 @@ export class DesktopHostProcess {
+   private failureReported = false
+   private stopping = false
+   private shutdownCompleted = false
++  private deploymentStop: Promise<void> | undefined
++  private deploymentFailure: ((error: Error) => void) | undefined
+   private nextControlId = 1
+   private readonly controlRequests = new Map<number, {
+     resolve: (response: DesktopHostControlResponse) => void
+@@ -268,6 +285,7 @@ export class DesktopHostProcess {
+       primaryRuntime ?? '',
+       ...packageManager === undefined ? [] : [packageManager.pnpm, packageManager.nodeBin],
+       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
++      ...this.options.localDeployment ? ['--local-deployment'] : [],
+     ], {
+       cwd: this.projectDir,
+       env: desktopNodeEnvironment(this.node, undefined, environment),
+@@ -277,7 +295,14 @@ export class DesktopHostProcess {
+     child.stderr?.setEncoding('utf8')
+     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
+     child.stdout?.pipe(process.stdout)
+-    const receivers = channels.map(channel => channel.attach(child, {
++    // Feature channels may request termination for invalid IPC, but must not escalate deployment cleanup.
++    const channelChild: DesktopHostChild = {
++      pid: child.pid,
++      get connected() { return child.connected },
++      send: (message, callback) => child.send(message, callback),
++      kill: signal => !this.deploymentStop && child.kill(signal),
++    }
++    const receivers = channels.map(channel => channel.attach(channelChild, {
+       fail: (error) => { this.fail(error) },
+       stopping: () => this.stopping,
+     }))
+@@ -295,8 +320,17 @@ export class DesktopHostProcess {
+       }
+       if (receivers.some(receive => receive(message))) return
+       if (!isDesktopHostEvent(message)) {
++        // A negative or malformed deployment check must never signal the running Host.
++        if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'deployment-check') {
++          if ('requestId' in message && typeof message.requestId === 'number') {
++            const refused = 'error' in message && typeof message.error === 'string' && Object.keys(message).length === 3
++            const code = refused ? 'DESKTOP_DEPLOYMENT_REFUSED' : 'DESKTOP_DEPLOYMENT_IPC'
++            this.controlRequests.get(message.requestId)?.reject(new HarnessError('Desktop Host did not confirm the deployment check', code))
++          }
++          return
++        }
+         this.fail(new Error('dsh desktop host sent an invalid IPC event'))
+-        child.kill('SIGTERM')
++        channelChild.kill('SIGTERM')
+         return
+       }
+       if (message.type === 'starting') {
+@@ -304,7 +338,7 @@ export class DesktopHostProcess {
+           this.runId = message.runId
+           void this.#authentication.deliver(child).catch((error: unknown) => {
+             this.fail(error instanceof Error ? error : new Error(String(error)))
+-            child.kill('SIGTERM')
++            channelChild.kill('SIGTERM')
+           })
+         }
+       }
+@@ -314,15 +348,22 @@ export class DesktopHostProcess {
+           this.readyResolve({ url: message.url, injections: message.injections, authenticationCookie })
+         }, (error: unknown) => {
+           this.fail(error instanceof Error ? error : new Error(String(error)))
+-          child.kill('SIGTERM')
++          channelChild.kill('SIGTERM')
+         })
+       }
+       else if (message.type === 'platform-session') this.options.onPlatformSession?.(message.session)
+-      else if (message.type === 'shutdown-complete') {
+-        if (this.stopping) this.shutdownCompleted = true
++      else if (message.type === 'shutdown-complete' || message.type === 'deployment-complete') {
++        const expected = this.deploymentStop ? 'deployment-complete' : 'shutdown-complete'
++        if (this.stopping && message.type === expected) this.shutdownCompleted = true
+         else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
+       }
+       else if (message.type === 'fatal') {
++        if (this.deploymentStop) {
++          const failure = deploymentErrorFields.safeParse(message)
++          if (failure.success) this.fail(restoreDeploymentError(failure.data))
++          else this.fail(new HarnessError('Invalid deployment failure from Host', 'DESKTOP_DEPLOYMENT_IPC', { cause: failure.error }))
++          return
++        }
+         const error = new DesktopHostFatalError(message.message, message.diagnostic)
+         // The Host's typed rejection is rebuilt as the cause, so recovery routes on its name and code as it would in the Host.
+         const rejected = parseCredentialsDocumentFailure(message.credentialsDocument)
+@@ -340,6 +381,7 @@ export class DesktopHostProcess {
+     child.once('error', (error) => { this.fail(error) })
+     this.exitPromise = new Promise<void>((resolve) => {
+       child.once('close', (code) => {
++        this.deploymentFailure = undefined
+         const suffix = this.stderr.trim() === '' ? '' : `: ${this.stderr.trim()}`
+         if (code !== 0 && code !== null) this.fail(new Error(`dsh desktop host exited with ${String(code)}${suffix}`))
+         else this.fail(new Error(`dsh desktop host stopped${suffix}`))
+@@ -349,6 +391,34 @@ export class DesktopHostProcess {
+     return this.readyPromise
+   }
+ 
++  /** PID of the connected Host, absent during teardown or after failure. */
++  get pid(): number | undefined {
++    if (!this.child?.connected || this.failureReported || this.stopping) return undefined
++    return this.child.pid
++  }
++
++  /**
++   * @param phrase - One pending connection's exact challenge.
++   * @param signal - Cancel the Host listener when the connection ends or expires.
++   * @returns Completion only for a matching Host reply; rejects on timeout, cancellation or IPC failure.
++   */
++  async approveDeployment(phrase: string, signal: AbortSignal): Promise<void> {
++    const response = await this.control({ type: 'deployment-consent', phrase }, DEPLOYMENT_CONSENT_MS,
++      'Deployment consent expired', 'desktop deployment', signal)
++    if (response.type !== 'deployment-consent') throw new HarnessError('Unexpected consent response', 'DESKTOP_DEPLOYMENT_IPC')
++  }
++
++  /**
++   * @param check - Redeem a single grant or verify the running plugin without authorizing shutdown.
++   * @param signal - Stop waiting on disconnect; a consumed grant cannot be recovered.
++   * @returns Resolves only for this Host's matching acknowledgement.
++   */
++  async checkDeployment(check: DeploymentCheck, signal: AbortSignal): Promise<void> {
++    const response = await this.control({ type: 'deployment-check', check }, DEPLOYMENT_CHECK_MS,
++      'Deployment check expired', 'desktop deployment', signal)
++    if (response.type !== 'deployment-check') throw new HarnessError('Unexpected deployment response', 'DESKTOP_DEPLOYMENT_IPC')
++  }
++
+   /**
+    * Inspect active work or lock request admission for update handoff.
+    * @param action - Read-only inspection, admission lock, or recovery unlock.
+@@ -386,7 +456,9 @@ export class DesktopHostProcess {
+ 
+   private async control(
+     request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
+-      | { readonly type: 'file-drag-resource'; readonly address: string },
++      | { readonly type: 'file-drag-resource'; readonly address: string }
++      | { readonly type: 'deployment-consent'; readonly phrase: string }
++      | { readonly type: 'deployment-check'; readonly check: DeploymentCheck },
+     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
+   ): Promise<DesktopHostControlResponse> {
+     const child = this.child
+@@ -397,6 +469,9 @@ export class DesktopHostProcess {
+     const requestId = this.nextControlId++
+     let timer: ReturnType<typeof setTimeout> | undefined
+     const abort = (): void => {
++      if (request.type === 'deployment-consent' && child.connected) {
++        child.send({ type: 'deployment-cancel', requestId }, (error) => { if (error) console.error('Desktop consent cancellation failed', error) })
++      }
+       if (request.type === 'file-drag-resource' && child.connected) child.send({ type: 'file-drag-cancel', requestId }, (_error) => {
+         // The request still rejects locally if the Host has disconnected.
+       })
+@@ -418,12 +493,42 @@ export class DesktopHostProcess {
+   }
+ 
+   /**
+-   * Request teardown and await child exit, escalating termination when needed.
+-   * @param requireGraceful - Reject update handoff after forced termination or unsuccessful child exit.
++   * Require a disposal acknowledgement and a clean Host exit within 60 seconds. Never send a kill signal.
++   * @returns The same teardown result for all subsequent stops, including failures and timeouts.
++   */
++  stopForDeployment(): Promise<void> {
++    return this.deploymentStop ??= this.requestDeploymentStop()
++  }
++
++  private async requestDeploymentStop(): Promise<void> {
++    const child = this.child
++    if (!child?.connected || !this.exitPromise || this.failureReported || this.stopping) {
++      throw new HarnessError('Desktop Host unavailable for deployment', 'DESKTOP_DEPLOYMENT_IPC')
++    }
++    this.stopping = true
++    this.options.onPlatformSession?.(null)
++    const failed = Promise.withResolvers<never>()
++    this.deploymentFailure = failed.reject
++    const timeout = 60_000
++    const deadline = performance.now() + timeout
++    child.send({ type: 'deployment-shutdown' }, (error) => { if (error) failed.reject(error) })
++    if (!await exitsWithin(Promise.race([this.exitPromise, failed.promise]), timeout) || performance.now() >= deadline) {
++      throw new HarnessError('Host shutdown timed out; deployment cancelled', 'DESKTOP_DEPLOYMENT_TIMEOUT')
++    }
++    this.child = undefined
++    if (!this.shutdownCompleted || child.exitCode !== 0 || child.signalCode !== null) {
++      throw new DesktopHostUncleanExitError('Desktop Host did not confirm a clean deployment shutdown')
++    }
++  }
++
++  /**
++   * Request teardown and await child exit. Join any deployment stop without escalation.
++   * @param requireGraceful - True rejects update handoff after escalation or unsuccessful exit.
+    * @returns Completion of owned process teardown. DesktopHostUncleanExitError confirms exit but refuses installation;
+    * other failures do not confirm exit.
+    */
+   async stop(requireGraceful = false): Promise<void> {
++    if (this.deploymentStop) return this.deploymentStop
+     const child = this.child
+     if (child === undefined) return
+     this.stopping = true
+@@ -446,6 +551,7 @@ export class DesktopHostProcess {
+   }
+ 
+   private fail(error: Error): void {
++    this.deploymentFailure?.(error)
+     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
+     this.options.onPlatformSession?.(null)
+     this.readyReject(error)
+diff --git a/apps/desktop/src/ipc.ts b/apps/desktop/src/ipc.ts
+index 0b62311a88f419ee8e553a837a4dc11fe2999c1f..d4133a3342d5fbca813341dcc3f2815d540b061f 100644
+--- a/apps/desktop/src/ipc.ts
++++ b/apps/desktop/src/ipc.ts
+@@ -33,6 +33,7 @@ export const DESKTOP_IPC = {
+   fileDragStart: 'dsh-desktop:file-drag-start',
+   fileDragRelease: 'dsh-desktop:file-drag-release',
+   deviceInfo: 'dsh-desktop:device-info',
++  dockUnreadCount: 'dsh-desktop:dock-unread-count',
+   localeBootstrap: 'dsh-desktop:locale-bootstrap',
+   localeChanged: 'dsh-desktop:locale-changed',
+   updatesChannelGet: 'dsh-desktop:updates-channel-get',
+@@ -109,6 +110,11 @@ export interface DshDesktopProductApi {
+    * @returns `name=value` fields separated by `; `, with no hostname, user name, or serial number.
+    */
+   deviceInfo(): Promise<string>
++  /**
++   * Update the macOS Dock badge. Absent on platforms without this native presentation.
++   * @param count - Nonnegative Session count; zero removes the badge.
++   */
++  setDockUnreadCount?(count: number): void
+   /**
+    * Textures the Desktop Host presents in this window; see {@link SharedTextureClientExport}. Desktop-internal: frame
+    * forwarding consumes it for the document's whole life, so plugins use frame forwarding instead.
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+index 30842bf9ee96006fcd751ba5a450682c226ba0d1..c1289fa19937955b7d53f5a5aed0eb9bd1509e4d 100644
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -1,4 +1,5 @@
+ /** Typed shell copy for every shipped language owned by the Electron shell. */
++import { LOCAL_MAC_BRAND } from './local-mac.ts'
+ 
+ export const en = {
+   cliCommandMenu: 'Manage dsh Command…',
+@@ -1799,32 +1800,48 @@ const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
+ export interface DesktopLocale {
+   readonly id: 'en' | 'zh-CN' | 'ja' | 'es' | 'fr' | 'de' | 'ru' | 'pt'
+   readonly messages: DesktopMessages
++  readonly localMac?: true
+ }
+ 
+-/** Resolve Electron's locale to one shipped Desktop dictionary. */
+-export function resolveDesktopLocale(locale: string): DesktopLocale {
+-  const primary = locale.toLowerCase().split('-')[0]
+-  if (primary !== undefined && Object.hasOwn(dictionaries, primary)) {
+-    const id = primary as keyof typeof dictionaries
+-    return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] }
++function localMacMessages(messages: DesktopMessages): DesktopMessages {
++  const branded = { ...messages }
++  for (const key of ['aboutMenu', 'aboutProduct', 'hideApplication', 'quitApplication', 'openApplication',
++    'quitTitle', 'startupFailed', 'welcomeTitle', 'welcomeBrand', 'welcomeTaglineBrand', 'updateTitle'] as const) {
++    branded[key] = messages[key].replace('DeepSeek Harness', LOCAL_MAC_BRAND)
+   }
+-  return { id: 'en', messages: en }
++  branded.welcomeKeyDescription = messages.welcomeKeyDescription.replace('Harness', LOCAL_MAC_BRAND)
++  return branded
++}
++
++/**
++ * @param locale - Electron language tag.
++ * @param localMac - Whether the packaged shell selected the local Mac presentation.
++ * @returns Localized shell copy without changing the shared dictionaries.
++ */
++export function resolveDesktopLocale(locale: string, localMac = false): DesktopLocale {
++  const primary = locale.toLowerCase().split('-')[0]
++  const language = primary !== undefined && Object.hasOwn(dictionaries, primary) ? primary as keyof typeof dictionaries : 'en'
++  const id = language === 'zh' ? 'zh-CN' : language
++  const messages = dictionaries[language]
++  if (localMac) return { id, messages: localMacMessages(messages), localMac }
++  return { id, messages }
+ }
+ 
+ /**
+  * Choose a built-in dictionary from the shared preference, then ordered OS languages.
+  * @param preference - explicit locale.preference, or null when no language was selected.
+  * @param languages - operating-system languages in preference order.
++ * @param localMac - Whether the packaged shell selected the local Mac presentation.
+  * @returns the supported dictionary, falling back to English.
+  */
+-export function resolveDesktopStartupLocale(preference: string | null, languages: readonly string[]): DesktopLocale {
++export function resolveDesktopStartupLocale(preference: string | null, languages: readonly string[], localMac = false): DesktopLocale {
+   const selected = preference?.toLowerCase()
+-  if (selected !== undefined && Object.hasOwn(dictionaries, selected)) return resolveDesktopLocale(selected)
++  if (selected !== undefined && Object.hasOwn(dictionaries, selected)) return resolveDesktopLocale(selected, localMac)
+   for (const language of languages) {
+     const primary = language.toLowerCase().split('-')[0]
+-    if (primary !== undefined && Object.hasOwn(dictionaries, primary)) return resolveDesktopLocale(primary)
++    if (primary !== undefined && Object.hasOwn(dictionaries, primary)) return resolveDesktopLocale(primary, localMac)
+   }
+-  return resolveDesktopLocale('en')
++  return resolveDesktopLocale('en', localMac)
+ }
+ 
+ /** Replace named placeholders in one locale-owned message. */
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 5d5d267fdd8912ca3c462c32945da082ba741050..7c3024a969d41e7a0798f416e339cd560e345e6a 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -9,6 +9,11 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
+ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ import { access, readFile, writeFile } from 'node:fs/promises'
+ import { isAbsolute, join } from 'node:path'
++import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
++import { HarnessError } from '@deepseek-ai/dsh-error'
++import { startLocalDeployment } from './local-deployment.ts'
++import { LOCAL_MAC_APP, LOCAL_MAC_BRAND, LOCAL_MAC_EXECUTABLE } from './local-mac.ts'
++import type { DeploymentCheck } from './deployment-protocol.ts'
+ import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
+ import { fileURLToPath } from 'node:url'
+ import {
+@@ -92,7 +97,7 @@ let shuttingDown = false
+  * development restart command. The installer handoff has its own before-quit branch.
+  */
+ let skipQuitConfirmation = false
+-let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('userData'))
++const cachedLanguage = readDesktopLocaleCache(app.getPath('userData'))
+ /**
+  * Whether the backend has reached ready: false until the first ready, back to
+  * false when a restart returns it to starting, frozen during shutdown so a
+@@ -112,9 +117,7 @@ if (process.platform === 'linux' && app.isPackaged) {
+   })
+ }
+ 
+-function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
+-  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
+-}
++let currentDesktopLocale = () => resolveDesktopLocale(cachedLanguage ?? app.getLocale())
+ /** Quit without the task confirmation; the caller has already decided the application must stop. */
+ function quitWithoutConfirmation(): void {
+   skipQuitConfirmation = true
+@@ -291,13 +294,21 @@ function platformLoginUrl(authorizeUrl: string): string {
+   return url.href
+ }
+ 
++// DocumentTitle appends the build title or a localized brand.localBuild after the session name.
++const productTitles = new Set([
++  'DeepSeek Harness', 'DeepSeek Harness Local Dev', 'DSH Local Build', 'DSH 本地构建', 'DSHローカルビルド',
++  'Compilación local de DSH', 'Version locale de DSH', 'Lokaler DSH-Build', 'Локальная сборка DSH', 'Versão local do DSH',
++])
++
+ function createWindow(preload: string, show = false, primary = false): BrowserWindow {
++  const localMac = primary && currentDesktopLocale().localMac
+   const window = new BrowserWindow({
+     width: 1280,
+     height: 820,
+     minWidth: 520,
+     minHeight: 600,
+     show,
++    ...(localMac ? { title: LOCAL_MAC_BRAND } : {}),
+     ...(process.platform === 'linux' && primary ? { frame: false, autoHideMenuBar: true } : {}),
+     ...(process.platform === 'win32' && primary ? {
+       backgroundColor: chromeFallbackFill(),
+@@ -329,6 +340,14 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+       devTools: true,
+     },
+   })
++  if (localMac) window.on('page-title-updated', (event, title) => {
++    const separator = ' — '
++    const last = title.lastIndexOf(separator)
++    const offset = last === -1 ? 0 : last + separator.length
++    if (!productTitles.has(title.slice(offset))) return
++    event.preventDefault()
++    window.setTitle(title.slice(0, offset) + LOCAL_MAC_BRAND)
++  })
+   window.webContents.setWindowOpenHandler(({ url }) => {
+     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
+     return { action: 'deny' }
+@@ -420,8 +439,36 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+   return window
+ }
+ 
++class DesktopCleanupError extends HarnessError {
++  constructor(readonly errors: readonly unknown[]) {
++    super('Multiple Desktop cleanup operations failed', 'DESKTOP_DEPLOYMENT_CLEANUP')
++  }
++}
++
++/** Run every cleanup, preserving dependency order and all failure identities, including synchronous throws. */
++async function cleanupDeployment(order: 'serial' | 'parallel', ...steps: (() => Promise<void> | void)[]): Promise<void> {
++  const failures: unknown[] = []
++  const run = async (step: () => Promise<void> | void): Promise<void> => {
++    try { await step() }
++    catch (error) {
++      if (error instanceof DesktopCleanupError) failures.push(...error.errors)
++      else failures.push(error)
++    }
++  }
++  if (order === 'parallel') await Promise.all(steps.map(run))
++  else for (const step of steps) await run(step)
++  if (failures.length === 1) throw failures[0]
++  if (failures.length > 1) throw new DesktopCleanupError(failures)
++}
++
+ async function main(): Promise<void> {
+   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
++  const localMac = process.platform === 'darwin' && app.isPackaged && typeof manifest === 'object' && manifest !== null
++    && 'dshLocalDeployment' in manifest && manifest.dshLocalDeployment === true
++  const systemLanguages = app.getPreferredSystemLanguages()
++  let locale = cachedLanguage === undefined
++    ? resolveDesktopStartupLocale(null, systemLanguages, localMac) : resolveDesktopLocale(cachedLanguage, localMac)
++  currentDesktopLocale = () => locale
+   const defaultChannel = typeof manifest === 'object' && manifest !== null
+     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
+   const desktopSettings = await readDesktopSettings(app.getPath('userData'), defaultChannel)
+@@ -449,6 +496,8 @@ async function main(): Promise<void> {
+   let hostEnvironment: NodeJS.ProcessEnv = process.env
+   const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
+   let quitting = false
++  let deployment: Awaited<ReturnType<typeof startLocalDeployment>> | undefined
++  let deploying = false
+   let startup: Promise<void> | undefined
+   let workspaceRecovery: Promise<void> | undefined
+   let mainWindow: BrowserWindow | undefined
+@@ -485,10 +534,6 @@ async function main(): Promise<void> {
+   let channelState: DesktopChannelState | undefined
+   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
+     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
+-  const systemLanguages = app.getPreferredSystemLanguages()
+-  let locale = windowsLanguage === undefined
+-    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage)
+-  windowsLanguage = locale.id
+   let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
+   let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
+   let policyAuth: DesktopPolicyTestAuth | undefined
+@@ -585,8 +630,20 @@ async function main(): Promise<void> {
+   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
+     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
+     owner => isMandatory() || updateOverlays.input(owner).blocked)
++  const dock = process.platform === 'darwin' ? app.dock : undefined
++  let dockBadge = ''
++  const setDockUnreadCount = (count: number): void => {
++    if (dock === undefined) return
++    const label = count === 0 ? '' : String(count)
++    if (label === dockBadge) return
++    try {
++      dock.setBadge(label)
++      dockBadge = label
++    } catch (error) { console.warn('desktop dock: could not update the unread Session badge', error) }
++  }
+   const backend = new DesktopBackendController((onFailure) => {
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
++      localDeployment: localMac,
+       inspectPort: developmentHostInspectPort(development),
+       environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
+       primaryRuntime,
+@@ -665,6 +722,9 @@ async function main(): Promise<void> {
+       },
+       stop: async () => {
+         analyticsEnabled = false
++        if (deploying) {
++          return cleanupDeployment('serial', () => { stopAccount?.() }, () => host.stopForDeployment(), () => textures.dispose())
++        }
+         stopAccount?.()
+         try { await host.stop(requireCleanStop) }
+         catch (error) {
+@@ -678,9 +738,16 @@ async function main(): Promise<void> {
+       },
+       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
+       inspectQuit: () => host.inspectQuit(),
++      get hostPid() { return host.pid },
++      approve: (phrase: string, signal: AbortSignal) => host.approveDeployment(phrase, signal),
++      check: (check: DeploymentCheck, signal: AbortSignal) => host.checkDeployment(check, signal),
+       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
+     }
+   }, (state) => {
++    if (state.phase !== 'ready') {
++      deployment?.cancel()
++      setDockUnreadCount(0)
++    }
+     if (state.phase === 'error') reportFatal(state.failure, 'host')
+     else if (!shuttingDown) backendReady = state.phase === 'ready'
+   })
+@@ -701,6 +768,7 @@ async function main(): Promise<void> {
+   const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {
+     updateJournal?.state(state)
+     updateState = state
++    if (state.phase === 'installing' || state.phase === 'downloading' || state.phase === 'verifying') deployment?.cancel()
+     mandatoryUI?.sync()
+     for (const window of BrowserWindow.getAllWindows()) {
+       window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(state))
+@@ -980,12 +1048,11 @@ async function main(): Promise<void> {
+     const window = mainWindow
+     if (window === undefined || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
+       || typeof next !== 'string') return
+-    const current = resolveDesktopStartupLocale(next, systemLanguages)
++    const current = resolveDesktopStartupLocale(next, systemLanguages, localMac)
+     writeDesktopLocaleCache(app.getPath('userData'), current.id)
+     if (current.id === locale.id) return
+     locale = current
+     platformView.notifyLocaleChanged()
+-    windowsLanguage = locale.id
+     refreshApplicationMenu()
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesChannelGet, (event) => {
+@@ -1063,6 +1130,11 @@ async function main(): Promise<void> {
+     return window !== undefined && !window.isDestroyed() && event.sender === window.webContents
+       && event.senderFrame === window.webContents.mainFrame && event.senderFrame.url.startsWith(`${SCHEME}://app/`)
+   }
++  if (dock !== undefined) ipcMain.on(DESKTOP_IPC.dockUnreadCount, (event, count: unknown) => {
++    if (!fromProductDocument(event) || backend.host === undefined || isQuitting()
++      || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return
++    setDockUnreadCount(count)
++  })
+   ipcMain.on(DESKTOP_IPC.onboardingActive, (event, active: unknown) => {
+     const window = mainWindow
+     if (window === undefined || !fromProductDocument(event) || typeof active !== 'boolean') return
+@@ -1285,7 +1357,7 @@ async function main(): Promise<void> {
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+     : join(process.resourcesPath, 'icon.png')
+   app.setAboutPanelOptions({
+-    applicationName: 'DeepSeek Harness',
++    applicationName: locale.messages.aboutProduct,
+     applicationVersion: app.getVersion(),
+     // The release has no separate build number; omit Electron's bundle version.
+     version: '',
+@@ -1296,6 +1368,7 @@ async function main(): Promise<void> {
+   // its standard menus and application hide commands declared explicitly.
+   // Keep app.name stable: Electron derives its default userData directory from it.
+   const darwin = process.platform === 'darwin'
++  const applicationLabel = localMac ? LOCAL_MAC_BRAND : app.name
+   // A copy of Electron 44's macOS Edit menu that binds Paste and Match Style to Shift+Command+V
+   // (#7782) and keeps Electron's Option+Shift+Command+V as a hidden alias.
+   const macEditMenu = (messages: DesktopMessages): MenuItemConstructorOptions => ({ role: 'editMenu', submenu: [
+@@ -1322,11 +1395,12 @@ async function main(): Promise<void> {
+   const platformMenus = (): MenuItemConstructorOptions[] => darwin
+     ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), { role: 'windowMenu' }]
+     : [{ role: 'editMenu' }]
+-  const hideCommands: MenuItemConstructorOptions[] = darwin
+-    ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
+-      { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
+-      { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
++  const hideCommands = (messages: DesktopMessages): MenuItemConstructorOptions[] => darwin
++    ? [{ role: 'hide', label: messages.hideApplication },
++      { role: 'hideOthers', label: messages.hideOtherApplications },
++      { role: 'unhide', label: messages.showAllApplications }, { type: 'separator' }]
+     : []
++  const startupMessages = locale.messages
+   const quitMenuItem = (): MenuItemConstructorOptions => {
+     const { messages } = currentDesktopLocale()
+     switch (process.platform) {
+@@ -1360,7 +1434,7 @@ async function main(): Promise<void> {
+     ] : [],
+     { role: 'toggleDevTools', label: currentDesktopLocale().messages.toggleDevToolsMenu },
+     { type: 'separator' },
+-    ...hideCommands,
++    ...hideCommands(localMac ? locale.messages : startupMessages),
+     quitMenuItem(),
+   ]
+   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
+@@ -1374,7 +1448,7 @@ async function main(): Promise<void> {
+       // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
+       if (process.platform === 'linux') return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
+       return [{
+-        label: darwin ? app.name : currentDesktopLocale().messages.application,
++        label: darwin ? applicationLabel : currentDesktopLocale().messages.application,
+         submenu: [...applicationItems(), devToolsF12Shortcut],
+       }, ...platformMenus()]
+     }
+@@ -1559,6 +1633,7 @@ async function main(): Promise<void> {
+     window.on('closed', () => {
+       if (mainWindow !== window) return
+       mainWindow = undefined
++      setDockUnreadCount(0)
+       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
+     })
+     window.webContents.on('console-message', (details) => {
+@@ -1576,9 +1651,11 @@ async function main(): Promise<void> {
+     // Only a committed cross-document navigation replaces the document; cancelled, intercepted, and same-document
+     // navigations keep its textures.
+     window.webContents.on('did-navigate', () => {
++      if (mainWindow === window) setDockUnreadCount(0)
+       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup after navigation failed', error) })
+     })
+     window.webContents.on('render-process-gone', (_event, details) => {
++      if (mainWindow === window) setDockUnreadCount(0)
+       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
+       navigation = undefined
+       if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
+@@ -1680,9 +1757,8 @@ async function main(): Promise<void> {
+     const state = await readWelcomeState()
+     if (isQuitting() || backend.state.phase !== 'ready') return
+     nativeTheme.themeSource = state.themePreference
+-    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
++    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages, localMac)
+     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
+-    windowsLanguage = locale.id
+     refreshApplicationMenu()
+     if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
+       // A later login must retain its own activation policy instead of replaying startup focus.
+@@ -1740,30 +1816,41 @@ async function main(): Promise<void> {
+     if (process.platform !== 'darwin') app.quit()
+   })
+   if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { sessionEnding = true })
+-  const finishQuit = (): void => {
++  const finishQuit = (): Promise<void> => {
+     quitting = true
+     shuttingDown = true
+-    updateJournal?.action('quit-requested')
+-    quitConfirmation.dispose()
+-    backgroundNotice?.dispose()
+-    tray?.dispose()
+-    stopAccount?.()
+-    if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
+-    if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
+-    updateSchedule.dispose()
+-    updateDialog.dispose()
+-    mandatoryUI?.dispose()
+-    void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
+-      backend.close().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
+-        await operationJournal?.drain(500)
+-        throw error
+-      }),
+-      platformView.dispose(),
+-      disposeFileDrag(),
+-    ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
++    const closeWindows = (): void => {
++      updateJournal?.action('quit-requested')
++      quitConfirmation.dispose()
++      backgroundNotice?.dispose()
++      tray?.dispose()
++      if (!deploying) stopAccount?.()
++      if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
++      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
++      updateSchedule.dispose()
++      updateDialog.dispose()
++      mandatoryUI?.dispose()
++    }
++    const drain = async (): Promise<void> => {
++      const drained = await operationJournal?.drain(500)
++      if (deploying && drained === false) throw new HarnessError('Desktop operation journal did not drain', 'DESKTOP_DEPLOYMENT_CLEANUP')
++    }
++    if (deploying) {
++      return cleanupDeployment('parallel', closeWindows, stopOperationReports,
++        () => cleanupDeployment('serial', () => mandatoryPolicy?.dispose(), () => policyAuth?.dispose()),
++        () => cleanupDeployment('serial', () => backend.close(), drain),
++        () => platformView.dispose(), disposeFileDrag)
++    }
++    closeWindows()
++    const cleanups = [stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
++      backend.close().then(drain, async (error: unknown) => { await drain(); throw error }), platformView.dispose(), disposeFileDrag()]
++    if (deployment) cleanups.push(deployment.close())
++    return Promise.all(cleanups.map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
+       .then(() => { app.quit() })
+   }
+   app.on('before-quit', (event) => {
++    if (deploying) { event.preventDefault(); return }
++    deployment?.cancel()
+     if (shellInstallerOwnsQuit) {
+       shuttingDown = true
+       quitConfirmation.dispose()
+@@ -1778,14 +1865,14 @@ async function main(): Promise<void> {
+     }
+     if (quitting) return
+     event.preventDefault()
+-    if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
++    if (skipQuitConfirmation || sessionEnding) { void finishQuit(); return }
+     void quitConfirmation.confirm().then((approved) => {
+       if (quitting || shellInstallerOwnsQuit) return
+-      if (approved) { finishQuit(); return }
++      if (approved) { void finishQuit(); return }
+       // Keep a live Linux welcome window hidden or minimized when a tray quit is cancelled.
+       if (process.platform === 'linux' && welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) return
+       if (!enteredWorkspace && !recovery.active) void showWelcome().catch((error: unknown) => { reportFatal(error, 'main') })
+-    }).catch((error: unknown) => { console.error(error); if (!quitting && !shellInstallerOwnsQuit) finishQuit() })
++    }).catch((error: unknown) => { console.error(error); if (!quitting && !shellInstallerOwnsQuit) void finishQuit() })
+   })
+ 
+   mainWindow = createMainWindow()
+@@ -1836,6 +1923,34 @@ async function main(): Promise<void> {
+       if (app.isPackaged && state.error === 'authentication-required' && !isQuitting()) queuePolicyAuthentication()
+     }).catch((error: unknown) => { console.error(error) })
+   }
++  if (localMac
++    && 'dshBuildDirty' in manifest && manifest.dshBuildDirty === false && 'version' in manifest && typeof manifest.version === 'string'
++    && 'dshBuildCommit' in manifest && typeof manifest.dshBuildCommit === 'string' && /^[0-9a-f]{40}$/u.test(manifest.dshBuildCommit)) {
++    const home = app.getPath('home')
++    const contents = join(home, 'Applications', LOCAL_MAC_APP, 'Contents')
++    if (process.execPath === join(contents, 'MacOS', LOCAL_MAC_EXECUTABLE) && app.getAppPath() === join(contents, 'Resources', 'app.asar')
++      && resolveDshHome() === join(home, '.dsh')) {
++      deployment = await startLocalDeployment({
++        home: resolveDshHome(), version: manifest.version, commit: manifest.dshBuildCommit,
++        host() {
++          const host = backend.host
++          const hostPid = host?.hostPid
++          if (quitting || shuttingDown || recovery.active || sessionEnding || quitConfirmation.busy
++            || shellInstallerOwnsQuit || requireCleanStop || promptOperation || isMandatory() || updateDialog.isOpen
++            || updateState.phase === 'installing' || updateState.phase === 'downloading' || updateState.phase === 'verifying') return undefined
++          if (backend.state.phase === 'starting') return 'starting'
++          if (!host || !hostPid || !hostUrl) return undefined
++          const port = Number(new URL(hostUrl).port)
++          if (!port) return undefined
++          return { hostPid, port, approve: host.approve, check: host.check }
++        },
++        quit() { deploying = true; return finishQuit() },
++        exit() { deploying = false; app.quit() },
++      }).catch((error: unknown) => { console.error('Local Dev deployment unavailable; use manual installation', error); return undefined })
++      if (isQuitting()) { await deployment?.close(); return }
++      app.once('will-quit', () => { void deployment?.close().catch(console.error) })
++    }
++  }
+   automaticCheck()
+   await reconcileBackend().catch(() => undefined)
+   // Window lifecycle callbacks run while backend startup is pending.
+diff --git a/apps/desktop/src/preload-app.ts b/apps/desktop/src/preload-app.ts
+index 35415601f67d6bf1111818aec458e7df9357110b..9aadd5b900053abc4f95ffea727a8acb840d9cfa 100644
+--- a/apps/desktop/src/preload-app.ts
++++ b/apps/desktop/src/preload-app.ts
+@@ -35,6 +35,9 @@ function createProductApi(): DshDesktopProductApi {
+       }) },
+     },
+     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
++    ...(process.platform === 'darwin' ? {
++      setDockUnreadCount: (count: number): void => { ipcRenderer.send(DESKTOP_IPC.dockUnreadCount, count) },
++    } : {}),
+     keyboard: {
+       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
+       subscribe: (listener) => {
+diff --git a/apps/desktop/src/preload-welcome.ts b/apps/desktop/src/preload-welcome.ts
+index 4b011c30d67bcd92d318a2ae24e60c4d624c1a6e..510b70cfcd81ee13393612546f3f87c04aaf7488 100644
+--- a/apps/desktop/src/preload-welcome.ts
++++ b/apps/desktop/src/preload-welcome.ts
+@@ -11,7 +11,7 @@ const locale = process.argv.find(argument => argument.startsWith(prefix))?.slice
+ if (locale === undefined) throw new Error('desktop welcome: missing window locale')
+ if (process.platform === 'linux') installLinuxCaption(locale)
+ const api: WelcomeApi = {
+-  ...resolveDesktopLocale(locale),
++  ...resolveDesktopLocale(locale, process.platform === 'darwin' && process.argv.includes('--dsh-welcome-local-mac')),
+   analytics: async (eventName, attributes) => {
+     if (await api.analyticsEnabled()) await ipcRenderer.invoke(WELCOME_IPC.analytics, eventName, attributes)
+   },
+diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
+index 44106e83f13c7c8b817b5e22fb0a3cca97ba4b89..adde13b0cb047e4c586487cbe6735baaf035a063 100644
+--- a/apps/desktop/src/quit-confirmation.ts
++++ b/apps/desktop/src/quit-confirmation.ts
+@@ -42,6 +42,9 @@ export class DesktopQuitConfirmation {
+   /** @param options - Locale, inspection, and native dialog collaborators. */
+   constructor(private readonly options: DesktopQuitConfirmationOptions) {}
+ 
++  /** An ordinary quit owns the decision from inspection through the native reply. */
++  get busy(): boolean { return this.pending !== undefined }
++
+   /**
+    * Decide whether the quit may proceed. The inspection runs once per decision; work that starts or ends
+    * while the confirmation is open does not change its copy, and approval never re-inspects.
+diff --git a/apps/desktop/src/welcome-window.ts b/apps/desktop/src/welcome-window.ts
+index 821e7450071c8347fabdbc232b9198760c7a7842..7b4f20fc6495031a3ab5aaaee9d1fc60ef1763c9 100644
+--- a/apps/desktop/src/welcome-window.ts
++++ b/apps/desktop/src/welcome-window.ts
+@@ -11,7 +11,7 @@ import { WELCOME_IPC, type WelcomeOperations } from './welcome-api.ts'
+  * Resolve the fixed-size welcome window's native material and controls.
+  * @param platform - operating system hosting Electron.
+  * @param locale - shell-owned localized copy.
+- * @returns sandboxed window options with a locale-only preload.
++ * @returns sandboxed window options with shell-selected language and branding.
+  */
+ export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopLocale): BrowserWindowConstructorOptions {
+   return {
+@@ -39,7 +39,7 @@ export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopL
+     } as const : {}),
+     webPreferences: {
+       preload: fileURLToPath(new URL('./preload-welcome.cjs', import.meta.url)),
+-      additionalArguments: [`--dsh-welcome-locale=${locale.id}`],
++      additionalArguments: [`--dsh-welcome-locale=${locale.id}`, ...locale.localMac ? ['--dsh-welcome-local-mac'] : []],
+       nodeIntegration: false,
+       contextIsolation: true,
+       sandbox: true,
+diff --git a/apps/desktop/tsconfig.client.json b/apps/desktop/tsconfig.client.json
+index 3c0a7d5ebb951636ef6808a41c9ff4596c5bec6c..a1f154a205e089a00c5ae18771a42f3a6aaac5e6 100644
+--- a/apps/desktop/tsconfig.client.json
++++ b/apps/desktop/tsconfig.client.json
+@@ -7,6 +7,7 @@
+   "include": [
+     "src/client",
+     "src/welcome-api.ts",
++    "src/local-mac.ts",
+     "src/locale.ts"
+   ],
+   "references": [

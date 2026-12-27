@@ -1,0 +1,998 @@
+diff --git a/packages/extensions/cordis-client-runner/src/client/api-catalog.ts b/packages/extensions/cordis-client-runner/src/client/api-catalog.ts
+index 6c0194ceef070454ac2982b2de4f1cece5f23a4e..256238ce96994e2e85b2acaed7b4f4e832fbd1da 100644
+--- a/packages/extensions/cordis-client-runner/src/client/api-catalog.ts
++++ b/packages/extensions/cordis-client-runner/src/client/api-catalog.ts
+@@ -400,9 +400,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+     description: 'Workspace Controller\'s Client service face.',
+     methods: [
+       {
+-        signature: 'create(input: { path: string }): Promise<WorkspaceView>',
++        signature: 'create(input: WorkspaceCreateRequest): Promise<WorkspaceView>',
+         description: 'Register an existing path as a Workspace.',
+-        parameters: [{ name: 'input', description: 'Host create payload.' }],
++        parameters: [{ name: 'input', description: 'Directory path and optional initial title for a new registration.' }],
+         returns: 'the created or idempotently resolved Workspace.',
+       },
+       {
+@@ -969,7 +969,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SessionRetainOptions',
+-    declaration: 'export interface SessionRetainOptions {\n    readonly source: SessionReferenceSource;\n    readonly connection?: boolean | undefined;\n    readonly facets?: Readonly<Partial<Record<SessionRetainFacet, true>>> | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
++    declaration: 'export interface SessionRetainOptions {\n    readonly source: SessionReferenceSource;\n    readonly connection?: boolean | undefined;\n    readonly activate?: boolean | undefined;\n    readonly facets?: Readonly<Partial<Record<SessionRetainFacet, true>>> | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+   },
+   {
+     name: 'SessionSearchArchived',
+@@ -1123,6 +1123,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'UseFactorySlot',
+     declaration: 'export type UseFactorySlot<F extends keyof SlotFactoryMap & string> = <N extends FactoryLocalNameOf<F>>(name: N, fallback: FactoryLocalComponent<F, N>) => SlotComponent<FactoryLocalInputPropsOf<F, N>>;',
+   },
++  {
++    name: 'WorkspaceCreateRequest',
++    declaration: 'export interface WorkspaceCreateRequest {\n    readonly path: string;\n    readonly title?: string;\n}',
++  },
+   {
+     name: 'WorkspaceView',
+     declaration: 'export interface WorkspaceView {\n    readonly workspaceId: WorkspaceId;\n    readonly defaultEnvironmentId: EnvironmentId;\n    readonly path: string;\n    readonly title: string;\n    readonly sessionIds: readonly SessionId[];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
+diff --git a/packages/extensions/cordis-client-runner/src/client/slot-catalog.ts b/packages/extensions/cordis-client-runner/src/client/slot-catalog.ts
+index 8b799ff51f9207d16d4df39a261dfa720efcee49..ce192d0a1ce5ef8941a00106a48ab816a35ffa2a 100644
+--- a/packages/extensions/cordis-client-runner/src/client/slot-catalog.ts
++++ b/packages/extensions/cordis-client-runner/src/client/slot-catalog.ts
+@@ -1760,7 +1760,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'shadows-shipped-ui',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.hero.workspace.directoryFlow\', () => ctx.slots.register(\n      { name: \'conversation.hero.workspace.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:135',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:177',
+   },
+   {
+     key: 'conversation.hero.workspace.mark',
+@@ -2230,6 +2230,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     declaredBy: 'an entry in \'conversation.input.model\' (client-ui-model-selection), so it exists while that entry is mounted',
+     occupants: [
+       'client-ui-agent-team TeamModeToggle id \'agent-team\'',
++      'client-ui-model-selection ModelSpeedOption',
+     ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.input.model.options\', () => ctx.slots.register(\n      { name: \'conversation.input.model.options\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+@@ -2285,6 +2286,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     declaredBy: 'an entry in \'conversation.input.model\' (client-ui-model-selection), so it exists while that entry is mounted',
+     occupants: [
+       'client-ui-agent-team TeamModePane key \'agent-team\'',
++      'client-ui-model-selection ModelSpeedPane',
+     ],
+     replaceRisk: 'shadows-shipped-ui',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.input.model.pane\', () => ctx.slots.register(\n      { name: \'conversation.input.model.pane\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+@@ -2670,7 +2672,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     hookContext: '',
+     slotInject: '',
+     declaredBy: 'an entry in \'conversation.composer.bar\' (client-ui-conversation), so it exists while that entry is mounted',
+-    occupants: [],
++    occupants: [
++      'client-ui-model-selection ModelSpeedIndicator',
++    ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.input.right\', () => ctx.slots.register(\n      { name: \'conversation.input.right\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+     source: 'packages/client/ui-conversation/src/client/contract/slots.ts:374',
+@@ -6636,7 +6640,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     doc: 'The whole left column. OCCUPIED by ui-sidebar\'s SidebarRoot, which\ndeclares the workspace and settings seats inside it — registering here\nreplaces the navigation column outright rather than adding to it, and\nthe seats it declares disappear with it. To add something to the\nsidebar, register into one of those inner seats instead.\n\nThe occupant receives the frame\'s collapsed state, width and drawer mode.\nDrawer content stays mounted while hidden; other browser columns retain\na compact control rail while collapsed.',
+     registerOptions: [],
+     ownerProps: [
+-      '/** Sidebar owner share: live column state from the frame\'s concession solve. */\nexport interface SidebarOwnerProps {\n  /** True when closed; a drawer is hidden, while other browser columns retain a rail. */\n  collapsed: boolean\n  /** Rendered sidebar width in px; a hidden drawer retains its expanded width. */\n  width: number\n  /** Present the retained sidebar content as an overlay drawer. */\n  drawer: boolean\n  /**\n   * True while the frame eases its column tracks after a collapse, expand, or fold change, and false during a\n   * resize drag or a viewport change; a sidebar that sets its own width eases it on the same curve meanwhile.\n   */\n  animating: boolean\n}',
++      '/** Sidebar geometry and presentation. The macOS column publishes its closed state immediately. */\nexport interface SidebarOwnerProps {\n  /** True when the content should enter its closed presentation. */\n  collapsed: boolean\n  /** Layout width in px; a hidden drawer retains its expanded width. */\n  width: number\n  /** Present the retained sidebar content as an overlay drawer. */\n  drawer: boolean\n  /**\n   * Whether to ease the content width on the frame\'s curve. False during resize drags or viewport changes.\n   */\n  animating: boolean\n}',
+     ],
+     ownerPropsReferences: [],
+     standardProps: [
+@@ -8101,7 +8105,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.hover\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.hover\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:220',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:259',
+   },
+   {
+     key: 'sidebar.session.row.leading',
+@@ -8162,14 +8166,14 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.leading\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.leading\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:206',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:244',
+   },
+   {
+     key: 'sidebar.session.row.trailing',
+     kind: 'list',
+     scope: 'root',
+-    summary: 'Non-interactive icons after the row\'s time label, before its pin marker, in ascending `order`.',
+-    doc: 'Non-interactive icons after the row\'s time label, before its pin marker,\nin ascending `order`. On hover-capable devices, hidden while the row is\nhovered, has keyboard focus on itself or its actions, or has an open menu.\nHoverless devices keep the icons beside the menu trigger. Blank Sessions\nomit the slot. Occupants address their own data by Session id; they must not\nbind or retain the Session.',
++    summary: 'Non-interactive icons after the row\'s pending-interaction label, before its pin marker, in ascending `order`.',
++    doc: 'Non-interactive icons after the row\'s pending-interaction label, before\nits pin marker, in ascending `order`. On hover-capable devices, hidden\nwhile the row is hovered, has keyboard focus on itself or its actions, or\nhas an open menu. Hoverless devices keep the icons beside the menu\ntrigger. Search results keep the icons beside the title, including for archived\nresults. Blank Sessions omit the slot. Occupants address their own data\nby Session id; they must not bind or retain the Session.',
+     registerOptions: [
+       {
+         name: 'id',
+@@ -8222,7 +8226,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.trailing\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.trailing\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:215',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:254',
+   },
+   {
+     key: 'sidebar.settings',
+@@ -8300,6 +8304,62 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.toggle.badge\', () => ctx.slots.register(\n      { name: \'sidebar.toggle.badge\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+     source: 'packages/client/ui-sidebar/src/client/contract/slots.ts:37',
+   },
++  {
++    key: 'sidebar.workspace.row.trailing',
++    kind: 'list',
++    scope: 'root',
++    summary: 'Non-interactive icons after the Workspace title, before the row\'s actions.',
++    doc: 'Non-interactive icons after the Workspace title, before the row\'s actions.',
++    registerOptions: [
++      {
++        name: 'id',
++        requirement: 'required',
++        type: 'string',
++        doc: 'Your cell key. Use an id of your own: a fresh id is added beside the shipped entries, while reusing a shipped id puts you in THAT cell and replaces it. Owners that filter by id address you by it.',
++      },
++      {
++        name: 'order',
++        requirement: 'optional',
++        type: 'number',
++        doc: 'Position among the entries, ascending (default 0).',
++      },
++      {
++        name: 'label',
++        requirement: 'optional',
++        type: 'string | (() => string)',
++        doc: 'Display text where the owner projects one (nav rows, tabs). A thunk is re-read on every projection, so localized text follows the active locale without re-registering.',
++      },
++    ],
++    ownerProps: [
++      '/** Identifies the Workspace that owns the trailing decoration. */\nexport interface WorkspaceRowTrailingOwnerProps {\n  readonly workspaceId: WorkspaceId\n}',
++    ],
++    ownerPropsReferences: [],
++    standardProps: [
++      'useRemoteAccess: (action: RemoteEndpoint) => boolean',
++      'useResource: UseResource',
++      'useContextMenu: UseContextMenu',
++      'useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>',
++      'usePanelInfo: UsePanelInfo',
++      'useDocumentPortal: () => FC<DocumentPortalProps>',
++      'useDocumentViewport: () => DocumentViewport',
++      'useMediaQuery: (query: string) => boolean',
++      'useMobile: () => boolean',
++      'useSessionStatus: UseSessionStatus',
++      'useSessions: UseSessions',
++      'useSessionRetainInfo: UseSessionRetainInfo',
++      'useSessionAccess: (sessionId: SessionId, action: RemoteEndpoint) => boolean',
++      'useTheme: SnapshotSelectorHook<ThemeSnapshot>',
++      'useWorkspaceAccess: (workspaceId: WorkspaceId, action: RemoteEndpoint) => boolean',
++    ],
++    keyDomain: '',
++    hookContext: '',
++    slotInject: '',
++    declaredBy: 'an entry in \'sidebar.workspaces\' (client-ui-workspace), so it exists while that entry is mounted',
++    occupants: [],
++    replaceRisk: 'none',
++    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspace.row.trailing\', () => ctx.slots.register(\n      { name: \'sidebar.workspace.row.trailing\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:170',
++  },
+   {
+     key: 'sidebar.workspaces',
+     kind: 'single',
+@@ -8376,14 +8436,14 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'shadows-shipped-ui',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.directoryFlow\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:137',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:179',
+   },
+   {
+     key: 'sidebar.workspaces.header.action',
+     kind: 'list',
+     scope: 'root',
+     summary: 'Actions in the header of the sidebar\'s browsing region, immediately after its "Add workspace" button: one more way to add a workspace, such as a folder that is not picked on this machine.',
+-    doc: 'Actions in the header of the sidebar\'s browsing region, immediately after its "Add workspace" button: one\nmore way to add a workspace, such as a folder that is not picked on this machine. An entry owns its control\nand every dialog it opens, and adds a workspace through `addWorkspace` of its owner props. It renders one\nbutton and nothing else in the header: the shared `Button` holding a 16px icon, with an `aria-label`, inside\nthe shared `Tooltip` (`side="bottom"`, `delayMs={500}`, `portal`), disabled while `busy`. The header gives\nthe button the size, color, hover fill, and focus ring of its own buttons. An entry\'s dialogs leave the\nheader through a portal. An entry does not create a Workspace or open a Session by another route, which\nwould skip the region\'s busy state and error dialog.\n\nThe header has room for one action: beside it the section\'s label keeps the 45% of the header it is limited\nto. Each further action takes 32px from the label, which shortens to an ellipsis. At the narrowest sidebar,\n264px, two actions leave the label 76px, three 44px, and four 12px; a fifth does not fit the header.\n\nThe wide sidebar renders the list, and hides it with the header\'s own buttons while the search is expanded;\nthe collapsed rail does not render it. While no entry is registered the header\'s markup is the one it has\nwithout this list, and while no entry renders content the header is laid out as it is without the list.',
++    doc: 'Actions in the header of the sidebar\'s browsing region, immediately after its "Add workspace" button: one\nmore way to add a workspace, such as a folder that is not picked on this machine. An entry owns its control\nand every dialog it opens, and adds a workspace through `addWorkspace` of its owner props. It renders one\nbutton and nothing else in the header: the shared `Button` holding a 16px icon, with an `aria-label`, inside\nthe shared `Tooltip` (`side="bottom"`, `delayMs={500}`, `portal`), disabled while `busy`. The header gives\nthe button the size, color, hover fill, and focus ring of its own buttons. An entry\'s dialogs leave the\nheader through a portal. An entry does not create a Workspace or open a Session by another route, which\nwould skip the region\'s busy state and error dialog.\n\nOnly the wide Projects header renders this list. Search results hide it with the section. Each visible\naction uses 28px and a 4px gap; the section label shortens to an ellipsis when space is tight. An empty\nlist, or one whose entries render nothing, takes no room.',
+     registerOptions: [
+       {
+         name: 'id',
+@@ -8434,7 +8494,65 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    // import { Button, IconFolderOpenOutlineRegular, Tooltip } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\n    const label = \'Add a shared folder\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.header.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.header.action\', id: \'add-shared-folder\', order: 100 },\n      ({ busy, addWorkspace }) => React.createElement(\n        Tooltip,\n        { label, side: \'bottom\', delayMs: 500, portal: true },\n        React.createElement(\n          Button,\n          {\n            \'aria-label\': label,\n            \'disabled\': busy,\n            \'onClick\': () => { void addWorkspace(\'/srv/shared\') },\n          },\n          React.createElement(IconFolderOpenOutlineRegular, { size: 16 }),\n        ),\n      ),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:180',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:218',
++  },
++  {
++    key: 'sidebar.workspaces.section.menu.item',
++    kind: 'list',
++    scope: 'root',
++    summary: 'MenuItemButton rows after the section\'s view options.',
++    doc: 'MenuItemButton rows after the section\'s view options. Call close when selecting a row.',
++    registerOptions: [
++      {
++        name: 'id',
++        requirement: 'required',
++        type: 'string',
++        doc: 'Your cell key. Use an id of your own: a fresh id is added beside the shipped entries, while reusing a shipped id puts you in THAT cell and replaces it. Owners that filter by id address you by it.',
++      },
++      {
++        name: 'order',
++        requirement: 'optional',
++        type: 'number',
++        doc: 'Position among the entries, ascending (default 0).',
++      },
++      {
++        name: 'label',
++        requirement: 'optional',
++        type: 'string | (() => string)',
++        doc: 'Display text where the owner projects one (nav rows, tabs). A thunk is re-read on every projection, so localized text follows the active locale without re-registering.',
++      },
++    ],
++    ownerProps: [
++      '/** Inputs supplied to one Workspace section\'s view menu. */\nexport interface WorkspaceSectionMenuOwnerProps {\n  /** The section whose options are open. */\n  readonly section: WorkspaceSection\n  /** Dismiss this menu when selecting an action. */\n  readonly close: () => void\n}',
++    ],
++    ownerPropsReferences: [
++      'WorkspaceSection',
++    ],
++    standardProps: [
++      'useRemoteAccess: (action: RemoteEndpoint) => boolean',
++      'useResource: UseResource',
++      'useContextMenu: UseContextMenu',
++      'useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>',
++      'usePanelInfo: UsePanelInfo',
++      'useDocumentPortal: () => FC<DocumentPortalProps>',
++      'useDocumentViewport: () => DocumentViewport',
++      'useMediaQuery: (query: string) => boolean',
++      'useMobile: () => boolean',
++      'useSessionStatus: UseSessionStatus',
++      'useSessions: UseSessions',
++      'useSessionRetainInfo: UseSessionRetainInfo',
++      'useSessionAccess: (sessionId: SessionId, action: RemoteEndpoint) => boolean',
++      'useTheme: SnapshotSelectorHook<ThemeSnapshot>',
++      'useWorkspaceAccess: (workspaceId: WorkspaceId, action: RemoteEndpoint) => boolean',
++    ],
++    keyDomain: '',
++    hookContext: '',
++    slotInject: '',
++    declaredBy: 'an entry in \'sidebar.workspaces\' (client-ui-workspace), so it exists while that entry is mounted',
++    occupants: [],
++    replaceRisk: 'none',
++    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.section.menu.item\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.section.menu.item\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:163',
+   },
+   {
+     key: 'sidebar.workspaces.session.menu.item',
+@@ -8492,14 +8610,14 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     occupants: [],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    const copyLabel = \'Copy session title\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.session.menu.item\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.menu.item\', id: \'copy-session-title\', order: 500 },\n      ({ displayTitle, useMenuOpenState }) => {\n        const [, setMenuOpen] = useMenuOpenState()\n        return React.createElement(\n          \'button\',\n          {\n            type: \'button\', role: \'menuitem\',\n            onClick: () => { setMenuOpen(false); void navigator.clipboard.writeText(displayTitle) },\n          },\n          copyLabel,\n        )\n      },\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:250',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:289',
+   },
+   {
+     key: 'sidebar.workspaces.session.row.action',
+     kind: 'list',
+     scope: 'root',
+-    summary: 'The hover buttons at the end of one Session row, in ascending `order`, after the "..." menu trigger.',
+-    doc: 'The hover buttons at the end of one Session row, in ascending `order`,\nafter the "..." menu trigger. ui-workspace registers `archive` (100) and\n`pin` (200) here. An entry renders one icon button (or nothing, when its\naction does not apply to the row) and owns the action it performs. Clicks\ninside the strip stay in the strip, so the button needs no propagation\nhandling to keep the row from opening. Hoverless devices hide this slot;\ncontribute the action to the menu list as well for touch access.',
++    summary: 'The hover buttons at the end of one Session row, in ascending `order`.',
++    doc: 'The hover buttons at the end of one Session row, in ascending `order`.\nui-workspace registers `archive` (100) and\n`pin` (200) here. An entry renders one icon button (or nothing, when its\naction does not apply to the row) and owns the action it performs. Clicks\ninside the strip stay in the strip, so the button needs no propagation\nhandling to keep the row from opening. Hoverless devices show only Unpin\nbeside More; contribute other actions to the menu as well for touch access.',
+     registerOptions: [
+       {
+         name: 'id',
+@@ -8553,7 +8671,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'none',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.session.row.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.row.action\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:269',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:308',
+   },
+   {
+     key: 'sidechat.conversation',
+@@ -8877,7 +8995,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'shadows-shipped-ui',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.dialogs.directoryFlow\', () => ctx.slots.register(\n      { name: \'workspace.dialogs.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:196',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:234',
+   },
+   {
+     key: 'workspace.picker.directoryFlow',
+@@ -8916,7 +9034,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+     ],
+     replaceRisk: 'shadows-shipped-ui',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.picker.directoryFlow\', () => ctx.slots.register(\n      { name: \'workspace.picker.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:188',
++    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:226',
+   },
+   {
+     key: 'workspace.toast',
+@@ -8953,7 +9071,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+       'useTheme: SnapshotSelectorHook<ThemeSnapshot>',
+       'useWorkspaceAccess: (workspaceId: WorkspaceId, action: RemoteEndpoint) => boolean',
+     ],
+-    keyDomain: 'fixed by the owner\'s key table { [K in ToastKind]: ToastNotice<K> }, already taken: archivedNotOpenable, createFailed, defaultWorkspaceFailed, forkRequiresOpen, pinFailed, readingFailed, sessionIdCopied, sessionIdCopyFailed, shortcutForkFailed, unpinFailed, workspaceSessionsActive, workspaceSessionsArchiveFailed',
++    keyDomain: 'fixed by the owner\'s key table { [K in ToastKind]: ToastNotice<K> }, already taken: archivedNotOpenable, createFailed, defaultWorkspaceFailed, forkRequiresOpen, pinFailed, readingFailed, sessionIdCopied, sessionIdCopyFailed, shortcutForkFailed, taskDayArchiveFailed, taskDayArchived, unpinFailed, workspaceSessionsActive, workspaceSessionsArchiveFailed',
+     hookContext: '',
+     slotInject: '',
+     declaredBy: 'an entry in \'shell.overlay\' (client-ui-workspace), so it exists while that entry is mounted',
+@@ -8971,6 +9089,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
+       'client-ui-workspace ArchiveToastEntry',
+       'client-ui-workspace ToastEntry<PropsRuntime<\'workspace.toast\', \'workspaceSess… key \'workspaceSessionsActive\'',
+       'client-ui-workspace ToastEntry<PropsRuntime<\'workspace.toast\', \'workspaceSess… key \'workspaceSessionsArchiveFailed\'',
++      'client-ui-workspace ToastEntry<PropsRuntime<\'workspace.toast\', \'taskDayArchiv… key \'taskDayArchived\'',
++      'client-ui-workspace ToastEntry<PropsRuntime<\'workspace.toast\', \'taskDayArchiv… key \'taskDayArchiveFailed\'',
+     ],
+     replaceRisk: 'shadows-shipped-ui',
+     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.toast\', () => ctx.slots.register(\n      { name: \'workspace.toast\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+diff --git a/packages/extensions/cordis-host-runner/src/api-catalog.ts b/packages/extensions/cordis-host-runner/src/api-catalog.ts
+index 9cc69e7fcf386a70cb151fe5766e952f42450299..dd4d56cefae926974b10e2f57c7751e6db302e51 100644
+--- a/packages/extensions/cordis-host-runner/src/api-catalog.ts
++++ b/packages/extensions/cordis-host-runner/src/api-catalog.ts
+@@ -131,8 +131,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         returns: 'a detached provider, model, and optional reasoning selection.',
+       },
+       {
+-        signature: 'async saveSelection(next: ModelSelection): Promise<void>',
+-        description: 'Save the complete default model selection. A deployment without a configuration editor keeps its composition entry. Saves commit in submission order; a failed save rejects its caller without blocking later saves.',
++        signature: 'speedFor(route: Pick<ModelSelection, \'provider\' | \'model\'>): ModelSpeed | undefined',
++        description: 'Read a model’s speed preference independently of the default route.',
++        parameters: [{ name: 'route', description: 'provider and provider-owned model id.' }],
++        returns: 'the saved acceleration tier, or undefined for Standard.',
++      },
++      {
++        signature: 'saveSpeed(route: Pick<ModelSelection, \'provider\' | \'model\'>, speed: ModelSpeed): Promise<void>',
++        description: 'Save a speed without changing the default model or effort. Standard removes the override.',
++        parameters: [{ name: 'route', description: 'provider and provider-owned model id.' }, { name: 'speed', description: 'validated user selection.' }],
++        returns: 'fulfillment after the optional profile write settles.',
++      },
++      {
++        signature: 'saveSelection(next: ModelSelection): Promise<void>',
++        description: 'Save the default route and effort without replacing speed preferences. A deployment without a configuration editor keeps its composition entry. Saves commit in submission order; a failed save rejects its caller without blocking later saves.',
+         parameters: [{ name: 'next', description: 'resolved selection accepted by an entry point.' }],
+         returns: 'fulfillment after the optional profile write settles.',
+       },
+@@ -570,6 +582,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+       },
+     ],
+   },
++  {
++    key: 'authorizationController',
++    summary: 'Exposes each OAuth attempt only to its initiating owner stream.',
++    description: 'Exposes each OAuth attempt only to its initiating owner stream.',
++    methods: [
++      {
++        signature: '@Remote async describe(key: string): Promise<AuthorizationGrantStatus | undefined>',
++        description: 'Report opaque grant presence and whether this key has an attempt in progress.',
++        parameters: [{ name: 'key', description: 'joined credential key, in `<scope>/<id>` form.' }],
++        returns: 'status, or `undefined` if OAuth for this key is unavailable.',
++        throws: ['RemoteError for non-owners, invalid keys, or credential status failures.'],
++      },
++      {
++        signature: '@Remote({ mode: \'stream\' }) async *signIn(key: string, signal: AbortSignal): RemoteStream<AuthorizationFrame, AuthorizationAnswer>',
++        description: 'Start OAuth for a credential key. Only the initiating stream can answer prompts or withdraw this attempt. Once a credential commit is admitted, authorization waits for storage to settle instead of aborting the write.',
++        parameters: [{ name: 'key', description: 'joined credential key, in `<scope>/<id>` form.' }, { name: 'signal', description: 'lifetime of the Remote stream, including cancellation and disconnection.' }],
++        returns: 'notices, prompts, prompt withdrawals, and one terminal outcome on success or cancellation.',
++        throws: ['RemoteError for non-owners, invalid keys, unavailable or busy flows, invalid answers, or provider failures.'],
++      },
++      {
++        signature: '@Remote async signOut(key: string): Promise<void>',
++        description: 'Remove the locally stored grant for an OAuth-only flow. An absent grant is a no-op. Does not revoke the grant at its issuer or change settings or API-key credentials. Sign-in through this controller cannot start until the removal settles.',
++        parameters: [{ name: 'key', description: 'joined credential key, in `<scope>/<id>` form.' }],
++        throws: ['RemoteError for non-owners, invalid keys, unsupported credentials, busy keys, or storage failures.'],
++      },
++    ],
++  },
+   {
+     key: 'auxiliaryModel',
+     summary: 'Profile preferences and active declarations for auxiliary tasks.',
+@@ -3432,9 +3471,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+       },
+       {
+         signature: 'async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig>',
+-        description: 'Validate a conversation call config against its exact model capability and materialize adapter-configured defaults. Unsupported explicit efforts reject before provider I/O; no clamping or aliasing is performed. This standalone query does not bind a later dispatch; use prepareCall when logging and streaming must share one adapter registration.',
++        description: 'Validate a conversation call config against its exact model capability and materialize adapter-configured defaults. Unsupported explicit efforts reject before provider I/O. Missing or unsupported speeds resolve to Standard on models with accelerated tiers and are omitted on other models. This standalone query does not bind a later dispatch; use prepareCall when logging and streaming must share one adapter registration.',
+         parameters: [{ name: 'config', description: 'provider/model route and optional request controls.' }, { name: 'signal', description: 'optional cancellation for adapter-owned capability lookup.' }],
+-        returns: 'a detached config only when a default must be materialized.',
++        returns: 'the original config when unchanged, otherwise a copy with resolved controls.',
+       },
+       {
+         signature: 'async prepareCall( config: LlmCallConfig, signal?: AbortSignal, configure?: ConfigureCall, ): Promise<PreparedLlmCall>',
+@@ -3448,6 +3487,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         parameters: [{ name: 'options', description: 'the full request; `options.provider` selects the adapter.' }],
+         returns: 'the chunk stream, possibly wrapped by `llm/stream` listeners.',
+       },
++      {
++        signature: 'streamWithDispatch( options: GenerateOptions, ): { readonly chunks: AsyncIterable<StreamChunk>; readonly dispatched: LlmDispatchedRoute | undefined }',
++        description: 'Stream a one-shot request and expose the route and speed selected for its adapter. Middleware can route the call before dispatch or supply chunks itself. In the latter case the dispatch record stays absent.',
++        parameters: [{ name: 'options', description: 'request with route and speed preference before middleware.' }],
++        returns: 'the chunk stream and its dispatch record, available after adapter dispatch.',
++      },
+     ],
+   },
+   {
+@@ -4213,6 +4258,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+     summary: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
+     description: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
+     methods: [
++      {
++        signature: 'ownsPeer(peer: PeerScope): boolean',
++        description: 'Identify Remote logins after authenticating the current request.',
++        parameters: [{ name: 'peer', description: 'Peer returned by Connection for this request.' }],
++        returns: 'whether this activation owns the live Peer, not whether a Cookie is valid.',
++      },
+       {
+         signature: '@Remote status(id: RemoteLoginId | null): RemoteConnectionStatus',
+         description: 'Read prerequisites and the state of one invitation without disclosing its credential.',
+@@ -4298,11 +4349,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+       },
+       {
+         signature: 'resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy',
+-        description: 'Resolve the complete policy for one capability call. Precedence from highest to lowest: an approved explicit `mode`, an enclosing `parent` execution token\'s registered escalation, the session\'s last `sandbox/mode` event, and the deployment default. A session\'s working directory is its workspace-write boundary, so a Host move of the Session moves the boundary; the configured root is the fallback for agentless calls and, without the working-directory service, sessions without a header directory. Configured extra roots and this Session\'s active registrations are snapshotted together; existing operations and processes keep their policy.',
++        description: 'Resolve the complete policy for one capability call. Precedence from highest to lowest: an approved explicit `mode`, an enclosing `parent` execution token\'s registered escalation, the session\'s last `sandbox/mode` event, and the deployment default. A pinned Session keeps its authorized root and only the deployment\'s extra roots. Otherwise the write root follows the Session\'s working directory, with both configured and Session-registered extra roots. The configured root serves agentless calls and, without the working-directory service, Sessions without a header directory. Existing operations and processes keep their policy.',
+         parameters: [{ name: 'request', description: 'optional session, approved mode override, and enclosing execution token.' }],
+         returns: 'the fully resolved per-call mode and absolute workspace root.',
+         throws: ['`SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) when the session\'s directory is relative or contains a NUL byte.'],
+       },
++      {
++        signature: 'pinWorkspaceRoot(session: Session, root: string): void',
++        description: 'Set the authorized workspace root for future operations of this live Session. The caller supplies the already authorized physical path on the execution host. The pin is not logged, cannot be changed, and suppresses extra roots registered for this Session, not roots configured for the deployment.',
++        parameters: [{ name: 'session', description: 'exact live Session to constrain before its first execution.' }, { name: 'root', description: 'authorized, canonical absolute directory on the execution host.' }],
++        throws: ['{SandboxInvalidRootError} The path is not absolute, contains a NUL byte, or differs from the existing pin.'],
++      },
+       {
+         signature: 'registerWritableRoot(session: Session, directory: string): () => void',
+         description: 'Permit writes under one directory in this Session\'s future workspace-write operations. The calling context owns the effect; disposal removes only this registration. Other grants to the directory remain effective. Existing operations and persistent processes retain their resolved permissions. Grants are runtime-only and must be registered again after resume or fork. On Windows, only harness file tools honor extra grants; process permissions stay unchanged.',
+@@ -4459,9 +4516,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+       },
+       {
+         signature: '@Remote(\'selectModel\') selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue>',
+-        description: 'Select one Session-local model after explicitly resuming the Session; save the default in the background.',
++        description: 'Select a model or change the current model speed after resuming the Session.',
+         parameters: [{ name: 'request', description: 'Session identity and requested model selection.' }],
+-        returns: 'the normalized selection installed for the Session, without waiting for default persistence.',
++        returns: 'the Session selection after a speed save settles; default model saves run in the background.',
+       },
+       {
+         signature: '@Remote(\'rename\') rename(request: SessionRenameRequest): Promise<SessionRenameValue>',
+@@ -4548,6 +4605,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         parameters: [{ name: 'request', description: 'Session, wait bounds and output window.' }, { name: 'signal', description: 'caller cancellation.' }],
+         returns: 'stopping state and bounded assistant output.',
+       },
++      {
++        signature: '@Remote async activate(request: { readonly address: SessionAddress }, signal: AbortSignal): Promise<void>',
++        description: 'Request background activation without replacing a passive follower\'s history. Live Sessions and subagents need no promotion. Activation failures follow the same reporting path as `follow`.',
++        parameters: [{ name: 'request', description: 'durable address validated against the observed Session.' }, { name: 'signal', description: 'cancellation before the background task takes ownership.' }],
++        returns: 'once the observation has been checked, without waiting for the Agent to start.',
++      },
+       {
+         signature: '@Remote({ mode: \'stream\' }) follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame>',
+         description: 'Follow one Session log from its opening or resume cursor.',
+@@ -5229,9 +5292,26 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+   },
+   {
+     key: 'shellEnv',
+-    summary: 'Registry (`ctx.shellEnv`) for trusted, per-execution `DSH_*` variables.',
+-    description: 'Registry (`ctx.shellEnv`) for trusted, per-execution `DSH_*` variables. The namespace is rebuilt for every model shell call: ambient `DSH_*` values are discarded by the executor, then the registry\'s current snapshot is injected. Built-in shell facts remain owned by the registry itself while plugins can register additional, enumerable facts with effect-scoped disposal.',
++    summary: 'Registry (`ctx.shellEnv`) for trusted execution policies and managed shell facts.',
++    description: 'Registry (`ctx.shellEnv`) for trusted execution policies and managed shell facts. Consumers apply ordinary overrides and removals after the credential scrub and ordinary options. Shell tools inject the current `DSH_*` facts last, never inheriting that namespace from the Host.',
+     methods: [
++      {
++        signature: 'requireExecutionEnv(name: string, sessionId: SessionId): void',
++        description: 'Prevent a managed Session and its subagents from falling back to the default environment. This requirement survives contributor disposal for the registry lifetime; it retains no plugin code or variables.',
++        parameters: [{ name: 'name', description: 'policy that must supply an overlay for each launch.' }, { name: 'sessionId', description: 'Session to protect, including across Agent recreation.' }],
++      },
++      {
++        signature: 'registerExecutionEnv(contributor: ExecutionEnvContributor): () => void',
++        description: 'Register trusted Host code, scoped to the registering plugin. Names must be unique.',
++        parameters: [{ name: 'contributor', description: 'policy evaluated synchronously for each launch.' }],
++        returns: 'the disposer that unregisters this policy.',
++      },
++      {
++        signature: 'executionEnv(agent: ToolExecution[\'agent\'], target: ExecutionEnvTarget): ExecutionEnv | undefined',
++        description: 'Resolve ordinary variables before applying managed shell facts. Never pass a local snapshot to a remote target.',
++        parameters: [{ name: 'agent', description: 'caller with its Session, or undefined for an agentless launch.' }, { name: 'target', description: 'execution location selected by the Host.' }],
++        returns: 'a frozen overlay with explicit removals, or undefined if no policy applies.',
++      },
+       {
+         signature: 'register(contributor: BashEnvContributor): () => void',
+         description: 'Register one environment contributor. Names and keys are unique; built-in keys are reserved. Registration is disposed with the calling plugin fiber.',
+@@ -5540,8 +5620,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+   },
+   {
+     key: 'subagentModelSelection',
+-    summary: 'Host settings owner whose current value authorizes explicit child routes and names the default child route in every Session.',
+-    description: 'Host settings owner whose current value authorizes explicit child routes and names the default child route in every Session.',
++    summary: 'Host settings owner for live custom roles, child route authorization, and the default child route.',
++    description: 'Host settings owner for live custom roles, child route authorization, and the default child route.',
+     methods: [
+       {
+         signature: 'allowedRoutes(): AllowedModelRoute[] | undefined',
+@@ -5556,6 +5636,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         parameters: [],
+         returns: 'a detached route, or undefined when the setting names none.',
+       },
++      {
++        signature: 'roles(): SubagentRole[]',
++        description: 'Read the live role list independently of the explicit-model policy.',
++        parameters: [],
++        returns: 'Detached role definitions, including disabled roles and stale model bindings.',
++        throws: ['{SubagentError} `INVALID_MODEL_SELECTION_SETTINGS` when an id repeats.'],
++      },
+     ],
+   },
+   {
+@@ -5688,6 +5775,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+     summary: 'Abstract subprocess service.',
+     description: 'Abstract subprocess service. Subclass, implement spawn, and load the subclass as a plugin — it registers as `ctx.subprocess` (one implementation per context; loading a second throws, which is cordis\' standard duplicate-service behavior).\n\nImplementations must honor these semantics:\n\n- Executable paths belong to one execution world shared with the mounted filesystem provider.\n- spawn returns a live handle synchronously. Target identity remains provider-private; `done` resolves with the spawned command\'s exit facts and may reject for spawn or provider failures.\n- Collect-mode readers are offset-based and non-consuming, so independent readers never consume one another\'s output; lossy reads report truncation and the spill file holding the complete stream when one exists. Piped streams are handed to the caller raw and never buffered here.\n- SubprocessHandle.terminate (and the spec\'s abort signal) starts the provider\'s documented procedure against its managed range. SubprocessHandle.waitForExit observes that same range so a consumer-owned teardown ladder can hold each tier on real quiescence; each provider documents its signalling and observability limits.\n- Disposal of the service terminates all still-running managed processes and awaits their exit.\n- spawnTerminal owns terminal allocation, text transport, foreground groups, signalling, and whole-session quiescence behind one awaited termination method; readiness and persistent-shell policy stay in the PTY consumer. Its output stream ends after queued terminal output when the top-level process exits.',
+     methods: [
++      {
++        signature: 'readonly supportsLocalExecutionEnv?: boolean',
++        description: 'Only true when child processes share the Host\'s executable paths and accept local environment overrides and removals.',
++        parameters: [],
++      },
+       {
+         signature: 'abstract resolveExecutable( command: string, env?: Readonly<Record<string, string>>, signal?: AbortSignal, ): Promise<string>',
+         description: 'Resolve one configured executable in this provider\'s execution world. Absolute paths are verified; bare names use the provider\'s scrubbed PATH plus explicit environment overrides. Relative paths containing separators are rejected: the resolution base is undefined, so providers fail loud instead of guessing.',
+@@ -6057,6 +6149,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         returns: 'the registration the scope resolves, or undefined when none is visible.',
+         throws: ['ToolCompositionError when the deciding scope offers several definitions for the name.'],
+       },
++      {
++        signature: 'admitsRegistration(tool: ToolDefinition, scope?: ScopeKey): boolean',
++        description: 'Check model visibility of one exact registration, including registrations a root binds inside programs rather than exposing directly.',
++        parameters: [{ name: 'tool', description: 'registered tool definition to check, not its name or schema.' }, { name: 'scope', description: 'viewing Agent or preset; omission selects the unscoped view.' }],
++        returns: 'true when this scope resolves the definition and no root filter excludes it.',
++        throws: ['ToolCompositionError when the deciding scope offers conflicting definitions for this name.'],
++      },
+       {
+         signature: 'get(name: string, scope?: ScopeKey): ToolDefinition | undefined',
+         description: 'Resolve one entry of the root a scope selects: a native root resolves the scope\'s registrations, a PTC root only its program entry.',
+@@ -6499,7 +6598,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+       {
+         signature: '@Remote(\'create\') create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue>',
+         description: 'Create or idempotently resolve one Workspace over an existing directory.',
+-        parameters: [{ name: 'request', description: 'directory path to register.' }],
++        parameters: [{ name: 'request', description: 'directory path and optional nonblank title for a new registration.' }],
+         returns: 'the Workspace and whether this call created it.',
+       },
+       {
+@@ -6562,6 +6661,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         parameters: [{ name: 'request', description: 'Workspace identity.' }],
+         returns: 'the complete resulting archive set and the Sessions this call archived.',
+       },
++      {
++        signature: '@Remote({ resources: { workspace: request => request.workspaces.map(target => target.workspaceId), session: request => request.workspaces.flatMap(target => target.sessionIds), }, }) async archiveIdleSessions(request: WorkspaceArchiveIdleSessionsRequest): Promise<WorkspaceArchiveIdleSessionsValue>',
++        description: 'Archive confirmed idle Sessions without stopping work or scheduling cleanup. Owner only.',
++        parameters: [{ name: 'request', description: 'Workspace titles, optional main directories and unarchived members at confirmation.' }],
++        returns: 'the batch outcome and the owner\'s complete archive and pin sets.',
++        throws: ['`workspace/archive-check-failed` if activity checks fail or `workspace/archive-write-failed` if storage rejects the batch.'],
++      },
+       {
+         signature: '@Remote(\'pinSession\') pinSession(request: WorkspacePinSessionRequest): Promise<WorkspacePinValue>',
+         description: 'Surface one known unarchived Session ahead of unpinned Sessions.',
+@@ -6642,6 +6748,31 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         description: 'The environments. Each workspace names exactly one as its default environment and no two workspaces name the same one: the registry creates an environment with its workspace and deletes it with its workspace, so this store only reads one and replaces its resources.',
+         parameters: [],
+       },
++      {
++        signature: 'registerSessionGuard(guard: (sessionId: SessionId) => boolean): () => void',
++        description: 'Veto new turns and owned jobs without stopping active work or blocking history reads.',
++        parameters: [{ name: 'guard', description: 'Synchronous listener for the Session id and known subagent ancestors. Returning true or throwing blocks the start. Exceptions are logged.' }],
++        returns: 'Disposer for this registration. Removal does not wake queued input.',
++      },
++      {
++        signature: 'registerSessionDeletionGuard(guard: (sessionId: SessionId) => boolean): () => void | Promise<void>',
++        description: 'Veto permanent deletion without blocking work or archival.',
++        parameters: [{ name: 'guard', description: 'Synchronous check for each member, root first. Returning true or throwing refuses admission before any stop, release or write lock. Single archived deletions repeat the check under the write lock.' }],
++        returns: 'Disposer for this registration.',
++      },
++      {
++        signature: 'async setSessionDeletionProtection(owner: string, sessionIds: readonly SessionId[]): Promise<void>',
++        description: 'Retain bindings while an owner is offline. New protections apply immediately; removals wait for the write. A failed write leaves protection in memory until retry.',
++        parameters: [{ name: 'owner', description: 'Stable identifier for one owner\'s binding store.' }, { name: 'sessionIds', description: 'Complete protected set, or empty after a live guard takes over.' }],
++        returns: 'Resolves when the replacement has been persisted.',
++        throws: ['{WorkspaceSessionDeleteGuardedError} if deletion is already in progress.'],
++      },
++      {
++        signature: 'isSessionDeleting(sessionId: SessionId): boolean',
++        description: 'Check before adding protection synchronously. An admitted deletion may already be releasing holders.',
++        parameters: [{ name: 'sessionId', description: 'The root or descendant to check.' }],
++        returns: 'true from admission through reservation cleanup in this registry, not while queued.',
++      },
+       {
+         signature: 'async create(path: string, title?: string): Promise<Workspace>',
+         description: 'Create a workspace for an existing directory, or return the first one in registry order whose default environment has that directory as its main directory. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A returned existing workspace keeps its title. A new workspace gets a new environment of its own whose only resource is the directory, and is prepended to the durable registry order.',
+@@ -6690,11 +6821,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+         parameters: [{ name: 'workspaceId', description: 'The Workspace whose Sessions are archived.' }],
+         returns: 'the newly archived Session ids in Workspace order (empty when none remained), or `undefined` when no Workspace has that id.',
+       },
++      {
++        signature: 'archiveIdleSessions(workspaces: readonly WorkspaceArchiveTarget[]): Promise<WorkspaceArchiveIdleSessionsResult>',
++        description: 'Archive idle members in one write without stopping work or admitting archive cleanup.',
++        parameters: [{ name: 'workspaces', description: 'confirmed Workspace titles, unarchived member sets and optional main directories.' }],
++        returns: 'the newly archived members, active members and skipped Workspaces.',
++        throws: ['`workspace/archive-check-failed` before writing if a provider fails, or `workspace/archive-write-failed` if the archive and pin write fails. Neither commits the batch.'],
++      },
+       {
+         signature: 'unarchiveSession(sessionId: SessionId): Promise<void>',
+         description: 'Unarchive one session durably by dropping it from the registry-global archive set; the accounting slot was never touched, so the session returns to its recorded position. Unarchiving runs no session-existence check because removing an id cannot introduce an unknown one, so an entry whose session is gone still resolves. An id that is not archived resolves without writing.',
+         parameters: [{ name: 'sessionId', description: 'The session to unarchive.' }],
+         returns: 'resolution after durability.',
++        throws: ['{HarnessError} with code `WORKSPACE_SESSION_DELETING` during an admitted single archived deletion.'],
+       },
+       {
+         signature: 'pinSession(sessionId: SessionId): Promise<void>',
+@@ -6710,10 +6849,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
+       },
+       {
+         signature: 'deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>',
+-        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent whose creator still exists and session persistence must support deletion. The registry dispatches `workspace/session-stop` for the whole set, waits up to `deleteReleaseTimeoutMs`, and then takes each member\'s write lock; a stop that does not finish in time or a member still owned by another process refuses the deletion before any state changes. With every lock held it removes the stored history, descendants first. It then checks which members are gone and removes those from the header index, their Workspace accounts, and the archive and pin sets; members that still exist keep their registry state. `workspace/session-deleted` announces the gone members, which is a subset of the set when some member survives. The registry writes no state while the deletion runs, so admission is not blocked, and a crash mid-deletion is not recovered. The deletion dispatches no `workspace/session-archived` and asks no `workspace/session-activity` provider.',
++        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent whose creator still exists and session persistence must support deletion. After all members pass the deletion guards, the registry dispatches `workspace/session-stop` for the whole set, waits up to `deleteReleaseTimeoutMs`, and then takes each member\'s write lock. A timeout or a member still owned by another process refuses the deletion without changing the registry or undoing stops. With every lock held it removes the stored history, descendants first. It then checks which members are gone and removes those from the header index, their Workspace accounts, and the archive and pin sets; members that still exist keep their registry state. `workspace/session-deleted` announces the gone members, which is a subset of the set when some member survives. The registry does not persist the deletion in progress, block new work or recover a deletion after a crash. The deletion dispatches no `workspace/session-archived` and asks no `workspace/session-activity` provider.',
+         parameters: [{ name: 'sessionId', description: 'The Session to delete.' }],
+         returns: 'the deleted Session ids, root first.',
+-        throws: ['{WorkspaceUnknownSessionError} when the root does not exist.', '{WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{WorkspaceSessionReleaseTimeoutError} when releasing the live holders does not finish in time.', '{SessionAlreadyOwnedError} when another process holds a member\'s write lock.', '{WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.'],
++        throws: ['{WorkspaceUnknownSessionError} when the root does not exist.', '{WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{WorkspaceSessionDeleteGuardedError} when a guard vetoes deletion or throws.', '{WorkspaceSessionReleaseTimeoutError} when releasing the live holders does not finish in time.', '{SessionAlreadyOwnedError} when another process holds a member\'s write lock.', '{WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.'],
++      },
++      {
++        signature: 'deleteArchivedSession(sessionId: SessionId, release?: () => Promise<void>): Promise<readonly SessionId[]>',
++        description: 'Delete one idle, archived Session without stopping work or deleting descendants.',
++        parameters: [{ name: 'sessionId', description: 'Archived Session with no children.' }, { name: 'release', description: 'Optional owner operation called once after admission, even for a missing Session. Release only the matching idle handle. Throw on failure; do not wait for another deletion. Without a callback a live Session is refused. The registry waits for release outside its write queue.' }],
++        returns: 'The deleted id, or an empty list after clearing a missing Session\'s archive entry.',
++        throws: ['{WorkspaceArchivedSessionDeleteRefusedError} when a safety check or handle release fails.', '{WorkspaceSessionDeleteGuardedError} when a guard vetoes deletion or throws.', '{WorkspaceSessionDeleteOriginError} when a subagent\'s creator still exists.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{SessionAlreadyOwnedError} when a writer still holds the Session.', '{WorkspaceSessionDeleteFailedError} when removing history or updating the registry fails.'],
+       },
+       {
+         signature: 'async resolveByPath(path: string): Promise<Workspace | undefined>',
+@@ -7666,6 +7812,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
+     description: 'A saved user edit entered or left P0. Model task patches do not emit it.',
+     parameters: [{ name: 'session', description: 'the session that owns the task.' }],
+   },
++  {
++    name: 'tool-jobs/wait',
++    mode: 'emit',
++    signature: '\'tool-jobs/wait\'(this: Scoped<Agent>, event: JobWaitEvent): void',
++    summary: 'One live notification after an agent\'s wait and consuming read, including failed waits.',
++    description: 'One live notification after an agent\'s wait and consuming read, including failed waits. Listener failures do not change the result.',
++    parameters: [{ name: 'event', description: 'IDs, explicit timeout if supplied, effective budget, elapsed milliseconds and outcome.' }],
++  },
+   {
+     name: 'tools/change',
+     mode: 'emit',
+@@ -7778,12 +7932,20 @@ export const EVENT_API: readonly EventApiEntry[] = [
+     description: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed, and let a listener refuse the execution host an access would select. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.',
+     parameters: [{ name: 'request', description: 'owner, requested path (null validates the current directory), the access\'s cancellation, and the execution host the access would select.' }, { name: 'next', description: 'perform validation and commit.' }],
+   },
++  {
++    name: 'workspace/reserve-idle-sessions',
++    mode: 'waterfall',
++    signature: '\'workspace/reserve-idle-sessions\'( reservation: { includes(header: SessionHeader): boolean; exclude(header: SessionHeader): void }, next: () => Promise<WorkspaceArchiveIdleSessionsResult>, ): Promise<WorkspaceArchiveIdleSessionsResult>',
++    summary: 'Hold waking input across a batch archive write.',
++    description: 'Hold waking input across a batch archive write. Reserve before calling `next()` and release after it settles, without waiting for a turn.',
++    parameters: [{ name: 'reservation', description: 'Check a Session and its subagent ancestors; exclude any that cannot be held.' }, { name: 'next', description: 'Delegate to the remaining providers and the archive write.' }],
++  },
+   {
+     name: 'workspace/session-activity',
+     mode: 'waterfall',
+     signature: '\'workspace/session-activity\'( request: SessionActivityRequest, next: () => Promise<readonly SessionActivity[]>, ): Promise<readonly SessionActivity[]>',
+     summary: 'Ask the composed providers what still runs for a session before it is archived.',
+-    description: 'Ask the composed providers what still runs for a session before it is archived. A listener prepends its own SessionActivity entries to the result of `next()`; the registry\'s innermost callback returns an empty list, so a composition without providers archives freely. Any non-empty result refuses the archive without a write.',
++    description: 'Ask the composed providers what still runs for a session before it is archived. A listener prepends its own SessionActivity entries to the result of `next()`; the registry\'s innermost callback returns an empty list, so a composition without providers archives freely. Any non-empty result excludes this Session from a batch or refuses the entire single-Session or single-Workspace archive.',
+     parameters: [{ name: 'request', description: 'the session about to be archived.' }, { name: 'next', description: 'delegate to the remaining providers.' }],
+   },
+   {
+@@ -7802,6 +7964,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
+     description: 'Announce the members of a permanent deletion that are gone from session persistence and from the registry, so owners remove their data about them. Dispatched once per deletion with that subset; not dispatched when no member is gone, including a deletion refused before removal. A deletion interrupted by a process exit announces nothing. The registry does not await listeners; a rejection is logged.',
+     parameters: [{ name: 'request', description: 'the deleted Sessions.' }],
+   },
++  {
++    name: 'workspace/session-guard',
++    mode: 'bail',
++    signature: '\'workspace/session-guard\'(header: SessionHeader): true | undefined',
++    summary: 'Check for a synchronous veto before waking a Session or starting its job.',
++    description: 'Check for a synchronous veto before waking a Session or starting its job.',
++    parameters: [{ name: 'header', description: 'Session requesting work.' }],
++  },
+   {
+     name: 'workspace/session-stop',
+     mode: 'parallel',
+@@ -8202,6 +8372,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'AuthKind',
+     declaration: 'export type AuthKind = \'none\' | \'token\' | \'oauth\';',
+   },
++  {
++    name: 'AuthorizationAnswer',
++    declaration: 'export type AuthorizationAnswer = {\n    readonly kind: \'answer\';\n    readonly sequence: number;\n    readonly value: string;\n} | {\n    readonly kind: \'cancel\';\n};',
++  },
+   {
+     name: 'AuthorizationEntry',
+     declaration: 'export interface AuthorizationEntry {\n    key: CredentialKey;\n    label: string;\n    methods: readonly AuthorizationMethod[];\n    inFlight: boolean;\n}',
+@@ -8210,6 +8384,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'AuthorizationFlow',
+     declaration: 'export interface AuthorizationFlow {\n    readonly key: CredentialKey;\n    readonly label: string;\n    readonly methods: readonly [\n        AuthorizationMethod,\n        ...AuthorizationMethod[]\n    ];\n    run(session: AuthorizationSession): Promise<void>;\n}',
+   },
++  {
++    name: 'AuthorizationFrame',
++    declaration: 'export type AuthorizationFrame = {\n    readonly kind: \'notice\';\n    readonly message: string;\n    readonly url?: string;\n    readonly code?: string;\n} | {\n    readonly kind: \'prompt\';\n    readonly sequence: number;\n    readonly message: string;\n    readonly prompt: \'text\' | \'secret\';\n    readonly placeholder?: string;\n} | {\n    readonly kind: \'prompt\';\n    readonly sequence: number;\n    readonly message: string;\n    readonly prompt: \'select\';\n    readonly options: readonly {\n        readonly id: string;\n        readonly label: string;\n    }[];\n} | {\n    readonly kind: \'withdrawn\';\n    readonly sequence: number;\n} | {\n    readonly kind: \'settled\';\n    readonly status: \'authorized\' | \'cancelled\';\n};',
++  },
++  {
++    name: 'AuthorizationGrantStatus',
++    declaration: 'export interface AuthorizationGrantStatus {\n    readonly configured: boolean;\n    readonly inFlight: boolean;\n}',
++  },
+   {
+     name: 'AuthorizationInteraction',
+     declaration: 'export interface AuthorizationInteraction {\n    notify(notice: AuthorizationNotice): void;\n    prompt(prompt: AuthorizationPrompt): Promise<string>;\n}',
+@@ -9498,10 +9680,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'ExecHostValue',
+     declaration: 'export type ExecHostValue = undefined | null | boolean | number | bigint | string | object;',
+   },
++  {
++    name: 'ExecutionEnv',
++    declaration: 'export type ExecutionEnv = Readonly<Record<string, string | undefined>>;',
++  },
++  {
++    name: 'ExecutionEnvContributor',
++    declaration: 'export interface ExecutionEnvContributor {\n    readonly name: string;\n    resolve(agent: ToolExecution[\'agent\'], target: ExecutionEnvTarget): ExecutionEnv | undefined;\n}',
++  },
+   {
+     name: 'ExecutionEnvironmentSnapshot',
+     declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+   },
++  {
++    name: 'ExecutionEnvTarget',
++    declaration: 'export type ExecutionEnvTarget = \'local\' | \'remote\' | \'subagent\';',
++  },
+   {
+     name: 'FeedbackCategory',
+     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
+@@ -10056,7 +10250,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'GenerateOptions',
+-    declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
++    declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    speed?: ModelSpeed;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
+   },
+   {
+     name: 'GenericCallView',
+@@ -10840,7 +11034,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'LlmCallControls',
+-    declaration: 'export interface LlmCallControls {\n    reasoningEffort?: ReasoningEffortId;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n}',
++    declaration: 'export interface LlmCallControls {\n    reasoningEffort?: ReasoningEffortId;\n    speed?: ModelSpeed;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n}',
+   },
+   {
+     name: 'LlmConfigurableProvider',
+@@ -10850,6 +11044,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'LlmDiscoveredModel',
+     declaration: 'export interface LlmDiscoveredModel {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    inputModalities?: readonly ModelModality[];\n}',
+   },
++  {
++    name: 'LlmDispatchedRoute',
++    declaration: 'export type LlmDispatchedRoute = Readonly<Pick<LlmCallConfig, \'provider\' | \'model\' | \'speed\'>>;',
++  },
+   {
+     name: 'LlmFailure',
+     declaration: 'export interface LlmFailure {\n    readonly message: string;\n    readonly code: string;\n    readonly status?: number;\n    readonly providerRetryAfterMs?: number;\n    readonly requestId?: ProviderRequestId;\n    readonly traceId?: ProviderTraceId;\n    readonly offloadImages?: number;\n}',
+@@ -10880,7 +11078,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'LlmModelInfo',
+-    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    badge?: LlmModelBadge;\n}',
++    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    speeds?: readonly ModelSpeed[];\n    badge?: LlmModelBadge;\n}',
+   },
+   {
+     name: 'LlmModelReasoningInfo',
+@@ -11272,7 +11470,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'ModelCatalogModel',
+-    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
++    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly speeds?: readonly ModelSpeed[];\n    readonly badge?: LlmModelBadge;\n}',
+   },
+   {
+     name: 'ModelCatalogSelection',
+@@ -11302,6 +11500,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'ModelReasoningEffort',
+     declaration: 'export interface ModelReasoningEffort {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n}',
+   },
++  {
++    name: 'ModelSpeed',
++    declaration: 'export type ModelSpeed = \'standard\' | \'fast\' | \'ultrafast\';',
++  },
+   {
+     name: 'ModEvents',
+     declaration: 'export interface ModEvents {\n    \'session.start\': {\n        input: SessionStartInput;\n        result: SessionStartResult;\n    };\n    \'session.end\': {\n        input: SessionEndInput;\n        result: SessionEndResult;\n    };\n    \'prompt.submit\': {\n        input: PromptSubmitInput;\n        result: PromptSubmitResult;\n    };\n    \'turn.start\': {\n        input: TurnStartInput;\n        result: TurnStartResult;\n    };\n    \'turn.complete\': {\n        input: TurnCompleteInput;\n        result: TurnCompleteResult;\n    };\n    \'tool.call\': {\n        input: ToolCallInput;\n        result: ToolCallResult;\n    };\n    \'command.run\': {\n        input: CommandRunInput;\n        result: CommandRunResult;\n    };\n    \'ui.render\': {\n        input: UiRenderInput;\n        result: UiRenderResult;\n    };\n}',
+@@ -12200,7 +12402,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'ResolvedSubagentStartRequest',
+-    declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n}',
++    declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n    readonly executionEnv?: Readonly<Record<string, string | undefined>>;\n}',
+   },
+   {
+     name: 'RestartReason',
+@@ -12256,7 +12458,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SandboxExecutionPolicy',
+-    declaration: 'export interface SandboxExecutionPolicy {\n    mode: SandboxMode;\n    workspaceRoot: string;\n    additionalWritableRoots?: readonly string[];\n    sessionId?: SessionId;\n}',
++    declaration: 'export interface SandboxExecutionPolicy {\n    mode: SandboxMode;\n    workspaceRoot: string;\n    pinnedWorkspaceRoot?: string;\n    additionalWritableRoots?: readonly string[];\n    sessionId?: SessionId;\n}',
+   },
+   {
+     name: 'SandboxMode',
+@@ -13248,7 +13450,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SessionTitleProviderRequest',
+-    declaration: 'export interface SessionTitleProviderRequest {\n    readonly session: Session;\n    readonly messages: readonly SessionTitleUserMessage[];\n    readonly route?: SessionTitleModelIdentity;\n    readonly currentTitle?: SessionTitleSnapshot;\n    readonly signal: AbortSignal;\n}',
++    declaration: 'export interface SessionTitleProviderRequest {\n    readonly session: Session;\n    readonly messages: readonly SessionTitleUserMessage[];\n    readonly route?: SessionTitleModelIdentity;\n    readonly speed?: ModelSpeed;\n    readonly currentTitle?: SessionTitleSnapshot;\n    readonly signal: AbortSignal;\n}',
+   },
+   {
+     name: 'SessionTitleProviderResult',
+@@ -13432,11 +13634,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'ShellExecRequest',
+-    declaration: 'export interface ShellExecRequest {\n    command: string;\n    workdir?: string | undefined;\n    timeoutMs?: number | undefined;\n    onExpiry?: ShellExpiryPolicy | undefined;\n    stdoutMaxBytes?: number | undefined;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy?: SandboxExecutionPolicy | undefined;\n}',
++    declaration: 'export interface ShellExecRequest {\n    command: string;\n    workdir?: string | undefined;\n    timeoutMs?: number | undefined;\n    onExpiry?: ShellExpiryPolicy | undefined;\n    stdoutMaxBytes?: number | undefined;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    executionEnv?: Readonly<Record<string, string | undefined>> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy?: SandboxExecutionPolicy | undefined;\n}',
+   },
+   {
+     name: 'ShellExecSpec',
+-    declaration: 'export interface ShellExecSpec {\n    command: string;\n    workdir: string;\n    timeoutMs: number;\n    onExpiry: ShellExpiryPolicy;\n    stdoutMaxBytes: number;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy: SandboxExecutionPolicy | undefined;\n}',
++    declaration: 'export interface ShellExecSpec {\n    command: string;\n    workdir: string;\n    timeoutMs: number;\n    onExpiry: ShellExpiryPolicy;\n    stdoutMaxBytes: number;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    executionEnv?: ShellExecRequest[\'executionEnv\'];\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy: SandboxExecutionPolicy | undefined;\n}',
+   },
+   {
+     name: 'ShellExecution',
+@@ -13720,11 +13922,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SubagentActivationSpec',
+-    declaration: 'export interface SubagentActivationSpec extends Omit<SubagentStartRequest, \'label\' | \'signal\'> {\n    readonly provider: string;\n    readonly label: string;\n    readonly name?: string;\n    readonly childId?: SessionId;\n    readonly signal: AbortSignal;\n    readonly delivery: \'parent\' | \'caller\';\n}',
++    declaration: 'export interface SubagentActivationSpec extends Omit<SubagentStartRequest, \'label\' | \'signal\'> {\n    readonly provider: string;\n    readonly label: string;\n    readonly name?: string;\n    readonly childId?: SessionId;\n    readonly modelCwd?: string;\n    readonly signal: AbortSignal;\n    readonly delivery: \'parent\' | \'caller\';\n}',
+   },
+   {
+     name: 'SubagentCapabilities',
+-    declaration: 'export interface SubagentCapabilities {\n    readonly agentOptions: boolean;\n    readonly agentPreset: boolean;\n    readonly depthLimit: boolean;\n}',
++    declaration: 'export interface SubagentCapabilities {\n    readonly agentOptions: boolean;\n    readonly agentPreset: boolean;\n    readonly depthLimit: boolean;\n    readonly cwd?: true;\n    readonly role?: true;\n    readonly executionEnv?: true;\n}',
+   },
+   {
+     name: 'SubagentCapacity',
+@@ -13778,6 +13980,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'SubagentResult',
+     declaration: 'export interface SubagentResult {\n    readonly output: readonly ContentBlock[];\n    readonly diagnostic?: string;\n    readonly stopReason: SubagentStopReason;\n}',
+   },
++  {
++    name: 'SubagentRole',
++    declaration: 'export interface SubagentRole {\n    readonly id: string;\n    readonly description: string;\n    readonly instructions: string;\n    readonly enabled: boolean;\n    readonly permission: \'inherit\' | \'read-only\';\n    readonly model?: SubagentRoleModel;\n}',
++  },
++  {
++    name: 'SubagentRoleModel',
++    declaration: 'export interface SubagentRoleModel extends AllowedModelRoute {\n    readonly reasoningEffort?: string;\n}',
++  },
++  {
++    name: 'SubagentRoleOverlay',
++    declaration: 'export interface SubagentRoleOverlay {\n    readonly instructions: string;\n    readonly permission: \'inherit\' | \'read-only\';\n}',
++  },
+   {
+     name: 'SubagentRun',
+     declaration: 'export interface SubagentRun {\n    readonly id: SessionId;\n    readonly result: Promise<SubagentResult>;\n    dispose(): Promise<void>;\n}',
+@@ -13796,7 +14010,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SubagentRuntime',
+-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    get maxActiveSubagents(): number;\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    capacityOf(caller: Agent): SubagentCapacity;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async selectModel(childId: SessionId, selection: Readonly<ModelSelection>, authority: SubagentInterruptAuthority, signal: AbortSignal): Promise<ModelSelection>;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: /* …truncated — full shape in source */',
++    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    static isRoleModelUnavailable(error: unknown): boolean;\n    constructor(ctx: Context, private config: Config);\n    get maxActiveSubagents(): number;\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    capacityOf(caller: Agent): SubagentCapacity;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async selectModel(childId: SessionId, selection: Readonly<ModelSelection>, authority: SubagentInterruptAuthority, signal: AbortSignal): Promise<ModelSelection>;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: requ /* …truncated — full shape in source */',
+   },
+   {
+     name: 'SubagentSelectModelReceipt',
+@@ -13804,7 +14018,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SubagentSelectModelRequest',
+-    declaration: 'export interface SubagentSelectModelRequest {\n    readonly childSessionId: SessionId;\n    readonly provider: string;\n    readonly model: string;\n    readonly reasoningEffort?: string;\n}',
++    declaration: 'export interface SubagentSelectModelRequest {\n    readonly childSessionId: SessionId;\n    readonly provider: string;\n    readonly model: string;\n    readonly reasoningEffort?: string;\n    readonly speed?: ModelSpeed;\n}',
+   },
+   {
+     name: 'SubagentSendMessageOptions',
+@@ -13812,7 +14026,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'SubagentStartRequest',
+-    declaration: 'export interface SubagentStartRequest {\n    readonly cwd?: string;\n    readonly agentPreset?: string;\n    readonly label?: string;\n    readonly prompt: ContentBlock[];\n    readonly parent: Agent;\n    readonly signal: AbortSignal;\n    readonly agentOptions?: AgentOptions;\n    readonly maxDepth?: number;\n}',
++    declaration: 'export interface SubagentStartRequest {\n    readonly cwd?: string;\n    readonly agentPreset?: string;\n    readonly role?: SubagentRoleOverlay;\n    readonly label?: string;\n    readonly prompt: ContentBlock[];\n    readonly parent: Agent;\n    readonly signal: AbortSignal;\n    readonly agentOptions?: AgentOptions;\n    readonly maxDepth?: number;\n}',
+   },
+   {
+     name: 'SubagentStopReason',
+@@ -14228,7 +14442,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'ToolDefinition',
+-    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly host?: ToolHostMode;\n    readonly origin?: ToolDefinition;\n    resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
++    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    readonly readOnly?: true;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly host?: ToolHostMode;\n    readonly origin?: ToolDefinition;\n    resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
+   },
+   {
+     name: 'ToolDispatchExecution',
+@@ -14312,7 +14526,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'ToolRegistry',
+-    declaration: 'export interface ToolRegistry {\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n}',
++    declaration: 'export interface ToolRegistry {\n    readonly inheritRegistrationFilter?: true;\n    admitsRegistration?(tool: ToolDefinition): boolean;\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n}',
+   },
+   {
+     name: 'ToolRemovalBlock',
+@@ -14348,7 +14562,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'ToolsService',
+-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
++    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    admitsRegistration(tool: ToolDefinition, scope?: ScopeKey): boolean;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+   },
+   {
+     name: 'ToolStep',
+@@ -14808,7 +15022,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'Workspace',
+-    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly defaultEnvironmentId: EnvironmentId;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
++    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly defaultEnvironmentId: EnvironmentId;\n    readonly path: string;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
+   },
+   {
+     name: 'WorkspaceArchiveAllSessionsRequest',
+@@ -14818,10 +15032,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+     name: 'WorkspaceArchiveAllSessionsValue',
+     declaration: 'export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue {\n    readonly newlyArchivedSessionIds: readonly SessionId[];\n}',
+   },
++  {
++    name: 'WorkspaceArchiveIdleSessionsRequest',
++    declaration: 'export interface WorkspaceArchiveIdleSessionsRequest {\n    readonly workspaces: readonly WorkspaceArchiveTarget[];\n}',
++  },
++  {
++    name: 'WorkspaceArchiveIdleSessionsResult',
++    declaration: 'export interface WorkspaceArchiveIdleSessionsResult {\n    readonly newlyArchivedSessionIds: readonly SessionId[];\n    readonly activeSessionIds: readonly SessionId[];\n    readonly changedWorkspaceIds: readonly WorkspaceId[];\n}',
++  },
++  {
++    name: 'WorkspaceArchiveIdleSessionsValue',
++    declaration: 'export interface WorkspaceArchiveIdleSessionsValue extends WorkspaceArchiveValue, WorkspacePinValue {\n    readonly result: WorkspaceArchiveIdleSessionsResult;\n}',
++  },
+   {
+     name: 'WorkspaceArchiveSessionRequest',
+     declaration: 'export interface WorkspaceArchiveSessionRequest {\n    readonly sessionId: SessionId;\n    readonly stopActivity?: boolean;\n}',
+   },
++  {
++    name: 'WorkspaceArchiveTarget',
++    declaration: 'export interface WorkspaceArchiveTarget {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n    readonly mainDirectory?: string;\n    readonly sessionIds: readonly SessionId[];\n}',
++  },
+   {
+     name: 'WorkspaceArchiveValue',
+     declaration: 'export interface WorkspaceArchiveValue {\n    readonly archivedSessionIds: readonly SessionId[];\n}',
+@@ -14848,7 +15078,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+   },
+   {
+     name: 'WorkspaceCreateRequest',
+-    declaration: 'export interface WorkspaceCreateRequest {\n    readonly path: string;\n}',
++    declaration: 'export interface WorkspaceCreateRequest {\n    readonly path: string;\n    readonly title?: string;\n}',
+   },
+   {
+     name: 'WorkspaceCreateValue',
+diff --git a/packages/extensions/cordis-host-runner/src/guard.ts b/packages/extensions/cordis-host-runner/src/guard.ts
+index 709f6ffea4f5a6a833345989f0091e90ce9af26f..8ebceca6561e11162a3faecbdce73bd9d071dc6a 100644
+--- a/packages/extensions/cordis-host-runner/src/guard.ts
++++ b/packages/extensions/cordis-host-runner/src/guard.ts
+@@ -814,7 +814,11 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
+     if (requireDeclaration && !declared.has(normalizeServiceName(name))) return denyRead(name)
+     const service = denyContext(ctx.get(name), name, reportFailure)
+     if (service === null || (typeof service !== 'object' && typeof service !== 'function')) return service
+-    return guardedService(service, name, reportFailure)
++    const guarded = guardedService(service, name, reportFailure)
++    if (name !== 'shellEnv') return guarded
++    // Dynamic packages may contribute managed facts, never set launch policy for other Sessions.
++    const { register, collect, list } = guarded as Record<string, unknown>
++    return { register, collect, list }
+   }
+   const get = (name: string): unknown => readService(name, false)
+   // The browser half builds the same façade over its own Context

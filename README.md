@@ -1,2 +1,120 @@
 # olumi
-olumi — Desktop and Web product built on a pinned DeepSeek Harness engine
+
+olumi 是基于 DeepSeek Harness（DSH）的独立产品，提供 Web 和桌面端，非 DeepSeek 官方发行版。维护者在本仓修改工作区分组和模型偏好等功能。构建时再组装指定版本的 DSH，无需手工维护整份引擎源码。功能范围见[产品规格](docs/spec.md)。
+
+## 版本与源码
+
+| 项目 | 声明与用途 |
+| --- | --- |
+| olumi `0.1.0+1` | [产品声明](product/product.json)记录版本和构建号。产品版本须与 [package.json](package.json) 一致。 |
+| DSH `0.4.0-rc.1` | [引擎锁](engine/engine.lock.json)固定官方提交 `a27af8b` 和基础树 `baseTree`。插件兼容性按 DSH 版本判断。 |
+| 集成树 `tree` | 组装后的预期 Git 树。`referenceTree` 仅用于对照原 Fork `3fccda9`，不作为重构后的验收值。 |
+
+在[组装清单](engine/overlay.json)中查找文件归属。产品独有文件用 `files` 映射，例如 `modules/` 下的功能源码。修改上游已有文件时，更新 `engine/patches/` 下对应的功能补丁和清单中的文件数。每个目标路径只能有一个来源。
+
+新脚本、测试或说明文档需要随候选版本导出时，在 `support` 中逐个声明。导出命令不会自动收集这些目录下的其他文件。
+
+## 本地开发
+
+安装 Git 和 Node.js（`^24.22.3 || >=26.13.1`），使用 pnpm `11.28.5`。在产品仓根目录执行命令。首次组装通过 HTTPS 从官方仓库获取引擎，构建时按引擎的 pnpm 锁文件安装依赖。
+
+如需使用本地资源，可设置以下环境变量：
+
+| 变量 | 取值 |
+| --- | --- |
+| `OLUMI_DSH_SOURCE` | 可信本地 Git 仓库的绝对路径。须包含锁定提交，升级时还须包含目标标签。 |
+| `OLUMI_DSH_SPLIT` | 可选的本地拆分分支完整提交号。与 `OLUMI_DSH_SOURCE` 配合使用，构建和复核时校验该检出干净、提交准确且整树与产品一致。 |
+| `OLUMI_PNPM_BIN` | 指定版本的 pnpm 可执行文件的真实绝对路径，不接受符号链接。 |
+| `OLUMI_PNPM_STORE_DIR` | pnpm 存储根目录的真实绝对路径，不含 `v11` 后缀，不接受符号链接。 |
+
+组装并启动开发服务：
+
+```sh
+pnpm run engine:prepare
+pnpm run dev
+```
+
+组装成功后，终端会打印集成树和集成提交，记录保存在 `.olumi/candidate.json`。按终端地址打开 Web，按 `Ctrl+C` 停止。开发服务使用临时配置，不自动打开浏览器。若需传入 `dev --patch`，只用可信普通文件的真实绝对路径。
+
+若相邻的 `deepseek-harness` 目录已检出配套的拆分分支，在 olumi 仓运行以下命令联合构建和试用。先核对分支名和提交，再固定该提交。构建仍在隔离目录执行，记录中的 `source.split` 标明配套版本。两仓内容不一致时会停止，不会切换分支或覆盖本地修改。
+
+```sh
+git -C ../deepseek-harness status --short --branch
+export OLUMI_DSH_SOURCE="$(cd ../deepseek-harness && pwd -P)"
+export OLUMI_DSH_SPLIT="$(git -C "$OLUMI_DSH_SOURCE" rev-parse HEAD)"
+pnpm run build:desktop
+pnpm run build:trace
+pnpm run dev
+```
+
+回到独立开发或试合并官方版本前，执行 `unset OLUMI_DSH_SOURCE OLUMI_DSH_SPLIT`。
+
+修改产品源码后，先核对差异。只有预期的组装内容发生变化时，才运行以下命令更新 `tree`。检查锁文件差异后，重新启动开发服务。
+
+```sh
+pnpm run engine:refresh
+git diff -- engine/engine.lock.json
+```
+
+## 验证与构建
+
+按需要选择命令。构建会自动组装引擎，不要直接编辑 `.olumi/engine/`。
+
+| 命令 | 用途 |
+| --- | --- |
+| `pnpm test` | 运行产品仓脚本测试。 |
+| `pnpm run verify --development` | 在有未提交改动时运行开发验证。 |
+| `pnpm run verify` | 在干净的产品提交或导出快照上运行脚本测试。随后构建并执行专项回归。 |
+| `pnpm run build:web` 或 `pnpm run build` | 构建并检查引擎产物。Web 入口为 `.olumi/engine/apps/web/dist/index.html`。 |
+| `pnpm run build:desktop` | 另行构建桌面端，检查入口和应用身份。 |
+| `pnpm run package:mac` | 仅在 macOS 的干净产品提交上暂存未签名的 `olumi.app`，不安装或替换应用。旧打包目录移至 `.olumi/previous-package-*` 保留，确认无需旧产物后可自行清理。 |
+| `pnpm run build:trace` | 只复核并输出 `.olumi/build.json` 中的构建记录。输入或产物不匹配时，须手动重新构建。 |
+
+## 失败恢复
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `Product tree differs` | 组装结果与锁定树不符 | 核对清单和输入差异。恢复意外改动，不要用刷新命令跳过检查。 |
+| 引擎目录检查失败 | 本地改动、基线错误或索引异常 | 停止相关进程，检查并备份改动。将 `.olumi/engine/` 移到仓外保留，重跑 `pnpm run engine:prepare`。 |
+| `Cannot initialize engine` | 抓取或核对上游失败 | 保留 `.olumi/fetch-*` 诊断目录，核对来源和锁定提交后重试。 |
+| `Busy or interrupted operation` | 另一进程正在运行或上次操作中断 | 核对 `.olumi/prepare.lock` 内的进程号。确认操作已结束后才移开残留锁，检查报错所指目录再重试。 |
+
+## 引擎升级
+
+1. 运行 `pnpm run engine:check` 查看标签。将下方 `<版本>` 替换为目标版本号，去掉 `dsh-v` 前缀。
+
+   ```sh
+   version='<版本>'
+   pnpm run engine:check "$version"
+   pnpm run engine:upgrade "$version"
+   ```
+
+2. 查看 `.olumi/upgrade-<版本>/.git/olumi.json`。按模块复核双方都改过的文件 `overlaps`，即使 Git 没有报告冲突也要检查。
+3. 若有 `conflicts`，只在该候选目录解决冲突。用 `git add` 或 `git rm` 暂存确认过的改动，不要提交。原产品仓输入须保持不变，包括脚本和文档。
+4. 回到产品仓根目录，检查候选目录的暂存差异。
+
+   ```sh
+   git -C ".olumi/upgrade-$version" status --short
+   git -C ".olumi/upgrade-$version" diff --cached
+   ```
+
+5. 解决全部冲突，确认没有未暂存改动或未跟踪文件后再导出。导出时会重新核对远端标签，不要并行组装。
+
+   ```sh
+   pnpm run engine:export "$version"
+   ```
+
+6. 进入命令打印的 `.olumi/export-<版本>-<随机后缀>` 目录，运行 `pnpm run verify` 和 `pnpm run build:trace`。核对集成树与导出锁文件一致，再把审核过的差异带回产品仓，包含删除项。
+7. 在升级记录中写明新旧标签和提交，附上集成树及冲突处理说明。列出验证结果和未覆盖项，记录保留或移除补丁的理由。
+
+试合并和导出都不改原锁。升级中断或输入变更时，保留诊断目录。确认无进程占用后，将旧候选移到仓外再试。放弃升级时继续使用原锁和对应源码。
+
+## 外部插件与安全
+
+外部插件仍由 DSH 按现有配置加载，本仓不分发或迁移插件。桌面端沿用应用标识 `com.deepseek.harness`。验证插件时使用隔离配置和合成会话，不要接入真实账户或生产数据。权限检查和沙箱仍由引擎执行。
+
+安装或部署须单独授权。不要提交个人配置或凭据，也不要上传会话记录。
+
+## 许可
+
+本项目采用 [MIT 许可证](LICENSE)。再分发时保留版权和许可声明。

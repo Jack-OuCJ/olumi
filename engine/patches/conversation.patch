@@ -1,0 +1,600 @@
+diff --git a/packages/client/ui-chat/src/client/chat/ContextInjectionRow.tsx b/packages/client/ui-chat/src/client/chat/ContextInjectionRow.tsx
+index f5ce97b44ce6bb6c962a3cf436e05d5069ca5699..7800aa287cd9882aea6cee2aa44db8614220f16f 100644
+--- a/packages/client/ui-chat/src/client/chat/ContextInjectionRow.tsx
++++ b/packages/client/ui-chat/src/client/chat/ContextInjectionRow.tsx
+@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
+ import type { ChatViewSlotProps } from '../contract/slots.ts'
+ import { DisclosureRow, IconBrowseOutlineRegular, IconContextInjectionOutlineRegular, ReferenceIconRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ import type { ContextMessageNode } from '../contract/snapshot.ts'
++import { toolChangeBlocks } from '../contract/chat-visibility.ts'
+ import { contextBody } from './ContextBody.tsx'
+ import css from './ContextInjectionRow.module.css'
+ 
+@@ -35,9 +36,7 @@ export function ContextInjectionRow({ content, source, producer, form, t }: Cont
+   // the opaque body, and the marker must say what the row actually shows.
+   const { rendered, summary, body } = contextBody(form, { content, source, t })
+ 
+-  const toolBlocks = content.length > 0
+-    && content.every(block => block.type === 'tool-addition' || block.type === 'tool-removal')
+-    ? content : undefined
++  const toolBlocks = toolChangeBlocks(content)
+   const added = toolBlocks?.flatMap(block => block.type === 'tool-addition' ? [block.toolName] : []) ?? []
+   const removed = toolBlocks?.flatMap(block => block.type === 'tool-removal' ? [block.toolName] : []) ?? []
+   const single = toolBlocks?.length === 1 ? toolBlocks[0] : undefined
+diff --git a/packages/client/ui-chat/src/client/contract/chat-visibility.ts b/packages/client/ui-chat/src/client/contract/chat-visibility.ts
+index 28a8303582b9697cfcecaba8718c01eaec9aba40..ea0539c1e12586002c4534743182a15b985cc60e 100644
+--- a/packages/client/ui-chat/src/client/contract/chat-visibility.ts
++++ b/packages/client/ui-chat/src/client/contract/chat-visibility.ts
+@@ -1,13 +1,30 @@
+ /** Chat-only row visibility; durable events and trajectory inspection remain intact. */
++import type { ToolAdditionBlock, ToolRemovalBlock } from '@deepseek-ai/dsh-llm'
+ import type { ChatNode } from './chat-nodes.ts'
+ 
+ /**
+- * Exclude complete system prompts, permission commands, and normal Team toggle receipts.
++ * Distinguish tool registry notices from injected context in Chat.
++ * @param content - Logged context blocks.
++ * @returns The tool changes, or undefined for empty or mixed content.
++ */
++export function toolChangeBlocks(
++  content: ChatNode<'context'>['data']['content'],
++): readonly (ToolAdditionBlock | ToolRemovalBlock)[] | undefined {
++  if (content.length > 0 && content.every(block => block.type === 'tool-addition' || block.type === 'tool-removal')) {
++    return content
++  }
++  return undefined
++}
++
++/**
++ * Exclude injections, complete system prompts, permission commands, and normal Team toggle receipts.
++ * Context recalls and tool change notices share the context renderer but remain visible.
+  * Section-attributed in-history system prompt updates and failed Team toggles remain visible.
+  * @param node - projected Chat node.
+  * @returns whether the node contributes a visible Chat row.
+  */
+ export function isVisibleChatNode(node: ChatNode): boolean {
++  if (node.kind === 'context' && node.data.producer.role === 'inject' && !toolChangeBlocks(node.data.content)) return false
+   if (node.kind === 'command') {
+     if (node.data.name === 'permission') return false
+     if (node.data.name === 'team' && node.data.outcome?.kind !== 'error') {
+diff --git a/packages/client/ui-chat/src/client/conversation-nodes/event-projection.ts b/packages/client/ui-chat/src/client/conversation-nodes/event-projection.ts
+index 86f50dee9af61e09071da46b3e0e1bbaaeea794b..04a442b8a6b506e7523a71e1a72f39dd309e5630 100644
+--- a/packages/client/ui-chat/src/client/conversation-nodes/event-projection.ts
++++ b/packages/client/ui-chat/src/client/conversation-nodes/event-projection.ts
+@@ -53,9 +53,9 @@ export function contextForm(source: unknown): KnownContextForm | null {
+ }
+ 
+ /**
+- * Project a durable message source to the Chat row's role and producer label.
+- * @param source - Logged `user/message` source.
+- * @returns Role and label rendered by Chat.
++ * Project the producer independently of Chat row visibility.
++ * @param source - Logged message source.
++ * @returns Context role and producer label.
+  */
+ export function contextProducer(source: unknown): ContextProducerView {
+   const record = asRecord(source)
+@@ -69,8 +69,7 @@ export function contextProducer(source: unknown): ContextProducerView {
+     case 'skill-invocation':
+       return { role: 'inject', label: readString(record, 'name') ?? kind }
+     default:
+-      // MessageSourceMap is merge-extensible; keep an unknown producer
+-      // visible by its durable kind.
++      // MessageSourceMap is merge-extensible; use the logged kind as the label for unknown producers.
+       return { role: 'inject', label: kind }
+   }
+ }
+diff --git a/packages/client/ui-conversation/src/client/apply.ts b/packages/client/ui-conversation/src/client/apply.ts
+index 51bd13862d69d16344cd8a90179eb16bac3f6a87..6af6749880af619f1f75fa222d481dc55873721d 100644
+--- a/packages/client/ui-conversation/src/client/apply.ts
++++ b/packages/client/ui-conversation/src/client/apply.ts
+@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+ import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
+ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+-import type { ShortcutCommandId, ShortcutFixedCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
++import type { ShortcutBinding, ShortcutCommandId, ShortcutFixedCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
+ import { UiConversation } from './conversation/assembly.ts'
+ import { UserText, PlainUserText, SessionReference } from './user-text/UserText.tsx'
+ import { sessionReferenceRule } from './user-text/session-reference-rule.ts'
+@@ -44,17 +44,25 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
+ import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
+ import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
+ import { ConversationContent } from './skeleton/ConversationContent.tsx'
+-import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
++import { ConversationPanel, type ConversationPanelInjected } from './skeleton/ConversationPanel.tsx'
+ import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
+ import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
+ import { InputBar } from './skeleton/InputBar.tsx'
+ import { todoDockEntry } from './skeleton/TodoPanel.tsx'
+ import { installStopShortcut } from './stop-shortcut.ts'
++import { resolveModelMenuShortcut } from './model-menu-shortcut.ts'
+ import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
+ import { createViewPins } from './view-pins.ts'
+ import { en, ja, es, fr, de, ru, pt, NS, zh, type ConversationKey } from './locales.ts'
+ import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
+ 
++declare module '@deepseek-ai/dsh-api-session-controller/client' {
++  interface SessionReferenceSourceMap {
++    /** Mounted main Conversation, including its detached previous view. */
++    conversationView: unknown
++  }
++}
++
+ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+   interface LocaleNamespaceMap {
+     /** Conversation shell, composer, queue, and dock copy. */
+@@ -259,6 +267,22 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+   }
+   const stopShortcut = createSnapshotStore<readonly string[]>([])
+   ctx.inject(['shortcuts'], (scope) => {
++    const modelMenuBinding: ShortcutBinding = { code: 'KeyM', modifiers: ['primary', 'alt', 'shift'] }
++    scope.effect(() => scope.shortcuts.register({
++      id: 'model.open' as ShortcutCommandId,
++      label: () => t('shortcut.modelMenu'),
++      aliases: ['model picker', 'select model', 'switch model'],
++      defaults: {
++        'desktop:macos': modelMenuBinding,
++        'desktop:windows': modelMenuBinding,
++        'desktop:linux': modelMenuBinding,
++        'web:macos': modelMenuBinding,
++        'web:windows': modelMenuBinding,
++      },
++      regions: ['page', 'editable'],
++      modals: [],
++      resolve: resolveModelMenuShortcut,
++    }), 'ui-conversation: model.open')
+     const fixedInputs: readonly ShortcutFixedCommand[] = [
+       { id: 'fixed.send' as ShortcutCommandId, label: () => t('input.send'), keys: ['Enter'],
+         bindings: [{ code: 'Enter', modifiers: [] }], group: 'input' },
+@@ -587,6 +611,12 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+     yield slots.register({
+       name: 'main',
+       key: 'conversation',
++      inject: (): ConversationPanelInjected => ({
++        hooks: { mainSession: ctx.uiSession.adapter.current, detachedViewLimit: config.detachedViewLimit },
++        retainView: id => sessions.retain(id, {
++          source: 'conversationView', connection: false, facets: { conversationCache: true },
++        }),
++      }),
+       children: { 'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected } },
+     }, ConversationPanel)
+     yield registerConversationRoot()
+diff --git a/packages/client/ui-conversation/src/client/conversation/assembly.ts b/packages/client/ui-conversation/src/client/conversation/assembly.ts
+index 43afa51eac0e7a13869474dd37899ffd21d4a5fb..b95d892e03c966507835959984abf7268ac288a3 100644
+--- a/packages/client/ui-conversation/src/client/conversation/assembly.ts
++++ b/packages/client/ui-conversation/src/client/conversation/assembly.ts
+@@ -29,28 +29,26 @@ import { UserTextRegistry } from './user-text-registry.ts'
+ 
+ declare module '@deepseek-ai/dsh-api-session-controller/client' {
+   interface SessionRetainFacetMap {
+-    /**
+-     * Conversation assembly of the Session's event window. While a reference retains it, the binding folds the
+-     * window and follows its changes; when the last such reference is released, the binding drops the fold and
+-     * publishes the empty result, and retaining it again folds the current window once.
+-     */
++    /** A rendering owner requests Conversation assembly and live notices for the Session. */
+     conversation: unknown
++    /** Keep the mounted view's assembly current without requesting live notices. */
++    conversationCache: unknown
+   }
+ }
+ 
+ /**
+- * Observable faces published for one Session's Conversation assembly. Every face follows the
+- * Session only while a reference retains the `conversation` facet.
++ * A binding follows the Session while `conversation` or `conversationCache` is retained.
++ * Releasing both drops the fold and publishes the empty result. Retaining either again folds the current window once.
+  */
+ export interface ConversationBinding {
+   readonly snapshot: ObservableSnapshot<ConversationSnapshot>
+   /**
+    * Identity-stable source of the latest turn number, undefined unless its start is loaded and it remains open.
+-   * Turn changes publish synchronously while the facet is retained, including without an active View.
++   * Turn changes publish synchronously while either facet is retained, including without an active View.
+    */
+   readonly openTurn: ObservableSnapshot<number | undefined>
+   /**
+-   * Add one selected target to the Session's monotonic active set; while the facet is not retained,
++   * Add one selected target to the Session's monotonic active set; while neither facet is retained,
+    * the target's view stays empty until retention folds the window.
+    * @param target - registered or subsequently registered Conversation target.
+    */
+@@ -93,7 +91,7 @@ class BoundConversation implements ConversationBinding {
+   /**
+    * @param feed - the Session's contiguous event window.
+    * @param assembler - this binding's Node assembler.
+-   * @param retained - whether any reference retains the `conversation` facet; assembly follows the feed only while true.
++   * @param retained - whether a rendering or cache reference keeps assembly subscribed to the feed.
+    */
+   constructor(
+     private readonly feed: SessionEventSource,
+@@ -397,14 +395,16 @@ export class UiConversation extends Service {
+   }
+ 
+   /**
+-   * Whether a reference retains the `conversation` facet of this exact binding; a same-id
+-   * replacement generation's counts do not apply to a binding that is no longer current.
++   * A same-id replacement's rendering and cache references do not retain this binding.
+    */
+   private retainedConversation(owner: SessionBinding): ObservableSnapshot<boolean> {
+     const info = this.sessions.retainInfo(owner.sessionId)
+     return {
+-      getSnapshot: () => this.sessions.binding(owner.sessionId) === owner
+-        && (info.getSnapshot().retainedFacets?.conversation ?? 0) > 0,
++      getSnapshot: () => {
++        if (this.sessions.binding(owner.sessionId) !== owner) return false
++        const facets = info.getSnapshot().retainedFacets
++        return (facets?.conversation ?? 0) > 0 || (facets?.conversationCache ?? 0) > 0
++      },
+       subscribe: listener => info.subscribe(listener),
+     }
+   }
+diff --git a/packages/client/ui-conversation/src/client/input/decorations.ts b/packages/client/ui-conversation/src/client/input/decorations.ts
+index 637c6874a17ebb61097edc3d46aec0a2351d5904..442e771a88349bf9f6d715b46e4c28181891d4c6 100644
+--- a/packages/client/ui-conversation/src/client/input/decorations.ts
++++ b/packages/client/ui-conversation/src/client/input/decorations.ts
+@@ -23,7 +23,7 @@ export interface TextRefRange {
+ /** Token matcher: a trigger char at line start or after whitespace, then a word-ish name (never crosses \n). */
+ const TEXT_REF_RE = /(^|\s)([/@])([\w-]+)/g
+ /** One `@` path token: a quoted path through its closing quote or line end, or an unquoted run. */
+-const PATH_TOKEN_RE = /(^|\s)(@(?:"[^"\n]*"?|[^\s"]\S*))/g
++const PATH_TOKEN_RE = /(^|\s)(@(?:"[^"\r\n]*"?|[^\s"]\S*))/g
+ /**
+  * Punctuation that ends prose rather than a path: the characters the
+  * sent-message file and folder rules in ui-reference strip from the end of an
+diff --git a/packages/client/ui-conversation/src/client/input/editor/runtime.ts b/packages/client/ui-conversation/src/client/input/editor/runtime.ts
+index a99edf3fe95415f2ae2fe4afa17d7438c8896bc2..07645bf17796c436de23f7b39799dae66dfd8a64 100644
+--- a/packages/client/ui-conversation/src/client/input/editor/runtime.ts
++++ b/packages/client/ui-conversation/src/client/input/editor/runtime.ts
+@@ -24,6 +24,7 @@ import { registerCommandChipSelection } from './command-chip-selection.ts'
+ import { registerTextRefDecoration, rescanTextRefs, TextRefNode } from './text-ref.ts'
+ import type { EditorProjection } from './projection.ts'
+ import { $composerLayout, $projectComposer, detectOffsetOfClipboardOffset } from './projection.ts'
++import { $insertPlainText, normalizeLineBreaks, registerLineBreakNormalization, splitPlainLines } from './line-breaks.ts'
+ import { $replaceDetectSpanWithNodes, $replaceDetectSpanWithText } from './span-map.ts'
+ import type { DetectSpan } from './span-map.ts'
+ 
+@@ -53,7 +54,7 @@ const REFERENCE_PLACEHOLDER_RE = /[\uE100-\uE11D\uFFFC]/gu
+  */
+ function $appendParagraphs(text: string): void {
+   const root = $getRoot()
+-  for (const line of text.split('\n')) {
++  for (const line of splitPlainLines(text)) {
+     const paragraph = $createParagraphNode()
+     if (line !== '') paragraph.append($createTextNode(line))
+     root.append(paragraph)
+@@ -80,6 +81,8 @@ export class DraftEditorRuntime {
+   /** Live lexicon subscription disposer; undefined until the controller resolves. */
+   private lexiconOff: (() => void) | undefined
+   private lexiconSource: ObservableSnapshot<Lexicon> | undefined
++  /** Whether a lexicon rescan arrived while IME composition was active. */
++  private pendingTextRefRescan = false
+   /** Undo and redo state owned by the registered history listener. */
+   private readonly history: HistoryState = createEmptyHistoryState()
+ 
+@@ -121,14 +124,22 @@ export class DraftEditorRuntime {
+       registerReferenceActivation(this.editor, (source, reference) =>
+         this.deps.openReference(source, reference)),
+       registerHistory(this.editor, this.history, HISTORY_MERGE_DELAY_MS),
+-      this.editor.registerUpdateListener(() => { this.deps.onUpdate() }),
++      this.editor.registerUpdateListener(() => {
++        this.deps.onUpdate()
++        if (this.pendingTextRefRescan && !this.editor.isComposing()) {
++          this.pendingTextRefRescan = false
++          rescanTextRefs(this.editor)
++        }
++      }),
+       registerCommandChipSeat(this.editor),
+       registerCommandChipSelection(this.editor),
++      registerLineBreakNormalization(this.editor),
+       registerTextRefDecoration(this.editor, () => this.deps.lexicon()),
+       () => {
+         this.lexiconOff?.()
+         this.lexiconOff = undefined
+         this.lexiconSource = undefined
++        this.pendingTextRefRescan = false
+       },
+     )
+     return () => {
+@@ -202,7 +213,21 @@ export class DraftEditorRuntime {
+     if (lexicon === this.lexiconSource) return
+     this.lexiconOff?.()
+     this.lexiconSource = lexicon
+-    this.lexiconOff = lexicon?.subscribe(() => { rescanTextRefs(this.editor) })
++    this.lexiconOff = lexicon?.subscribe(() => { this.scheduleTextRefRescan() })
++    this.scheduleTextRefRescan()
++  }
++
++  /**
++   * Defer lexicon rescans while IME composition is active so a
++   * `HISTORY_MERGE_TAG` update never snapshots raw mid-composition text into
++   * undo history before transforms normalize it.
++   */
++  private scheduleTextRefRescan(): void {
++    if (this.editor.isComposing()) {
++      this.pendingTextRefRescan = true
++      return
++    }
++    this.pendingTextRefRescan = false
+     rescanTextRefs(this.editor)
+   }
+ 
+@@ -235,7 +260,11 @@ export class DraftEditorRuntime {
+    */
+   setDraft(text: string, undoable = false): void {
+     const clean = text.replace(REFERENCE_PLACEHOLDER_RE, '')
+-    if (clean === this.projection.clipboardText && this.projection.occurrences.length === 0 && this.projection.quotes.length === 0) return
++    if (
++      normalizeLineBreaks(clean) === this.projection.clipboardText
++      && this.projection.occurrences.length === 0
++      && this.projection.quotes.length === 0
++    ) return
+     if (undoable) this.keepUndoBaseline()
+     this.editor.update(() => {
+       $getRoot().clear()
+@@ -273,14 +302,14 @@ export class DraftEditorRuntime {
+     this.applyEdit(() => {
+       const selection = $getSelection()
+       if ($isRangeSelection(selection)) {
+-        selection.insertText(clean)
++        $insertPlainText(selection, clean)
+         return
+       }
+       // No selection yet (never-focused surface): land at the document end,
+       // growing the first paragraph when the tree is empty.
+       const root = $getRoot()
+       if (root.getChildrenSize() === 0) root.append($createParagraphNode())
+-      root.selectEnd().insertText(clean)
++      $insertPlainText(root.selectEnd(), clean)
+     }, PASTE_TAG)
+   }
+ 
+@@ -471,7 +500,7 @@ export class DraftEditorRuntime {
+       let paragraph = $createParagraphNode()
+       root.append(paragraph)
+       const appendText = (text: string): void => {
+-        const lines = text.replace(REFERENCE_PLACEHOLDER_RE, '').split('\n')
++        const lines = splitPlainLines(text.replace(REFERENCE_PLACEHOLDER_RE, ''))
+         for (let i = 0; i < lines.length; i += 1) {
+           const line = lines[i]
+           if (line !== '') paragraph.append($createTextNode(line))
+diff --git a/packages/client/ui-conversation/src/client/input/editor/span-map.ts b/packages/client/ui-conversation/src/client/input/editor/span-map.ts
+index fa715eb70ece7546045d28c36ab8f39c1d3567ff..f8afb286381af5f2b7c10d07bc8c233ff697899b 100644
+--- a/packages/client/ui-conversation/src/client/input/editor/span-map.ts
++++ b/packages/client/ui-conversation/src/client/input/editor/span-map.ts
+@@ -8,6 +8,7 @@
+  */
+ import type { LexicalNode, RangeSelection } from 'lexical'
+ import { $createRangeSelection, $getRoot, $setSelection } from 'lexical'
++import { $insertPlainText } from './line-breaks.ts'
+ import type { ComposerLayout } from './projection.ts'
+ import { $composerLayout } from './projection.ts'
+ 
+@@ -100,7 +101,7 @@ export function $replaceDetectSpanWithText(span: DetectSpan, text: string): bool
+   const selection = selectSpan($composerLayout(), span)
+   if (selection === null) return false
+   if (text === '' && !selection.isCollapsed()) selection.removeText()
+-  else selection.insertText(text)
++  else $insertPlainText(selection, text)
+   return true
+ }
+ 
+diff --git a/packages/client/ui-conversation/src/client/locales.ts b/packages/client/ui-conversation/src/client/locales.ts
+index 64774be7a09c2eb73b614709530d0e525faefea8..aeed3b4a353488d1ccba78f788451cd87a63d002 100644
+--- a/packages/client/ui-conversation/src/client/locales.ts
++++ b/packages/client/ui-conversation/src/client/locales.ts
+@@ -11,6 +11,7 @@ const PLAN_NEXT_ACTION_EN = 'describe your task to generate plan'
+ export const zh = {
+   'quote.remove': '移除引用',
+   'shortcut.newline': '换行',
++  'shortcut.modelMenu': '打开模型菜单',
+   'shortcut.complementary': '使用互补的 Queue／Steer 方式',
+   'shortcut.slash': '打开命令菜单',
+   'shortcut.mention': '打开引用菜单',
+@@ -433,6 +434,7 @@ export type ConversationKey = keyof typeof zh
+ export const en = {
+   'quote.remove': 'Remove quote',
+   'shortcut.newline': 'New line',
++  'shortcut.modelMenu': 'Open model menu',
+   'shortcut.complementary': 'Use the complementary Queue / Steer action',
+   'shortcut.slash': 'Open command menu',
+   'shortcut.mention': 'Open reference menu',
+@@ -854,6 +856,7 @@ export const en = {
+ export const ja = {
+   'quote.remove': '引用を削除',
+   'shortcut.newline': '改行',
++  'shortcut.modelMenu': 'モデルメニューを開く',
+   'shortcut.complementary': '補助のキュー / 実行中の指示変更を使用',
+   'shortcut.slash': 'コマンドメニューを開く',
+   'shortcut.mention': '参照メニューを開く',
+@@ -1273,6 +1276,7 @@ export const ja = {
+ export const es = {
+   'quote.remove': 'Eliminar cotización',
+   'shortcut.newline': 'Nueva linea',
++  'shortcut.modelMenu': 'Abrir el menú de modelos',
+   'shortcut.complementary': 'Usar la acción alternativa de poner en cola o redirigir',
+   'shortcut.slash': 'Abrir menú de comandos',
+   'shortcut.mention': 'Abrir menú de referencia',
+@@ -1694,6 +1698,7 @@ export const es = {
+ export const fr = {
+   'quote.remove': 'Supprimer le devis',
+   'shortcut.newline': 'Nouvelle ligne',
++  'shortcut.modelMenu': 'Ouvrir le menu des modèles',
+   'shortcut.complementary': 'Utiliser l’action alternative de mise en attente ou de guidage',
+   'shortcut.slash': 'Ouvrir le menu des commandes',
+   'shortcut.mention': 'Ouvrir le menu de référence',
+@@ -2115,6 +2120,7 @@ export const fr = {
+ export const de = {
+   'quote.remove': 'Zitat entfernen',
+   'shortcut.newline': 'Neue Zeile',
++  'shortcut.modelMenu': 'Modellmenü öffnen',
+   'shortcut.complementary': 'Die alternative Aktion zum Vormerken oder Lenken verwenden',
+   'shortcut.slash': 'Befehlsmenü öffnen',
+   'shortcut.mention': 'Referenzmenü öffnen',
+@@ -2536,6 +2542,7 @@ export const de = {
+ export const ru = {
+   'quote.remove': 'Удалить цитату',
+   'shortcut.newline': 'Новая строка',
++  'shortcut.modelMenu': 'Открыть меню моделей',
+   'shortcut.complementary': 'Использовать альтернативное действие: поставить в очередь или направить',
+   'shortcut.slash': 'Открыть меню команд',
+   'shortcut.mention': 'Открыть меню ссылок',
+@@ -2957,6 +2964,7 @@ export const ru = {
+ export const pt = {
+   'quote.remove': 'Remover cotação',
+   'shortcut.newline': 'Nova linha',
++  'shortcut.modelMenu': 'Abrir o menu de modelos',
+   'shortcut.complementary': 'Usar a ação alternativa de enfileirar ou orientar',
+   'shortcut.slash': 'Abrir menu de comando',
+   'shortcut.mention': 'Abrir menu de referência',
+diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
+index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..bd70be24b6fca867b29a963e01d32a46ca262022 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
+@@ -1,12 +1,101 @@
+-/** Root-scoped main occupant; Session binding belongs to its Conversation child. */
+-import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
++/** Main Conversation views share history with Workspace navigation but own their mounted subtrees. */
++import { Activity, useCallback, useMemo, useState } from 'react'
++import { createPortal } from 'react-dom'
++import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
++import type { HostObservable, InjectFace, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
++import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type {} from '../contract/slots.ts'
++import css from './ConversationRoot.module.css'
++
++/** The default Provider selection and one independent Provider target per mounted Session. */
++export interface ConversationPanelInjected {
++  readonly hooks: {
++    readonly mainSession: HostObservable<{ readonly key: string | undefined }>
++    readonly detachedViewLimit: HostObservable<number | undefined>
++  }
++  readonly retainView: (id: SessionId) => SessionReference
++}
++
++type PanelProps = PropsRuntime<'main'> & PropsRenderSlots<'main.conversation'> & InjectFace<ConversationPanelInjected>
++
++interface View {
++  readonly id: SessionId | undefined
++  /** Mount identity survives the empty Hero adopting its first Session. */
++  readonly key: number
++}
++
++function MountedConversation({ retainId, active, SessionProvider, renderSlot, retainView }:
++  Pick<PanelProps, 'SessionProvider' | 'renderSlot' | 'retainView'> & { retainId: SessionId | undefined; active: boolean }) {
++  const [reference, setReference] = useState<SessionReference>()
++  const retain = useCallback((anchor: HTMLTemplateElement | null) => {
++    if (anchor === null || retainId === undefined) return
++    const owned = retainView(retainId)
++    setReference(owned)
++    return () => { owned.release() }
++  }, [retainId, retainView])
++
++  // Activity pauses subscriptions and focus handlers. Detaching also excludes the inactive
++  // conversation from document-wide queries. Bracket descendant layout work with the two refs:
++  // restore the host before measuring on reveal, and leave it connected through scroll cleanup.
++  const [host] = useState(() => {
++    const element = document.createElement('div')
++    element.className = css.viewHost as string
++    return element
++  })
++  const connect = useCallback((anchor: HTMLTemplateElement | null) => { anchor?.after(host) }, [host])
++  const disconnect = useCallback(() => () => { host.remove() }, [host])
++  const body = useMemo(() => renderSlot('main.conversation', {}), [renderSlot])
++  const empty = useCallback(() => body, [body])
++  return (
++    <>
++      <Activity mode={active ? 'visible' : 'hidden'}>
++        <template ref={connect} />
++        {createPortal(
++          <SessionProvider {...(active ? {} : { session: reference })} empty={empty}>{body}</SessionProvider>,
++          host,
++        )}
++        <template ref={disconnect} />
++      </Activity>
++      <template ref={retain} />
++    </>
++  )
++}
+ 
+ /**
+- * Render the Conversation with optional current-Session binding.
+- * @param props - main-slot inputs and the declared Conversation renderer.
+- * @returns the Conversation subtree.
++ * Preserve recently viewed Conversations only while Workspace keeps their history.
++ * @param props - main selection, retention, and the declared Conversation renderer.
++ * @returns the foreground Conversation followed by detached views in most-recent-first order.
+  */
+-export function ConversationPanel({ renderSlot }: PropsRuntime<'main'> & PropsRenderSlots<'main.conversation'>) {
+-  return renderSlot('main.conversation', {})
++export function ConversationPanel({
++  useMainSession, useSessions, useDetachedViewLimit, SessionProvider, renderSlot, retainView,
++}: PanelProps) {
++  const id = useMainSession(binding => binding.key as SessionId | undefined)
++  // The inherited main binding can still render a removed Session's disabled composer.
++  const listed = useSessions(({ byId }) => id === undefined ? undefined : byId[id]?.id)
++  const limit = useDetachedViewLimit(value => value) ?? 0
++  const [views, setViews] = useState<readonly [View, ...View[]]>([{ id, key: 0 }])
++  const [current] = views
++  const kept = useSessions(({ byId }) => views.filter((view) => {
++    if (view.id === undefined || view.id === id) return false
++    const owners = byId[view.id]?.retainedBy
++    // Source keys exist only for positive counts. During navigation the incoming main reference
++    // can replace Workspace's recentViews reference before the outgoing main releases.
++    return owners !== undefined && (Object.hasOwn(owners, 'recentViews') || Object.hasOwn(owners, 'mainView'))
++  }).slice(0, limit), (a, b) => a.length === b.length && a.every((view, index) => view === b[index]))
++  if (current.id !== id || views.length !== kept.length + 1) {
++    const selected = views.find(view => view.id === id)
++    const newKey = Math.max(...views.map(view => view.key)) + 1
++    const next = selected ?? { id, key: current.id === undefined ? current.key : newKey }
++    setViews([next, ...kept])
++  }
++  return <>{views.map(view => (
++    <MountedConversation
++      key={view.key}
++      active={view.id === id}
++      retainId={view.id === id ? listed : view.id}
++      SessionProvider={SessionProvider}
++      renderSlot={renderSlot}
++      retainView={retainView}
++    />
++  ))}</>
+ }
+diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css b/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
+index f96f404649b2ae66959ff64a7e9a82a7e559f8fa..7a631537040078e43da95ad268feb3629581c4b9 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
++++ b/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
+@@ -1,3 +1,7 @@
++.viewHost {
++  display: contents;
++}
++
+ .root {
+   position: relative; /* positioning context for slot-owned absolute chrome */
+   display: flex;
+diff --git a/packages/client/ui-conversation/src/index.ts b/packages/client/ui-conversation/src/index.ts
+index 23b557467b3166ce5fa5feb286d26c22a425cd95..9c142446957bd05727b59546bf7b77675f976d10 100644
+--- a/packages/client/ui-conversation/src/index.ts
++++ b/packages/client/ui-conversation/src/index.ts
+@@ -19,6 +19,7 @@ export type Config = ConversationConfig
+ /** Live preferences projected to the browser. */
+ export const Config = z.object({
+   [BUSY_ENTER_FIELD]: ConversationSettingsFields[BUSY_ENTER_FIELD].volatile(),
++  detachedViewLimit: z.natural().default(5).volatile(),
+   maxConcurrentFileUploads: z.natural().min(1).default(2).volatile(),
+ })
+ 
+diff --git a/packages/client/ui-conversation/src/types.ts b/packages/client/ui-conversation/src/types.ts
+index e7138d19592a108e721b808ff46be07c0e8e917c..54b7a3bffc74f18e04b1d5d465d9b95004c5fa75 100644
+--- a/packages/client/ui-conversation/src/types.ts
++++ b/packages/client/ui-conversation/src/types.ts
+@@ -6,6 +6,8 @@ import type { BusyEnterBehavior } from './submission-settings.ts'
+ export interface ConversationConfig {
+   /** Enter key behavior while a turn is running. */
+   busyEnter: Volatile<BusyEnterBehavior>
++  /** Maximum mounted Conversations besides the foreground view. */
++  detachedViewLimit: Volatile<number>
+   /** Maximum generic-file uploads allowed to run concurrently in browser Workers. */
+   maxConcurrentFileUploads: Volatile<number>
+ }

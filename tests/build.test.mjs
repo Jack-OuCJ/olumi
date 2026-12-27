@@ -1,0 +1,405 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+
+const source = join(import.meta.dirname, '..')
+const json = path => JSON.parse(readFileSync(path))
+function put(path, data) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, typeof data === 'string' ? data : JSON.stringify(data))
+}
+
+// The real CLI assembles a small local upstream. Substitute only the external toolchain.
+function fixture(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'olumi-build-')))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const root = join(dir, 'product')
+  const upstream = join(dir, 'upstream')
+  const engine = join(root, '.olumi/engine')
+  const bin = join(dir, 'pnpm')
+  const store = join(dir, 'store')
+  const log = join(dir, 'calls')
+  const env = { PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir,
+    OLUMI_DSH_SOURCE: upstream, OLUMI_PNPM_BIN: bin, OLUMI_PNPM_STORE_DIR: store,
+    OPENAI_API_KEY: 'private', SSH_AUTH_SOCK: 'private', DSH_HOME: dir, DSH_AGENTS_HOME: dir,
+    npm_config_userconfig: 'private', XDG_CONFIG_HOME: dir, GIT_CONFIG_NOSYSTEM: '1' }
+  function snapshot(cwd) {
+    const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim()
+    git('init', '-q')
+    git('add', '.')
+    const tree = git('write-tree')
+    const commit = git('-c', 'user.name=fixture', '-c', 'user.email=test@example.invalid', 'commit-tree', tree, '-m', 'synthetic')
+    git('update-ref', 'HEAD', commit)
+    return { tree, commit }
+  }
+  for (const file of ['scripts', 'package.json', '.gitignore', 'product/product.json']) {
+    cpSync(join(source, file), join(root, file), { recursive: true })
+  }
+  put(join(upstream, '.gitignore'), 'node_modules/\nlib/\ndist/\n.env\n.dsh-build/\n.artifacts/\n.build/\n.desktop-build/\n')
+  put(join(upstream, 'packages/computer-use/cua-macos/native/Package.swift'), '// fixture')
+  put(join(upstream, 'package.json'), { type: 'module', version: '1.0.0', packageManager: 'pnpm@11.28.5' })
+  // Simulate DSH's record contract with one split client and its assets, not the full bundler.
+  put(join(upstream, 'scripts/client-build-environment.ts'), `
+    import { createHash } from 'node:crypto'
+    import { globSync, readFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    import { isDeepStrictEqual } from 'node:util'
+    export const CLIENT_BUILD_RECORD_PATH = '.dsh-build/client-build-environment.json'
+    export function artifacts(root) {
+      const files = globSync(['packages/*/*/lib/client*.js', 'packages/*/*/lib/assets/*'], {cwd: root}).sort()
+      const hash = createHash('sha256')
+      for (const name of files) hash.update(name).update(readFileSync(join(root, name)))
+      return { fileCount: files.length, sha256: hash.digest('hex') }
+    }
+    export function readClientBuildRecord(root, expected) {
+      const record = JSON.parse(readFileSync(join(root, CLIENT_BUILD_RECORD_PATH)))
+      if (expected && !isDeepStrictEqual(record.environment, expected)) throw Error('client build environment differs')
+      if (!isDeepStrictEqual(record.artifacts, artifacts(root))) throw Error('client artifacts differ')
+      return record
+    }`)
+  put(join(upstream, 'apps/desktop/package.json'), { version: '1.0.0', main: 'lib/main.js' })
+  put(join(upstream, 'apps/desktop-host/package.json'), { version: '1.0.0', main: 'lib/index.js' })
+  put(join(upstream, 'apps/desktop/scripts/desktop-package-environment.mjs'),
+    `export function localUnsignedPackageEnvironment() { return { DSH_DESKTOP_APP_ID: 'com.deepseek.harness' } }`)
+  put(join(upstream, 'apps/desktop/scripts/electron-builder-config.mjs'), `
+    import { existsSync } from 'node:fs'
+    import { resolve } from 'node:path'
+    export function createElectronBuilderConfig(env) {
+      const icon = resolve('apps/desktop/resources/olumi/M59-Mac-Light')
+      return { productName: 'olumi', appId: existsSync('../wrong-id') ? 'invalid' : env.DSH_DESKTOP_APP_ID,
+        executableName: 'DeepSeek Harness', mac: { icon: icon + '.icns' }, extraResources: [{to:'icon.png', from: icon + '.png'}],
+        extraMetadata: { dshLocalDeployment: env.DSH_DESKTOP_STAGE_LOCAL === '1', dshLocalCheckout: process.cwd() } }
+    }`)
+  for (const ext of ['icns', 'png']) put(join(upstream, `apps/desktop/resources/olumi/M59-Mac-Light.${ext}`), 'icon')
+  const { tree, commit } = snapshot(upstream)
+  put(join(root, 'engine/overlay.json'), { patches: [], files: [] })
+  put(join(root, 'tests/sample.test.mjs'), `import { test } from 'node:test'; test('product', () => {})`)
+  put(join(root, 'engine/engine.lock.json'), { version: '1.0.0', repository: upstream, baseTree: tree, tree, commit })
+  const product = snapshot(root)
+  mkdirSync(store)
+  writeFileSync(bin, `#!/usr/bin/env node
+    const fs = require('node:fs')
+    const put = (file, data) => {
+      fs.mkdirSync(require('node:path').dirname(file), {recursive:true})
+      fs.writeFileSync(file, data)
+    }
+    const args = process.argv.slice(2)
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, env: process.env })+'\\n')
+    if (args[0] === '--version') console.log('11.28.5')
+    if (args[1] === 'build:artifacts' && !fs.existsSync('../skip')) {
+      put('apps/web/dist/index.html', '<script type="module" src="./assets/main.js"></script>')
+      put('apps/web/dist/assets/main.js', 'console.log("ok")')
+      put('.artifacts/native/bin/generated', 'output')
+      put('packages/api/session-controller/lib/typert.host.js', 'export const generated = true')
+      put('apps/desktop-host/lib/index.js', 'export const host = true')
+      put('packages/client/viewer/lib/client.js', 'import "./client.viewer.js"')
+      put('packages/client/viewer/lib/client.viewer.js', 'export const viewer = true')
+      put('packages/client/viewer/lib/assets/viewer.css', '.viewer {}')
+      const client = require(process.cwd() + '/scripts/client-build-environment.ts')
+      const commit = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'})
+      const environment = { DSH_CLIENT_COMMIT_HASH: commit.slice(0, 7), DSH_CLIENT_VERSION: '1.0.0' }
+      if (fs.existsSync('../wrong-version')) environment.DSH_CLIENT_VERSION = '0.9.0'
+      if (!fs.existsSync('../skip-client-record')) {
+        put(client.CLIENT_BUILD_RECORD_PATH, JSON.stringify({ formatVersion: 1, environment, artifacts: client.artifacts(process.cwd()) }))
+      }
+    }
+    if (args[1] === 'build:desktop' && !fs.existsSync('../skip-desktop')) {
+      put('apps/desktop/lib/main.js', 'export const main = true')
+      put('apps/desktop/lib/preload-app.cjs', 'module.exports = {}')
+    }
+  `, { mode: 0o755 })
+  function run(command, ...args) {
+    return spawnSync(process.execPath, ['scripts/cli.mjs', command, ...args], { cwd: root, env, encoding: 'utf8' })
+  }
+  const calls = () => readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse)
+  return { root, engine, dir, env, product, store, calls, run }
+}
+
+test('dev isolates the profile and credentials while forwarding only an explicit patch', t => {
+  const { dir, env, calls, run, store } = fixture(t)
+  const patch = join(dir, 'trusted patch.yml')
+  put(patch, '{}')
+  const result = run('dev', '--patch', patch)
+  assert.equal(result.status, 0, result.stderr)
+  for (const { env: child } of calls()) {
+    assert.notEqual(child.HOME, env.HOME)
+    assert.ok(child.DSH_HOME.startsWith(`${child.HOME}/`))
+    assert.ok(child.DSH_AGENTS_HOME.startsWith(`${child.HOME}/`))
+    assert.ok(!Object.values(child).includes('private'))
+    assert.notEqual(child.XDG_CONFIG_HOME, env.XDG_CONFIG_HOME)
+  }
+  const commands = calls().map(c => c.args)
+  const install = commands.find(args => args[0] === 'install')
+  assert.ok(install.includes('--frozen-lockfile') && install.includes(`--store-dir=${store}`))
+  assert.deepEqual(commands.slice(-3), [['run', 'build:artifacts'], ['run', 'build:check'],
+    ['run', 'dsh', 'web', '--patch', patch, '--no-open', '--port', '0']])
+})
+
+test('paired builds require the clean split checkout at the requested commit and product tree', t => {
+  const { root, env, run, calls } = fixture(t)
+  const pinned = json(join(root, 'engine/engine.lock.json'))
+  env.OLUMI_DSH_SPLIT = '0'.repeat(40)
+  assert.match(run('web').stderr, /split checkout/i)
+  env.OLUMI_DSH_SPLIT = pinned.commit
+  const built = run('web')
+  assert.equal(built.status, 0, built.stderr)
+  assert.equal(json(join(root, '.olumi/build.json')).source.split, pinned.commit)
+  const count = calls().length
+  put(join(env.OLUMI_DSH_SOURCE, 'work-in-progress'), 'local edit')
+  assert.match(run('trace').stderr, /split checkout/i)
+  assert.match(run('web').stderr, /split checkout/i)
+  assert.equal(calls().length, count)
+  rmSync(join(env.OLUMI_DSH_SOURCE, 'work-in-progress'))
+  put(join(root, 'engine/engine.lock.json'), { ...pinned, tree: '0'.repeat(40) })
+  assert.match(run('web').stderr, /split checkout/i)
+})
+
+test('a successful tool exit cannot reuse a previous Web build', t => {
+  const { root, run } = fixture(t)
+  const first = run('web')
+  assert.equal(first.status, 0, first.stderr)
+  put(join(root, '.olumi/skip'), '')
+  const skipped = run('web')
+  assert.notEqual(skipped.status, 0)
+  assert.match(skipped.stderr, /apps\/web\/dist/)
+  assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+})
+
+test('a trace binds the product revision, engine checkout and actual Web assets without rebuilding', t => {
+  const { root, product, engine, run, calls } = fixture(t)
+  const result = run('web')
+  assert.equal(result.status, 0, result.stderr)
+  const trace = json(join(root, '.olumi/build.json'))
+  const pinned = json(join(root, 'engine/engine.lock.json'))
+  assert.equal(trace.source.commit, product.commit)
+  assert.equal(trace.source.kind, 'clean')
+  assert.equal(trace.product.version, json(join(root, 'package.json')).version)
+  assert.equal(trace.engine, pinned.commit)
+  assert.equal(trace.tree, pinned.tree)
+  assert.equal(trace.commit, json(join(root, '.olumi/candidate.json')).commit)
+  assert.equal(trace.pnpm, '11.28.5')
+  const count = calls().length
+  const verified = run('trace')
+  assert.equal(verified.status, 0, verified.stderr)
+  const candidate = join(root, '.olumi/candidate.json')
+  const original = json(candidate)
+  put(candidate, { ...original, commit: 'wrong' })
+  assert.match(run('trace').stderr, /stale|changed/i)
+  put(candidate, original)
+  put(join(engine, 'apps/web/dist/assets/main.js'), 'console.log("tampered")')
+  assert.match(run('trace').stderr, /stale|changed/i)
+  assert.equal(calls().length, count)
+})
+
+test('trace refuses a replaced base ref, interrupted index or redirected objects without repairing them', t => {
+  const { root, engine, run, calls } = fixture(t)
+  const build = run('web')
+  assert.equal(build.status, 0, build.stderr)
+  const count = calls().length
+  const record = join(root, '.olumi/build.json')
+  const before = readFileSync(record)
+  const base = join(engine, '.git/refs/olumi/base')
+  const pinned = readFileSync(base)
+  const wrong = `${json(record).commit}\n`
+  put(base, wrong)
+  const rejected = run('trace')
+  assert.notEqual(rejected.status, 0)
+  assert.match(rejected.stderr, /base/i)
+  assert.equal(readFileSync(base, 'utf8'), wrong)
+  writeFileSync(base, pinned)
+  for (const marker of ['config.lock', 'index.lock', 'objects/info/alternates', 'info/grafts']) {
+    const path = join(engine, '.git', marker)
+    put(path, '')
+    assert.match(run('trace').stderr, /redirected|interrupted/i)
+    assert.match(run('prepare').stderr, /redirected|interrupted/i)
+    rmSync(path)
+  }
+  rmSync(join(engine, '.git/index'))
+  assert.notEqual(run('trace').status, 0)
+  assert.equal(existsSync(join(engine, '.git/index')), false)
+  assert.deepEqual(readFileSync(record), before)
+  assert.equal(calls().length, count)
+})
+
+test('desktop fails closed on a changed local application ID or stale shell', t => {
+  const { root, run, calls } = fixture(t)
+  put(join(root, '.olumi/wrong-id'), '')
+  const wrong = run('desktop')
+  assert.notEqual(wrong.status, 0)
+  assert.match(wrong.stderr, /identity/i)
+  rmSync(join(root, '.olumi/wrong-id'))
+  put(join(root, '.olumi/skip-desktop'), '')
+  assert.match(run('desktop').stderr, /main.js/)
+  assert.ok(!calls().some(({ args }) => args.some(arg => /^(deploy|install:|package:)/.test(arg))))
+})
+
+test('trace detects a missing dynamic client, changed split chunk or missing client asset', t => {
+  const { engine, run, calls } = fixture(t)
+  const build = run('web')
+  assert.equal(build.status, 0, build.stderr)
+  const count = calls().length
+  const dir = join(engine, 'packages/client/viewer/lib')
+  for (const name of ['client.js', 'client.viewer.js', 'assets/viewer.css']) {
+    const file = join(dir, name)
+    const bytes = readFileSync(file)
+    if (name === 'client.viewer.js') put(file, 'export const viewer = false')
+    else rmSync(file)
+    const result = run('trace')
+    assert.notEqual(result.status, 0, name)
+    assert.match(result.stderr, /client artifacts differ/)
+    writeFileSync(file, bytes)
+  }
+  assert.equal(calls().length, count)
+})
+
+test('a client record from another engine version must not become a build receipt', t => {
+  const { root, run } = fixture(t)
+  put(join(root, '.olumi/wrong-version'), '')
+  const result = run('web')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /client build environment differs/)
+  assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+})
+
+test('a new Web build cannot reuse the previous client record even for identical bytes', t => {
+  const { root, run } = fixture(t)
+  const first = run('web')
+  assert.equal(first.status, 0, first.stderr)
+  put(join(root, '.olumi/skip-client-record'), '')
+  const result = run('web')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /client-build-environment\.json/)
+  assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+})
+
+test('verification distinguishes explicit development from a clean product and an exported snapshot', t => {
+  const { root, run, calls, env } = fixture(t)
+  const flag = value => execFileSync('git', ['update-index', value, 'scripts/cli.mjs'], { cwd: root, env })
+  const cli = join(root, 'scripts/cli.mjs')
+  const original = readFileSync(cli, 'utf8')
+  flag('--skip-worktree')
+  put(cli, original + '// local change\n')
+  assert.match(run('verify').stderr, /uncommitted|hidden/i)
+  put(cli, original)
+  flag('--no-skip-worktree')
+  put(join(root, 'draft'), 'not committed')
+  assert.match(run('verify').stderr, /uncommitted/i)
+  assert.match(run('mac').stderr, /uncommitted/i)
+  const dev = run('verify', '--development')
+  assert.equal(dev.status, 0, dev.stderr)
+  const trace = join(root, '.olumi/build.json')
+  assert.equal(json(trace).source.kind, 'development')
+  assert.equal(json(trace).artifacts.desktop.appId, 'com.deepseek.harness')
+  rmSync(join(root, '.git'), { recursive: true })
+  const snapshot = run('verify')
+  assert.equal(snapshot.status, 0, snapshot.stderr)
+  assert.equal(json(trace).source.kind, 'snapshot')
+  assert.match(run('mac').stderr, /clean/i)
+  assert.ok(calls().some(({ args }) => args.includes('apps/desktop/tests/installer-packaging.spec.ts')))
+  for (const suite of ['ui-chat/tests/chat-view.client.spec.tsx', 'agent-loop/tests/resume.spec.ts',
+    'subagent/tests/activation-policy.spec.ts', 'shell-env/tests/shell-env.spec.ts']) {
+    assert.ok(calls().some(({ args }) => args.some(arg => arg.endsWith(`/${suite}`))), suite)
+  }
+  const replay = calls().find(({ args }) => args.includes('test:snapshot'))
+  assert.ok(replay?.args.includes('snapshots/session/headless.snapshot.ts'))
+  assert.ok(replay.args.some(arg => arg.includes('subagent-project-directory') && arg.includes('bash-execution-env')))
+  put(join(root, 'scripts/fixture.mjs'), 'changed')
+  assert.match(run('trace').stderr, /changed/i)
+})
+
+test('reject redirected pnpm shims and ignored dotenv before invoking tools', t => {
+  const { dir, engine, run } = fixture(t)
+  const prepared = run('prepare')
+  assert.equal(prepared.status, 0, prepared.stderr)
+  const shim = join(engine, 'node_modules/.bin')
+  mkdirSync(dirname(shim))
+  symlinkSync(dir, shim)
+  assert.match(run('web').stderr, /link|redirect/i)
+  rmSync(shim)
+  put(join(engine, '.env'), 'private')
+  assert.match(run('web').stderr, /\.env/)
+  assert.equal(existsSync(join(dir, 'calls')), false)
+})
+
+test('SwiftPM release aliases are reusable only for their own native target directory', t => {
+  const { engine, dir, run } = fixture(t)
+  assert.equal(run('prepare').status, 0)
+  const cache = join(engine, 'packages/computer-use/cua-macos/native/.build/runtime-arm64')
+  const target = 'arm64-apple-macosx/release'
+  mkdirSync(join(cache, target), { recursive: true })
+  const alias = join(cache, 'release')
+  symlinkSync(target, alias)
+  const result = run('desktop')
+  assert.equal(result.status, 0, result.stderr)
+  rmSync(alias)
+  symlinkSync(dir, alias)
+  assert.match(run('trace').stderr, /link/i)
+  assert.match(run('desktop').stderr, /link/i)
+})
+
+test('nested output links cannot redirect writes outside the engine', t => {
+  const { dir, run, engine } = fixture(t)
+  const prepared = run('prepare')
+  assert.equal(prepared.status, 0, prepared.stderr)
+  const outside = join(dir, 'generated')
+  put(outside, 'private')
+  for (const [name, create] of [
+    ['packages/api/session-controller/lib/typert.host.js', symlinkSync],
+    ['packages/api/session-controller/lib/typert.host.js', linkSync],
+    ['packages/client/viewer/lib/client.js', linkSync],
+    ['packages/client/viewer/lib/assets/viewer.css', symlinkSync],
+    ['.artifacts/native/bin', (_, path) => symlinkSync(dir, path)],
+    ['.dsh-build/client-build-environment.json', linkSync],
+  ]) {
+    const output = join(engine, name)
+    mkdirSync(dirname(output), { recursive: true })
+    create(outside, output)
+    const result = run('web')
+    assert.equal(readFileSync(outside, 'utf8'), 'private', name)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /link|redirect/i)
+    rmSync(output)
+  }
+  assert.equal(existsSync(join(dir, 'calls')), false)
+})
+
+test('redirected packaging parents stop the build before any tool can touch external data', t => {
+  const { dir, engine, run } = fixture(t)
+  assert.equal(run('prepare').status, 0)
+  const cache = join(engine, 'apps/desktop/.desktop-build')
+  const target = `targets/mac-${process.arch}`
+  const sentinel = join(dir, 'outside/dsh/keep')
+  put(sentinel, 'private')
+  for (const name of [`${target}/packed`, `${target}/runtime`, `${target}/local-install`, 'downloads', 'pnpm-store']) {
+    const output = join(cache, name)
+    mkdirSync(dirname(output), { recursive: true })
+    symlinkSync(join(dir, 'outside'), output)
+    const result = run(process.platform === 'darwin' ? 'mac' : 'desktop')
+    assert.equal(readFileSync(sentinel, 'utf8'), 'private')
+    assert.match(result.stderr, /link|redirect/i, name)
+    assert.equal(existsSync(join(dir, 'calls')), false)
+    rmSync(output)
+  }
+})
+
+test('unsigned packaging cannot succeed without a fresh staged app and never installs it', t => {
+  const { root, run, calls, engine } = fixture(t)
+  assert.equal(run('prepare').status, 0)
+  const cache = join(engine, 'apps/desktop/.desktop-build')
+  const previous = `targets/mac-${process.arch}/local-install/olumi.app/Contents/Info.plist`
+  put(join(cache, previous), 'previous app')
+  const result = run('mac')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /olumi\.app|requires macOS/)
+  if (process.platform === 'darwin') {
+    assert.deepEqual(calls().at(-1).args, ['run', 'package:desktop:mac:local'])
+    const backups = readdirSync(join(root, '.olumi')).filter(name => name.startsWith('previous-package-'))
+    assert.equal(backups.length, 1)
+    assert.equal(readFileSync(join(root, '.olumi', backups[0], 'cache', previous), 'utf8'), 'previous app')
+    assert.equal(existsSync(join(cache, previous)), false)
+  }
+  assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+})

@@ -1,0 +1,1673 @@
+diff --git a/.gitignore b/.gitignore
+index dcab981c4755dce1c23ea3e4463197e514c4f3bd..f738a1ffa253008f2802c83ade29447ee37d4f31 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -40,6 +40,7 @@ python/**/.pytest_cache/
+ apps/web/dist/
+ apps/cli/docs/
+ .artifacts/
++/.scratch/
+ .dsh-build/
+ .dsh-report/
+ .ui-review/
+diff --git a/apps/cli/package.json b/apps/cli/package.json
+index 91a81379e8e4012e4115e02828f210f00e228858..3171a110a4bd70f3900d1e3f3cf3a9b8701cd75b 100644
+--- a/apps/cli/package.json
++++ b/apps/cli/package.json
+@@ -41,6 +41,7 @@
+     "@deepseek-ai/dsh-compaction-basic": "workspace:*",
+     "@deepseek-ai/dsh-compaction-tool-result-pruner": "workspace:*",
+     "@deepseek-ai/dsh-cordis-client-runner": "workspace:*",
++    "@deepseek-ai/dsh-error": "workspace:*",
+     "@deepseek-ai/dsh-experimental-inspector-profile": "workspace:*",
+     "@deepseek-ai/dsh-fs-local": "workspace:*",
+     "@deepseek-ai/dsh-goal": "workspace:*",
+diff --git a/apps/cli/src/profile-boot.ts b/apps/cli/src/profile-boot.ts
+index 2113e491ae789ccfb1f6218c912a4c04fe5ba600..cef66ce74ed3a6705bcec44dde334cb1dcdb1f78 100644
+--- a/apps/cli/src/profile-boot.ts
++++ b/apps/cli/src/profile-boot.ts
+@@ -13,7 +13,8 @@
+ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+ import { dirname, join, resolve } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+-import { FiberState, type Context } from '@deepseek-ai/cordis'
++import { Context, FiberState } from '@deepseek-ai/cordis'
++import { HarnessError } from '@deepseek-ai/dsh-error'
+ import {
+   boot, getDshRuntimeVersion,
+   readProfilePatches,
+@@ -275,10 +276,16 @@ export function userAgentProfile(name: string): string {
+  * Boot one profile invocation end to end and leave process lifetime to the
+  * mounted plugins (or to a one-shot runner the composition mounts).
+  * @param options - environment snapshot, profile name, overlays, and the booted app's own arguments.
+- * @returns the settled root context and the shutdown controller.
++ * @returns The settled context, bounded shutdown controller and shared `dispose` operation.
++ *   Application owners can await `dispose` to release the tree and proxy without scheduling process exit;
++ *   repeated calls share the same result. Rejects on error logs during teardown or prior shutdown.
+  * @throws after disposing startup resources; cleanup failures retain the original error.
+  */
+-export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Context; shutdown: ProcessShutdown }> {
++export async function runProfile(options: RunProfileOptions): Promise<{
++  ctx: Context
++  shutdown: ProcessShutdown
++  dispose: () => Promise<void>
++}> {
+   // Model providers see which profile sent a request.
+   process.env.DSH_USER_AGENT_SUFFIX = `dsh-profile/${userAgentProfile(options.profile)}`
+   // Before the first plugin mounts and before anything can issue a request: Node's fetch ignores the
+@@ -292,9 +299,23 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
+ 
+   const app: { current?: Context } = {}
+   let disposal: Promise<void> | undefined
+-  const dispose = (): Promise<void> => disposal ??= (async () => {
++  const dispose = (owner?: Context): Promise<void> => disposal ??= (async () => {
+     const failures: unknown[] = []
+-    for (const release of [() => app.current?.fiber.dispose(), disposeProxy]) {
++    // Cordis reports disposer exceptions through its logger. As in boot(), the sink must outlive the tree.
++    const diagnostics = owner && new Context()
++    if (owner && diagnostics) {
++      diagnostics.logger = owner.logger
++      diagnostics.logger.exporter({
++        levels: { default: 0 },
++        export({ type, args }) {
++          if (type !== 'error') return
++          const reason: unknown = args[0]
++          failures.push(reason instanceof Error ? reason
++            : new HarnessError('Plugin reported a cleanup error', 'PROFILE_CLEANUP_FAILED', { cause: args }))
++        },
++      })
++    }
++    for (const release of [() => app.current?.fiber.dispose(), () => diagnostics?.fiber.dispose(), disposeProxy]) {
+       try { await release() } catch (error) { failures.push(error) }
+     }
+     if (failures.length === 1) throw failures[0]
+@@ -357,7 +378,15 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
+       && ctx.get('loader') !== undefined) {
+       appReady.commit()
+     }
+-    return { ctx, shutdown }
++    let owned: Promise<void> | undefined
++    const disposeOwned = (): Promise<void> => {
++      if (owned) return owned
++      if (disposal || ctx.fiber.state !== FiberState.ACTIVE) {
++        return Promise.reject(new HarnessError('Profile already stopping; cannot verify cleanup', 'PROFILE_SHUTDOWN_CONFLICT'))
++      }
++      return owned = dispose(ctx)
++    }
++    return { ctx, shutdown, dispose: disposeOwned }
+   } catch (error) {
+     try { await dispose() } catch (cleanupError) {
+       throw new AggregateError([error, cleanupError], 'dsh: profile startup and cleanup failed')
+diff --git a/apps/cli/tsconfig.json b/apps/cli/tsconfig.json
+index eee8897b9656be385d876a9b98d3f33c19d2a2fa..1f24624bbc45750d701530fb85e46153e604d8d7 100644
+--- a/apps/cli/tsconfig.json
++++ b/apps/cli/tsconfig.json
+@@ -8,6 +8,7 @@
+     "src"
+   ],
+   "references": [
++    { "path": "../../packages/util/error" },
+     {
+       "path": "../../vendor/cordis"
+     },
+diff --git a/package.json b/package.json
+index 752f68e854783a46939e09352f2970b93d6dcc8b..ed8e860a894ccbf6b3cff4560a808b1e981da4c1 100644
+--- a/package.json
++++ b/package.json
+@@ -36,6 +36,9 @@
+     "prepare:desktop": "pnpm --filter @deepseek-ai/dsh-desktop run prepare:package",
+     "package:desktop": "pnpm --filter @deepseek-ai/dsh-desktop run package",
+     "package:desktop:dir": "pnpm --filter @deepseek-ai/dsh-desktop run package:dir",
++    "package:desktop:mac:local": "pnpm --filter @deepseek-ai/dsh-desktop run package --unsigned --dir --stage-local",
++    "install:desktop:mac:local": "tsx apps/desktop/scripts/install-macos-local.ts",
++    "deploy:desktop:mac:local": "node --import tsx/esm apps/desktop/scripts/macos-deployment-command.ts",
+     "package:desktop:mac:arm64": "pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64",
+     "package:desktop:mac:arm64:unsigned": "pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned",
+     "package:desktop:mac:arm64:dir": "pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:dir",
+diff --git a/packages/api/remotes/src/client/index.ts b/packages/api/remotes/src/client/index.ts
+index 50d1ac83f7a04bdca0b8f4b1dc6e4699b3c52ac7..e41724bc6e4c71958f59b72c5923dd8955b5fa8b 100644
+--- a/packages/api/remotes/src/client/index.ts
++++ b/packages/api/remotes/src/client/index.ts
+@@ -164,6 +164,7 @@ export type {
+ } from '@deepseek-ai/dsh-cordis-host-runner/types'
+ // Credential state vocabulary for the credentials namespace (values never ride it).
+ export type { CredentialInfo } from '@deepseek-ai/dsh-credentials/types'
++export type { AuthorizationAnswer, AuthorizationFrame, AuthorizationGrantStatus } from '@deepseek-ai/dsh-api-settings-controller/types'
+ // Redacted namespace vocabulary for the settings namespace (secrets never ride
+ // it). It travels with its seam, whose `./types` the Client face already reads.
+ export type {
+diff --git a/packages/client/remote-connection/src/index.ts b/packages/client/remote-connection/src/index.ts
+index 1b5d30590ec9ed7f3a1758fe30aeebd73f82e304..ea17e094193dc0eab1ee8b77499f3c8435dba160 100644
+--- a/packages/client/remote-connection/src/index.ts
++++ b/packages/client/remote-connection/src/index.ts
+@@ -89,6 +89,7 @@ export default class RemoteConnection extends TypertRemoteService {
+   })
+ 
+   private readonly tickets = new LoginTickets()
++  private sessions?: Awaited<ReturnType<typeof registerRemoteSessions>>
+   private readonly pairing: PairingRequests
+   private readonly owner: Context
+   private readonly config: ResolvedConfig
+@@ -120,8 +121,9 @@ export default class RemoteConnection extends TypertRemoteService {
+     const ctx = this.owner
+     const auth = await RemoteBrowserAuth.create(ctx.credentials, this.config.cookieMaxAgeDays)
+     if (this.isStopped()) return
+-    const issue = await registerRemoteSessions(ctx, auth, this.config)
+-    if (this.isStopped() || issue === undefined) return
++    this.sessions = await registerRemoteSessions(ctx, auth, this.config)
++    if (this.isStopped() || !this.sessions) return
++    const { issue } = this.sessions
+     ctx.effect(function* (this: RemoteConnection) {
+       ctx.inject(['deviceHub'], (scope) => {
+         scope.effect(() => this.pairing.attach(scope.deviceHub))
+@@ -230,6 +232,15 @@ export default class RemoteConnection extends TypertRemoteService {
+     return entry?.url
+   }
+ 
++  /**
++   * Identify Remote logins after authenticating the current request.
++   * @param peer - Peer returned by Connection for this request.
++   * @returns whether this activation owns the live Peer, not whether a Cookie is valid.
++   */
++  ownsPeer(peer: PeerScope): boolean {
++    return this.sessions?.ownsPeer(peer) === true
++  }
++
+   /**
+    * Read prerequisites and the state of one invitation without disclosing its credential.
+    * @param id - invitation to inspect, or null to inspect only deployment prerequisites.
+diff --git a/packages/client/remote-connection/src/remote-sessions.ts b/packages/client/remote-connection/src/remote-sessions.ts
+index 3cc425cc4e7aef02f905f4e592f26e10a0295ebc..61e039cf8bf108101cd53a81908b2e899049cf0b 100644
+--- a/packages/client/remote-connection/src/remote-sessions.ts
++++ b/packages/client/remote-connection/src/remote-sessions.ts
+@@ -55,11 +55,11 @@ function mergeDevice(previous: DeviceLogin, current: DeviceLogin): DeviceLogin {
+  * @param ctx - Remote plugin activation that owns the session Peers.
+  * @param auth - signer for this listener's QR and pairing Cookies.
+  * @param config - device logout policy and maximum wait for a revoked login to close.
+- * @returns the Cookie issuer, or undefined when the activation has stopped.
++ * @returns the Cookie issuer and live Peer lookup, or undefined when the activation has stopped.
+  */
+ export async function registerRemoteSessions(
+   ctx: Context, auth: RemoteBrowserAuth, config: LogoutConfig,
+-): Promise<IssueRemoteCookie | undefined> {
++): Promise<{ issue: IssueRemoteCookie; ownsPeer: (peer: PeerScope) => boolean } | undefined> {
+   const active = new Map<string, Login>()
+   const owners = new WeakMap<PeerScope, Login>()
+   const stopped = () => ctx.fiber.uid === null || ctx.fiber.state === FiberState.UNLOADING
+@@ -217,7 +217,7 @@ export async function registerRemoteSessions(
+       onLogoutFailed(failure) { ctx.logger.warn('Remote device logout failed', failure) },
+     })
+   })
+-  return async (request, device) => {
++  const issue: IssueRemoteCookie = async (request, device) => {
+     const secure = ctx.webServer.protocol === 'https:'
+     const previous = auth.authenticate(request, secure)
+     if (previous) {
+@@ -228,4 +228,8 @@ export async function registerRemoteSessions(
+     }
+     return auth.createSessionCookie(request, secure, device)
+   }
++  return { issue, ownsPeer(peer) {
++    const login = owners.get(peer)
++    return !!login && !login.closing && !peer.signal.aborted && !stopped() && active.get(login.fingerprint) === login
++  } }
+ }
+diff --git a/packages/computer-use/cua-macos/native/Sources/CuaNative/AXWorker.swift b/packages/computer-use/cua-macos/native/Sources/CuaNative/AXWorker.swift
+index 67c9605bfbb370de1c41b26ba9149e75139149da..c05087121e4026b81e2b34b086e88b562100bd6d 100644
+--- a/packages/computer-use/cua-macos/native/Sources/CuaNative/AXWorker.swift
++++ b/packages/computer-use/cua-macos/native/Sources/CuaNative/AXWorker.swift
+@@ -245,9 +245,25 @@ actor AXWorker {
+     /// What an operation resolved before it acts: where it acts in its window, the window whose bounds place the
+     /// events it posts when that differs from the window of its position, and the step that acts.
+     private struct ResolvedOperation {
+-        var pointer: PointerSource = .none
+-        var route: WindowRoute?
+-        let perform: () async throws -> DriverOutcome
++        enum Step {
++            case operation(() async throws -> DriverOutcome)
++            case input(() throws -> DriverOutcome)
++            case show(ResolvedShow, handle: String)
++        }
++
++        let pointer: PointerSource
++        let route: WindowRoute?
++        let step: Step
++
++        init(pointer: PointerSource = .none, route: WindowRoute? = nil, perform: @escaping () async throws -> DriverOutcome) {
++            self.init(pointer: pointer, route: route, step: .operation(perform))
++        }
++
++        init(pointer: PointerSource = .none, route: WindowRoute? = nil, step: Step) {
++            self.pointer = pointer
++            self.route = route
++            self.step = step
++        }
+     }
+ 
+     /// Where an operation acts in its window, for a request whose `prepare` frame carries pointer input.
+@@ -286,7 +302,19 @@ actor AXWorker {
+                 if let prepared { try WindowPointerInput.validateWindow(prepared) }
+                 if let route = operation.route, route.windowID != prepared?.windowID { try WindowPointerInput.validateWindow(route) }
+             },
+-            perform: { operation in try await operation.perform() })
++            perform: { operation in try await self.perform(operation.step) })
++    }
++
++    private func perform(_ step: ResolvedOperation.Step) async throws -> DriverOutcome {
++        switch step {
++        case .operation(let operation): return try await operation()
++        case .input(let input): return try input()
++        case .show(let show, let handle):
++            let result = try await performShow(show)
++            _ = try validateIdentity(handle)
++            try NativePlatform.requireUnlocked(observeSession())
++            return .result(result)
++        }
+     }
+ 
+     /// The pointer input that a request sends in its `prepare` frame, with the window whose bounds place it. A request
+@@ -430,12 +458,7 @@ actor AXWorker {
+             let shelf = try await StageManagerShelf.current()
+             let show = try await resolveShow(params.optionalWindowID(), owner: identity, access: ax(), cancellation: cancellation,
+                                              deadline: deadline, sessionState: sessionState, shelf: shelf)
+-            return ResolvedOperation {
+-                let result = try await show()
+-                _ = try self.validateIdentity(handle)
+-                try NativePlatform.requireUnlocked(self.observeSession())
+-                return .result(result)
+-            }
++            return ResolvedOperation(step: .show(show, handle: handle))
+         case "activate":
+             if let id = try params.optionalWindowID() {
+                 let window = try NativePlatform.ownedWindow(identity.pid, id)
+@@ -499,16 +522,17 @@ actor AXWorker {
+             if method == "typeText" {
+                 let text = try params.string("text")
+                 let input = try keyboard.resolveText(text, to: recipient.pid)
+-                return ResolvedOperation {
++                let focus = { self.keyboardTarget(recipient) }
++                return ResolvedOperation(step: .input {
+                     let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
+                     var activity = TextWindowActivity()
+                     try keyboard.post(input) { last in
+                         guard let keyboardActivity else { return }
+                         activity.post(last: last, duration: keyboardActivity.duration, changed: changes?.takeChange(),
+-                                      resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
++                                      resolve: focus, report: { use in keyboardActivity.report(use.target, handle, use) })
+                     }
+                     return .result(Self.actionResult)
+-                }
++                })
+             }
+             let press = try keyboard.resolvePress(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system)
+             return ResolvedOperation {
+@@ -650,10 +674,11 @@ actor AXWorker {
+         case .point(let route, let point, let node):
+             return (route, point, node)
+         case .element(let selected, let node, let id):
+-            guard let bounds = try ax().bounds(selected), bounds.width > 0, bounds.height > 0 else {
++            let access = ax()
++            guard let bounds = try access.bounds(selected), bounds.width > 0, bounds.height > 0 else {
+                 throw NativeFailure(code: "NATIVE_ERROR", message: "Element has no pointer bounds")
+             }
+-            let window = try WindowGeometry.resolve(owner: owner, windowID: id) { try ax().bounds(node) }
++            let window = try WindowGeometry.resolve(owner: owner, windowID: id) { try access.bounds(node) }
+             let point = WindowPoint(x: bounds.x + bounds.width / 2 - window.bounds.x, y: bounds.y + bounds.height / 2 - window.bounds.y)
+             let route = WindowRoute(owner: owner, windowID: window.windowID, bounds: window.bounds)
+             try WindowPointerInput.validate(point, in: route)
+@@ -716,14 +741,15 @@ actor AXWorker {
+         }
+         let hover = hovers[handle] ?? AXHover()
+         hovers[handle] = hover
+-        guard let change = try hover.resolve(to: element, in: windowID, access: ax()) else {
++        let access = ax()
++        guard let change = try hover.resolve(to: element, in: windowID, access: access) else {
+             throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
+                 windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
+         }
+-        return ResolvedOperation(pointer: pointer) {
+-            try hover.apply(change, access: self.ax())
++        return ResolvedOperation(pointer: pointer, step: .input {
++            try hover.apply(change, access: access)
+             return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
+-        }
++        })
+     }
+ 
+     private func resolveClick(_ handle: String, _ identity: ProcessIdentity, _ params: RequestParameters,
+@@ -796,11 +822,12 @@ actor AXWorker {
+                 let dy = params.contains("deltaLinesY") ? try params.integer("deltaLinesY", in: -10...10) : 0
+                 let point = try params.point()
+                 try WindowPointerInput.validateScroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy))
+-                return ResolvedOperation(pointer: .point(route, point, .move), route: route) {
++                let posted = simulation == nil ? nil : pointerDown
++                return ResolvedOperation(pointer: .point(route, point, .move), route: route, step: .input {
+                     try pointer.scroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy),
+-                                       posted: self.simulation == nil ? nil : pointerDown)
++                                       posted: posted)
+                     return .result(Self.actionResult)
+-                }
++                })
+             }
+             let start = try params.point("fromX", "fromY")
+             let end = try params.point("toX", "toY")
+diff --git a/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowShow.swift b/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowShow.swift
+index eed893079ca00a7f1b3a9afbdb2b9b24512c6111..5e522a5bcc43a1b35864b79b711b9e4c05d84922 100644
+--- a/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowShow.swift
++++ b/packages/computer-use/cua-macos/native/Sources/CuaNative/WindowShow.swift
+@@ -59,67 +59,90 @@ enum OtherSpaceWindow: Equatable {
+ }
+ 
+ extension AXWorker {
++    struct ResolvedShow {
++        fileprivate enum Step {
++            case shown(UInt32)
++            case restore(ShowTarget, WindowRestoration)
++            case expand(FocusTarget, StripExpansion, FocusTarget)
++        }
++
++        fileprivate enum Selection {
++            case ready(Step)
++            case hidden([UInt32], restore: () throws -> WindowRestoration, select: (WindowRestoration?) throws -> Step)
++        }
++
++        fileprivate let selection: Selection
++        fileprivate let initial: (pid: Int32?, windowID: UInt32?)
++        fileprivate let deadline: ContinuousClock.Instant
++        fileprivate let cancellation: CancellationLatch
++        fileprivate let sessionState: @Sendable () -> Bool?
++    }
++
+     /// Makes the checks that can refuse a show before anything acts, and returns the step that shows the window:
+     /// the window to show is selected, and what restoring or expanding it needs is resolved. A hidden application
+     /// exposes its windows only once it is unhidden, so for it the returned step selects after it unhides.
+     func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
+                      deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
+-                     shelf: StageManagerShelf?) async throws -> () async throws -> JSONValue {
+-        func result(_ id: UInt32, dispatched: Bool, changed: JSONValue) -> JSONValue {
+-            .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched),
+-                     "foregroundChanged": changed])
+-        }
++                     shelf: StageManagerShelf?) async throws -> ResolvedShow {
+         let initial = NativePlatform.foregroundAppWindow()
+-        func foregroundChange() -> JSONValue {
+-            let final = NativePlatform.foregroundAppWindow()
+-            return ForegroundObservation.change(beforePID: initial.pid, beforeWindow: initial.windowID,
+-                                                afterPID: final.pid, afterWindow: final.windowID)
+-        }
+         let animation = await ApplicationCatalog.animationDuration
+-        var activeRestoration: WindowRestoration?
+         func restoration() throws -> WindowRestoration {
+-            if let activeRestoration { return activeRestoration }
+             guard let pid = initial.pid else { throw unavailable("Cannot identify the application to return focus to.") }
+-            let created = try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: initial.windowID,
++            return try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: initial.windowID,
+                 cancellation: cancellation, sessionState: sessionState, animation: animation, deadline: deadline,
+                 shelf: shelf, appScoped: requested == nil)
+-            activeRestoration = created
+-            return created
+         }
+-        /// What the selected window needs before it is shown; resolving it changes nothing on the desktop.
+-        enum Step {
+-            case shown(UInt32)
+-            case restore(ShowTarget, WindowRestoration)
+-            case expand(UInt32, WindowServerStripDesktop, FocusTarget)
+-        }
+-        func select() throws -> Step {
++        func select(_ active: WindowRestoration?) throws -> ResolvedShow.Step {
+             switch try access.selectWindowForShow(requested, owner: owner, shelf: shelf) {
+             case .visible(let shown): return .shown(shown)
+-            case .needs(let target): return .restore(target, try restoration())
++            case .needs(let target): return .restore(target, try active ?? restoration())
+             case .expandElsewhere(let id):
+                 guard let previousPID = initial.pid, let previousWindow = try access.focusedWindowID(previousPID) else {
+                     throw elsewhere("Window \(id) is in the Stage Manager strip on another Space, and no focused window can take the focus back.")
+                 }
+                 let desktop = WindowServerStripDesktop(access: access, identities: [owner, try NativePlatform.identity(previousPID)], shelf: shelf)
+-                return .expand(id, desktop, FocusTarget(pid: previousPID, windowID: previousWindow))
++                return .expand(FocusTarget(pid: owner.pid, windowID: id), StripExpansion(desktop: desktop, animation: .seconds(animation)),
++                               FocusTarget(pid: previousPID, windowID: previousWindow))
+             }
+         }
+-        let hidden = try hiddenWindowIDsForShow(requested, owner: owner, access: access)
+-        let selected = hidden == nil ? try select() : nil
+-        return {
+-            if let hidden { try await restoration().unhide(windowIDs: hidden, on: self) }
+-            let unhidden = hidden != nil
+-            switch try selected ?? select() {
+-            case .shown(let shown): return result(shown, dispatched: unhidden, changed: foregroundChange())
+-            case .restore(let target, let restoration):
+-                let shown = try await restoration.run(target, on: self, initial: initial)
+-                return result(shown.id, dispatched: unhidden || shown.dispatched, changed: foregroundChange())
+-            case .expand(let id, let desktop, let original):
+-                try await StripExpansion(desktop: desktop, animation: .seconds(animation)).run(
+-                    target: FocusTarget(pid: owner.pid, windowID: id), original: original,
+-                    deadline: deadline, cancellation: cancellation, sessionState: sessionState)
+-                return result(id, dispatched: true, changed: foregroundChange())
+-            }
++        let selection: ResolvedShow.Selection
++        if let hidden = try hiddenWindowIDsForShow(requested, owner: owner, access: access) {
++            selection = .hidden(hidden, restore: restoration, select: select)
++        } else {
++            selection = .ready(try select(nil))
++        }
++        return ResolvedShow(selection: selection, initial: initial, deadline: deadline, cancellation: cancellation, sessionState: sessionState)
++    }
++
++    func performShow(_ show: ResolvedShow) async throws -> JSONValue {
++        let initial = show.initial
++        func result(_ id: UInt32, dispatched: Bool) -> JSONValue {
++            let final = NativePlatform.foregroundAppWindow()
++            let changed = ForegroundObservation.change(beforePID: initial.pid, beforeWindow: initial.windowID,
++                                                       afterPID: final.pid, afterWindow: final.windowID)
++            return .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched), "foregroundChanged": changed])
++        }
++        let step: ResolvedShow.Step
++        let unhidden: Bool
++        switch show.selection {
++        case .ready(let selected):
++            step = selected
++            unhidden = false
++        case .hidden(let ids, let restore, let select):
++            let restoration = try restore()
++            try await restoration.unhide(windowIDs: ids, on: self)
++            step = try select(restoration)
++            unhidden = true
++        }
++        switch step {
++        case .shown(let shown): return result(shown, dispatched: unhidden)
++        case .restore(let target, let restoration):
++            let shown = try await restoration.run(target, on: self, initial: initial)
++            return result(shown.id, dispatched: unhidden || shown.dispatched)
++        case .expand(let target, let expansion, let original):
++            try await expansion.run(target: target, original: original, deadline: show.deadline,
++                                    cancellation: show.cancellation, sessionState: show.sessionState)
++            return result(target.windowID, dispatched: true)
+         }
+     }
+ 
+diff --git a/packages/core/tools/src/contracts.ts b/packages/core/tools/src/contracts.ts
+index 3b44695707d99023d172670e546f6a6c37711fcf..78312e3198e386e7cac1f866bf756801ca565aaa 100644
+--- a/packages/core/tools/src/contracts.ts
++++ b/packages/core/tools/src/contracts.ts
+@@ -57,6 +57,12 @@ export interface ToolGuidance {
+ export interface ToolDefinition extends ToolSchema {
+   /** Mandatory canonical output declaration. */
+   readonly output: ToolOutputDefinition
++  /**
++   * Host-only opt-in for audited read-only execution. No arguments may enable
++   * external mutations, arbitrary code or commands, or delegation to another agent.
++   * Ordinary session recording, result storage and final result delivery are permitted.
++   */
++  readonly readOnly?: true
+   /**
+    * Run one accepted call and return only its canonical lossless-JSON value.
+    * Async work must observe or forward `exec.signal` and settle only after its
+diff --git a/packages/core/tools/src/index.ts b/packages/core/tools/src/index.ts
+index 7d90d4533e1d723ed284ff227e9eb222fecbd2e4..d41db928e5ceded1d5468b721e40ec35bd1f5f9e 100644
+--- a/packages/core/tools/src/index.ts
++++ b/packages/core/tools/src/index.ts
+@@ -134,6 +134,15 @@ export class ToolsService extends Service implements ToolRegistry {
+     getAll: scope => listToolCandidates(this.visible(scope)),
+   }
+ 
++  /** Filtering roots inherit predicates, not the enclosing root's entries (which may be programs). */
++  private readonly filteredRegistrations: ToolSource = {
++    get: (name, scope) => {
++      const tool = this.getRegistration(name, scope)
++      return tool !== undefined && this.registrationFilter(scope)(tool) ? tool : undefined
++    },
++    getAll: scope => this.registrations.getAll(scope).filter(this.registrationFilter(scope)),
++  }
++
+   constructor(ctx: Context) {
+     super(ctx, 'tools')
+     ctx.systemPrompt.tools(({ scope, toolStep }) => {
+@@ -200,7 +209,7 @@ export class ToolsService extends Service implements ToolRegistry {
+    * @throws ToolCompositionError when the deciding scope offers several definitions under one of the names.
+    */
+   private guidanceText(tools: readonly ToolDefinition[], guidance: ToolGuidance, context: AssembleContext): string {
+-    const available = new Set(tools.filter(tool => this.getRegistration(tool.name, context.scope) === tool).map(tool => tool.name))
++    const available = new Set(tools.filter(tool => this.admitsRegistration(tool, context.scope)).map(tool => tool.name))
+     if (available.size === 0) return ''
+     return typeof guidance.text === 'string' ? guidance.text : guidance.text([...available].sort())
+   }
+@@ -357,6 +366,32 @@ export class ToolsService extends Service implements ToolRegistry {
+     }))
+   }
+ 
++  /**
++   * Check model visibility of one exact registration, including registrations
++   * a root binds inside programs rather than exposing directly.
++   * @param tool - registered tool definition to check, not its name or schema.
++   * @param scope - viewing Agent or preset; omission selects the unscoped view.
++   * @returns true when this scope resolves the definition and no root filter excludes it.
++   * @throws ToolCompositionError when the deciding scope offers conflicting definitions for this name.
++   */
++  admitsRegistration(tool: ToolDefinition, scope?: ScopeKey): boolean {
++    return this.getRegistration(tool.name, scope) === tool && this.registrationFilter(scope)(tool)
++  }
++
++  /** Re-read the selected roots on every query so unloading a filter never widens access. */
++  private registrationFilter(scope: ScopeKey | undefined): (tool: ToolDefinition) => boolean {
++    const filters: Array<(tool: ToolDefinition) => boolean> = []
++    for (const key of [...scopeChainOf(scope), this.unscoped]) {
++      const selection = this.roots.get(key)
++      if (selection === undefined) continue
++      const root = selection.registry
++      if (root === undefined) return () => false
++      if (root.admitsRegistration !== undefined) filters.push(root.admitsRegistration.bind(root))
++      if (!root.inheritRegistrationFilter) break
++    }
++    return tool => this.read(() => filters.every(admits => admits(tool)))
++  }
++
+   /**
+    * Resolve one entry of the root a scope selects: a native root resolves the
+    * scope's registrations, a PTC root only its program entry.
+@@ -443,7 +478,8 @@ export class ToolsService extends Service implements ToolRegistry {
+     return this.ctx.effect(function* (this: ToolsService) {
+       // A root that reads ctx.tools fails this probe instead of later queries.
+       const undo = this.callRoot(() => {
+-        const removeInclusion = this.includedRoots.has(registry) ? undefined : registry.include(this.registrations)
++        const source = registry.inheritRegistrationFilter ? this.filteredRegistrations : this.registrations
++        const removeInclusion = this.includedRoots.has(registry) ? undefined : registry.include(source)
+         try {
+           resolveToolList(registry.getAll(scope))
+         } catch (error: unknown) {
+@@ -476,7 +512,7 @@ export class ToolsService extends Service implements ToolRegistry {
+    * @returns the selected root; throws when it is missing or unloaded.
+    */
+   private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
+-    const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
++    const record = this.rootSelection(scope)
+     if (record?.registry === undefined) throw new ToolRegistryUnavailableError()
+     return record.registry
+   }
+@@ -523,13 +559,17 @@ export class ToolsService extends Service implements ToolRegistry {
+         removeInclusion()
+         this.notifyChange()
+       }
+-      const record = [...scopeChainOf(scope), this.unscoped].map(found => this.roots.get(found)).find(found => found !== undefined)
++      const record = this.rootSelection(scope)
+       // A registry that cannot offer the root's entries fails here instead of at the first model step.
+       if (record?.registry !== undefined) this.callRoot(() => resolveToolList(registry.getAll(scope)))
+       this.notifyChange()
+     }.bind(this), 'tools.setHosts()')
+   }
+ 
++  private rootSelection(scope?: ScopeKey): RootSelection | undefined {
++    return [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
++  }
++
+   /**
+    * Execute a complete batch of calls to the entries of the root the Agent
+    * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
+diff --git a/packages/core/tools/src/registry.ts b/packages/core/tools/src/registry.ts
+index 2ffee7bdcd98685c76d0d46caf3c903454729daf..69957c2e91206eb28b2ae3115246e3068f530a25 100644
+--- a/packages/core/tools/src/registry.ts
++++ b/packages/core/tools/src/registry.ts
+@@ -15,6 +15,20 @@ import type { ToolStep } from './step.ts'
+  * owns no batch execution of its entries.
+  */
+ export interface ToolRegistry {
++  /**
++   * Intersect the registrations this root receives with the enclosing root's
++   * live `admitsRegistration` filter. No enclosing selection adds no limit;
++   * an unloaded selection admits nothing until replaced. Omit to replace
++   * the enclosing root without inheriting its filter.
++   */
++  readonly inheritRegistrationFilter?: true
++  /**
++   * Optional pure predicate a filtering root uses for included registrations.
++   * `ctx.tools` applies the same predicate to their system prompt guidance.
++   * @param tool - the resolved registration in the viewing scope.
++   * @returns whether the root can expose that registration to the model.
++   */
++  admitsRegistration?(tool: ToolDefinition): boolean
+   /**
+    * Add one tool. A registry without scopes ignores the caller's scope.
+    * @param tool - validated definition; duplicate names in the same place fail.
+diff --git a/packages/core/tools/src/schema.ts b/packages/core/tools/src/schema.ts
+index 3718e8b154da51e75ab106a04269ea3e951fb79e..414fc4ce55005686a47fe943544ca094494d3099 100644
+--- a/packages/core/tools/src/schema.ts
++++ b/packages/core/tools/src/schema.ts
+@@ -503,6 +503,8 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
+   readonly timeoutMs?: number
+   /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.host}. */
+   readonly host?: ToolHostMode
++  /** Host-only opt-in; see {@link ToolDefinition.readOnly}. */
++  readonly readOnly?: true
+   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
+   readonly guidance?: ToolGuidance
+   /**
+@@ -599,6 +601,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends
+     },
+     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
+     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
++    ...(options.readOnly === true ? { readOnly: true } : {}),
+     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
+     ...(options.host !== undefined ? { host: options.host } : {}),
+     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
+diff --git a/packages/experimental/client-ui-forge/src/client/SessionRowForge.tsx b/packages/experimental/client-ui-forge/src/client/SessionRowForge.tsx
+index c5f04db018d73032cdfa3686774b2ee222aa9155..90927292adc9f480db4435a452887093b602898f 100644
+--- a/packages/experimental/client-ui-forge/src/client/SessionRowForge.tsx
++++ b/packages/experimental/client-ui-forge/src/client/SessionRowForge.tsx
+@@ -1,5 +1,5 @@
+ /**
+- * Session row icon after the time label: the state glyph of the Session's
++ * Session row icon after the pending-interaction label: the state glyph of the Session's
+  * most urgent change request. Glyphs of open change requests stay in the
+  * row's subdued color with their checks filling the head branch end; merged and closed ones keep
+  * their state color.
+diff --git a/packages/experimental/exec-host/src/index.ts b/packages/experimental/exec-host/src/index.ts
+index 069f5e59a6d4efb91bdf576c1412c7845ebf9cdb..8e91effc8b3c6594ae55bee3f40769c779027ec0 100644
+--- a/packages/experimental/exec-host/src/index.ts
++++ b/packages/experimental/exec-host/src/index.ts
+@@ -137,7 +137,8 @@ export type ExecHostRunner<A extends ExecHostValue, T> = (handle: ExecHostHandle
+    * The file-effect policy this run executes under, with absolute paths on the target machine. Absent means
+    * `danger-full-access`. The daemon fences the run's file writes itself; where it has no usable runner, a command the
+    * run starts rejects with `SANDBOX_UNAVAILABLE` before it spawns. `sessionId` is host-side backend state and is not
+-   * sent.
++   * sent. A pinned `workspace-write` policy is refused with `SANDBOX_UNAVAILABLE`: a path alone does not
++   * authorize writes on another machine.
+    */
+   readonly sandbox?: SandboxExecutionPolicy
+ }) => Promise<T>
+@@ -448,13 +449,14 @@ export class ExecHostRegistry extends Service {
+     options.signal.throwIfAborted()
+     if (this.disposal !== undefined) throw this.disposal
+     const registration = this.registration(handle)
++    const policy = runPolicy(options.sandbox)
+     // One reconnect covers a connection that closed before this run was sent, such as a daemon that just went idle.
+     for (let attempt = 0; ; attempt++) {
+       if (this.registrations.get(handle) !== registration) throw unreachable(new Error(`Execution host "${handle}" was unregistered`))
+       const connection = await this.connected(handle, options, attempt === 0)
+       if (connection === undefined) continue
+       try {
+-        return await this.send(connection, handle, definition, args, options)
++        return await this.send(connection, handle, definition, args, options, policy)
+       } catch (error) {
+         // The connection closed between opening and sending; nothing ran, so reconnect once.
+         /* v8 ignore start -- needs the channel to end between the handshake reply and the run request. */
+@@ -492,11 +494,11 @@ export class ExecHostRegistry extends Service {
+ 
+   private async send<T>(
+     connection: Connection, handle: ExecHostHandle, definition: Definition<T>, args: ExecHostValue, options: CallOptions,
++    policy: SandboxExecutionPolicy | undefined,
+   ): Promise<T> {
+     const run = this.nextRun++
+     const { source, methods, hash, handlers } = definition
+     const { definitions } = connection
+-    const policy = runPolicy(options.sandbox)
+     const awaitStop = options.awaitStop === true
+     // Host handlers stop with the host-side run, whether or not the daemon observes the cancellation.
+     const finished = new AbortController()
+@@ -722,6 +724,9 @@ const MECHANISMS: { readonly [K in ExecHostChannelSecurity['kind']]: readonly Ex
+ function runPolicy(policy: SandboxExecutionPolicy | undefined): SandboxExecutionPolicy | undefined {
+   if (policy === undefined) return undefined
+   const { mode, workspaceRoot, additionalWritableRoots } = policy
++  if (mode === 'workspace-write' && policy.pinnedWorkspaceRoot !== undefined) {
++    throw new ExecHostError('A pinned workspace cannot grant writes on another execution host. Use the original host.', SANDBOX_UNAVAILABLE)
++  }
+   return { mode, workspaceRoot, ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots } }
+ }
+ 
+diff --git a/packages/experimental/forge-session/src/reference-lookup.ts b/packages/experimental/forge-session/src/reference-lookup.ts
+index b01d995a53ec20f8d4c2ebfaea13ded65c45fce6..982e09345db8af03d9cb6feba817e817bd16e089 100644
+--- a/packages/experimental/forge-session/src/reference-lookup.ts
++++ b/packages/experimental/forge-session/src/reference-lookup.ts
+@@ -36,7 +36,8 @@ interface Lookup {
+ /**
+  * Observe completed foreground Bash calls while tools and shell services exist.
+  * Queries use the same shell service, cwd, managed environment, and standing
+- * sandbox policy as the call. A call inside a program, which carries a
++ * sandbox policy as the call. Each lookup resolves the caller's current
++ * execution policy before launch. A call inside a program, which carries a
+  * `parent` token, queues its query until the root call that encloses it
+  * settles, so the query runs under that root call's cancellation after the
+  * program's dispatch events are logged. Failed lookups leave bindings
+@@ -116,11 +117,14 @@ export function observeReferences(
+ 
+     async function resolve(lookup: Lookup, signal: AbortSignal): Promise<void> {
+       signal.throwIfAborted()
++      const local = lookup.exec.host === undefined && scope.shell.supportsLocalExecutionEnv
++      const executionEnv = scope.shellEnv.executionEnv(lookup.exec.agent, local ? 'local' : 'remote')
+       const spec = scope.shell.resolve({
+         command: lookup.command,
+         workdir: lookup.cwd,
+         timeoutMs,
+         signal,
++        ...executionEnv !== undefined ? { executionEnv } : {},
+         dshEnv: scope.shellEnv.collect(lookup.exec),
+         sandboxPolicy: scope.get('sandboxPolicy')?.resolve({ session: lookup.session }),
+       })
+diff --git a/packages/experimental/liveshare/src/endpoint-classification.ts b/packages/experimental/liveshare/src/endpoint-classification.ts
+index bbae7b59799e942c6db8d9f69d56ce5b3aefdda2..41f0b31bef95b2b4106de44ddcbfeb79a24d53fa 100644
+--- a/packages/experimental/liveshare/src/endpoint-classification.ts
++++ b/packages/experimental/liveshare/src/endpoint-classification.ts
+@@ -110,6 +110,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
+   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
+   'commands/execute': 'owner-only', // owner executes a slash command
+   'job/kill': 'owner-only', // owner background jobs
++  'session/activate': 'owner-only', // owner activates an already followed Session
+   'session/create': 'owner-only', // owner creates a Session
+   'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
+   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
+@@ -120,6 +121,9 @@ export const VIEWER_ENDPOINT_CLASSES = {
+   'desktopFiles/applications': 'owner-only', // owner lists a Host file's desktop applications
+   'sessionStatus/follow': 'owner-only', // owner reading reminders
+   'sessionStatus/mark': 'owner-only', // owner reading reminders
++  'authorization/describe': 'owner-only', // owner grant status
++  'authorization/signIn': 'owner-only', // owner OAuth interaction
++  'authorization/signOut': 'owner-only', // owner removal of a stored OAuth grant
+   'credentials/describe': 'owner-only', // owner credentials; secrets never reach a reader
+   'credentials/set': 'owner-only', // owner credentials; secrets never reach a reader
+   'credentials/unset': 'owner-only', // owner credentials; secrets never reach a reader
+@@ -144,6 +148,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
+   'workspace/archiveSession': 'owner-only', // owner archives a Session
+   'workspace/checkResources': 'owner-only', // owner asks which directories of a list exist on the Host
+   'workspace/archiveAllSessions': 'owner-only', // owner archives a Workspace's Sessions
++  'workspace/archiveIdleSessions': 'owner-only', // owner archives idle Sessions across Workspaces
+   'workspace/create': 'owner-only', // owner creates a Workspace
+   'workspace/delete': 'owner-only', // owner deletes a Workspace
+   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace
+diff --git a/packages/experimental/subagent-oar/src/environment.ts b/packages/experimental/subagent-oar/src/environment.ts
+index 4346388facebfc2d0b87aa000fd74e54627d0151..74bc74e17074ac1c3107dca06d5c014ce80e4316 100644
+--- a/packages/experimental/subagent-oar/src/environment.ts
++++ b/packages/experimental/subagent-oar/src/environment.ts
+@@ -1,13 +1,18 @@
+ /** Environment removals preserve the shared credential policy across OAR's overlay API. */
+ 
++import { subagentEnvironment } from '@deepseek-ai/dsh-subagent'
+ import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+ 
+ /**
+  * Translate the shared scrub into OAR's inherited-environment overlay.
+  * @param extra - explicit deployment entries; null removes an inherited value.
+- * @returns only scrub removals, changed proxy values, and explicit settings, preserving native removals.
++ * @param policy - trusted local changes, or undefined for the deployment's original settings.
++ * @returns scrub removals, changed proxy values, and explicit settings, preserving native removals.
+  */
+-export function oarEnvironment(extra: Readonly<Record<string, string | null>>): Record<string, string | null> {
++export function oarEnvironment(
++  extra: Readonly<Record<string, string | null>>,
++  policy?: Readonly<NodeJS.ProcessEnv>,
++): Record<string, string | null> {
+   const scrubbed = scrubbedParentEnv()
+   const overlay: Record<string, string | null> = {}
+   for (const key of Object.keys(process.env)) {
+@@ -16,5 +21,6 @@ export function oarEnvironment(extra: Readonly<Record<string, string | null>>):
+   for (const [key, value] of Object.entries(scrubbed)) {
+     if (process.env[key] !== value) overlay[key] = value
+   }
+-  return { ...overlay, ...extra }
++  const merged = subagentEnvironment({ ...overlay, ...extra }, policy)
++  return Object.fromEntries(Object.entries(merged).map(([key, value]) => [key, value ?? null]))
+ }
+diff --git a/packages/experimental/subagent-oar/src/index.ts b/packages/experimental/subagent-oar/src/index.ts
+index 6ea224c68ec307dd6e34599032a6965c601ae548..7f37889da2472f397aa85e151c1fdf403e8ee1d5 100644
+--- a/packages/experimental/subagent-oar/src/index.ts
++++ b/packages/experimental/subagent-oar/src/index.ts
+@@ -10,7 +10,7 @@ import z from '@deepseek-ai/schemastery'
+ import { defaultRuntimes } from '@botiverse/oar'
+ import {
+   assertPositiveFinite,
+-  NO_START_CAPABILITIES,
++  subprocessCapabilities,
+   type SubagentProvider,
+ } from '@deepseek-ai/dsh-subagent'
+ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+@@ -23,6 +23,9 @@ export const inject = ['subagents']
+ 
+ const DEFAULT_PROVIDER_NAME = 'oar'
+ 
++// New runtime adapters must honor both overrides and removals before receiving local policy.
++const localEnvironmentRuntimes = new Set(['antigravity', 'claude', 'codex', 'grok', 'kimi', 'opencode', 'pi'])
++
+ /** Native runtime selection and deployment settings for one provider instance. */
+ export interface Config {
+   /** OAR default-runtime id; unknown ids fail during plugin activation. */
+@@ -79,7 +82,7 @@ export function apply(ctx: Context, config: Config): void {
+   }
+   const provider: SubagentProvider = {
+     name: providerName,
+-    capabilities: NO_START_CAPABILITIES,
++    capabilities: subprocessCapabilities(localEnvironmentRuntimes.has(config.runtime)),
+     inheritsParentContext: false,
+     start: request => startOarRun(request, spec),
+   }
+diff --git a/packages/experimental/subagent-oar/src/run.ts b/packages/experimental/subagent-oar/src/run.ts
+index 0f5584c4262171cfefeb10c5dfca41df0e7e944b..b1d239f1bb02dfc0646fbfce51d364b293257374 100644
+--- a/packages/experimental/subagent-oar/src/run.ts
++++ b/packages/experimental/subagent-oar/src/run.ts
+@@ -298,7 +298,7 @@ export async function startOarRun(
+ 
+   let installation: InstallationSnapshot | undefined
+   try {
+-    installation = await spec.runtime.installation?.({ env: oarEnvironment(spec.env) })
++    installation = await spec.runtime.installation?.({ env: oarEnvironment(spec.env, request.executionEnv) })
+   } catch (error: unknown) {
+     const failure = stageFailure('installation', 'unknown', { cause: error })
+     reportFailure(spec, failure)
+@@ -318,7 +318,7 @@ export async function startOarRun(
+       cwd,
+       ...spec.model === undefined ? {} : { model: spec.model },
+       ...spec.effort === undefined ? {} : { effort: spec.effort },
+-      env: oarEnvironment(spec.env),
++      env: oarEnvironment(spec.env, request.executionEnv),
+       launchArgs: spec.launchArgs,
+     })
+   } catch (error: unknown) {
+diff --git a/packages/fs/tool-fs-search/src/glob.ts b/packages/fs/tool-fs-search/src/glob.ts
+index c8578943cea8ac39cc626a83ce46f3f2fc37a44e..afa4040bcaa5e1f99e8d1b51e657c0aa5d312cab 100644
+--- a/packages/fs/tool-fs-search/src/glob.ts
++++ b/packages/fs/tool-fs-search/src/glob.ts
+@@ -322,6 +322,7 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
+   const overCapDescription = caps.sampleOverCapGlobResults ? 'is sampled across top-level entries' : 'keeps the first paths'
+   const tool = defineTool({
+     name: 'glob',
++    readOnly: true,
+     guidance: {
+       order: 'TOOL_GLOB',
+       text: 'Use the glob tool — not shell find — to discover files by path pattern.',
+diff --git a/packages/fs/tool-fs-search/src/grep.ts b/packages/fs/tool-fs-search/src/grep.ts
+index 9763d0ad5a4a68a11a571be12bbf0b2822bc0ef2..f5fc1cedd0716312e3411af85c181684b1b53ce0 100644
+--- a/packages/fs/tool-fs-search/src/grep.ts
++++ b/packages/fs/tool-fs-search/src/grep.ts
+@@ -279,6 +279,7 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
+   const searchExecHost = createExecHostSearch(ctx)
+   const tool = defineTool({
+     name: 'grep',
++    readOnly: true,
+     guidance: {
+       order: 'TOOL_GREP',
+       text: 'Use the grep tool — not shell grep or rg — to search file contents. Use read on a matched file when you need surrounding context.',
+diff --git a/packages/fs/tool-fs/src/read-image.ts b/packages/fs/tool-fs/src/read-image.ts
+index 339226b3337cbadf5a71dfa00dc592e5784e8424..7e3ad977bacaa49f106e7ed1ea2343ef0b032db9 100644
+--- a/packages/fs/tool-fs/src/read-image.ts
++++ b/packages/fs/tool-fs/src/read-image.ts
+@@ -272,7 +272,8 @@ function saveFailureDetail(error: AttachmentError, attachments: AttachmentStore,
+ }
+ 
+ /**
+- * Register the `read_image` tool into the given context. The composing plugin
++ * Register `read_image` for read-only use. Saving the result as an attachment
++ * does not modify the source file. The composing plugin
+  * owns the attachments gate: `src/index.ts` calls this inside
+  * `ctx.inject(['attachments'], …)` so the tool exists only while a durable
+  * store is mounted. Execution still re-checks `ctx.get('attachments')` for
+@@ -284,6 +285,7 @@ function saveFailureDetail(error: AttachmentError, attachments: AttachmentStore,
+ export function applyReadImageTool(ctx: Context, selection: CallFileSelection): void {
+   ctx.tools.register(defineTool({
+     name: 'read_image',
++    readOnly: true,
+     description: 'Read a PNG/JPEG/WebP/GIF file and return the image itself. '
+       + 'Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image.',
+     parameters: {
+diff --git a/packages/fs/tool-fs/src/read.ts b/packages/fs/tool-fs/src/read.ts
+index fd44cf468df097646615f1d915448ba29cc0d02a..ed466ebb578ea77b65a7b7242cf7a8bf3b5722e1 100644
+--- a/packages/fs/tool-fs/src/read.ts
++++ b/packages/fs/tool-fs/src/read.ts
+@@ -94,6 +94,7 @@ async function loadReadChunks(
+ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallFileSelection): void {
+   ctx.tools.register(defineTool({
+     name: 'read',
++    readOnly: true,
+     guidance: {
+       order: 'TOOL_READ',
+       text: 'Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.',
+diff --git a/packages/sdk/client/src/api.ts b/packages/sdk/client/src/api.ts
+index f351aa9e6075ee278f7781014c8a32bd679974f5..de2787d58673ef0592a66e97e941b4374c9c15b5 100644
+--- a/packages/sdk/client/src/api.ts
++++ b/packages/sdk/client/src/api.ts
+@@ -26,12 +26,13 @@ export class DeepSeekHarness implements AsyncDisposable {
+   private readonly provider: string
+   private readonly model: string
+   private readonly reasoningEffort: DeepSeekHarnessOptions['reasoningEffort']
++  private readonly initialSessionSpeed: DeepSeekHarnessOptions['initialSessionSpeed']
+   private readonly maxTokens: number | undefined
+   private readonly approvalRequests: boolean | undefined
+   private initialized: Promise<void> | undefined
+   private closed = false
+ 
+-  /** @param options - dsh launch configuration plus the session route, effort, and output cap. */
++  /** @param options - dsh launch configuration plus the session route, effort, speed preference, and output cap. */
+   constructor(options?: DeepSeekHarnessOptions)
+   constructor(options: DeepSeekHarnessOptions = {}, clientFactory?: () => HarnessClient) {
+     this.createClient = clientFactory ?? (() => new HarnessClient(options))
+@@ -43,6 +44,7 @@ export class DeepSeekHarness implements AsyncDisposable {
+     this.provider = options.provider ?? 'deepseek-official'
+     this.model = options.model ?? 'deepseek-v4-flash'
+     this.reasoningEffort = options.reasoningEffort
++    this.initialSessionSpeed = options.initialSessionSpeed === undefined ? undefined : { ...options.initialSessionSpeed }
+     this.maxTokens = options.maxTokens
+     this.approvalRequests = options.approvalRequests
+   }
+@@ -77,6 +79,7 @@ export class DeepSeekHarness implements AsyncDisposable {
+           provider: this.provider,
+           model: this.model,
+           ...this.reasoningEffort === undefined ? {} : { reasoningEffort: this.reasoningEffort },
++          ...this.initialSessionSpeed === undefined ? {} : { initialSessionSpeed: this.initialSessionSpeed },
+           ...this.maxTokens === undefined ? {} : { maxTokens: this.maxTokens },
+           ...this.approvalRequests === undefined ? {} : { approvalRequests: this.approvalRequests },
+         })
+diff --git a/packages/sdk/client/src/types.ts b/packages/sdk/client/src/types.ts
+index e7e75895d348c2c012eee674a898b4f4fb769f57..890ac2fb05ffa996d7b1f7433416f2b431079294 100644
+--- a/packages/sdk/client/src/types.ts
++++ b/packages/sdk/client/src/types.ts
+@@ -6,7 +6,7 @@
+  */
+ 
+ import type { ContentBlock, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+-import type { SdkPromptContentBlock, SdkUserQuestionResult, SdkUserQuestionRequest } from '@deepseek-ai/dsh-sdk-protocol'
++import type { InitializeParams, SdkPromptContentBlock, SdkUserQuestionResult, SdkUserQuestionRequest } from '@deepseek-ai/dsh-sdk-protocol'
+ import type { SessionEvent } from '@deepseek-ai/dsh-session'
+ 
+ /** One server-to-client notification as received off the wire. */
+@@ -64,6 +64,8 @@ export interface DeepSeekHarnessOptions extends HarnessClientOptions {
+   model?: string
+   /** Adapter-owned reasoning effort for the selected provider/model route. */
+   reasoningEffort?: ReasoningEffortId
++  /** Speed preference to save when the addressed Session is created. */
++  initialSessionSpeed?: NonNullable<InitializeParams['initialSessionSpeed']>
+   /** Maximum output tokens for each conversation-model request. */
+   maxTokens?: number
+   /** Enable server approval requests; install client.onRequest() after client.start() and before harness.start(). */
+diff --git a/packages/sdk/protocol/src/types.ts b/packages/sdk/protocol/src/types.ts
+index faf0c28bf85bc91a85c41c550601c07e7b08af63..fe440ed82b015b6885dd3bdebb006da9c6730d90 100644
+--- a/packages/sdk/protocol/src/types.ts
++++ b/packages/sdk/protocol/src/types.ts
+@@ -8,7 +8,7 @@
+  * @module @deepseek-ai/dsh-sdk-protocol/types
+  */
+ 
+-import type { ContentBlock, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
++import type { ContentBlock, ModelSpeed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+ import type { CommandExecution } from '@deepseek-ai/dsh-commands/types'
+ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+ import type { SubagentStopReason } from '@deepseek-ai/dsh-subagent'
+@@ -26,6 +26,8 @@ export interface InitializeParams {
+   model: string
+   /** Optional adapter-owned reasoning effort for the selected provider/model route. */
+   reasoningEffort?: ReasoningEffortId
++  /** Speed preference for the addressed Session on creation. Resume keeps the stored preference. */
++  initialSessionSpeed?: { sessionId: string; speed: ModelSpeed }
+   /** Optional positive output-token cap inherited by SDK-created agents and their in-process descendants. */
+   maxTokens?: number
+   /** Host-provided capabilities; omission retains native in-process answerers. */
+diff --git a/packages/sdk/server/src/server.ts b/packages/sdk/server/src/server.ts
+index 7165a6fdbe37106810926123b173a1a3033a9b81..d5ebb38e112df256cc5042720077a8739cf61487 100644
+--- a/packages/sdk/server/src/server.ts
++++ b/packages/sdk/server/src/server.ts
+@@ -146,6 +146,7 @@ export class HarnessSdkJsonRpcServer {
+   private provider = 'deepseek-official'
+   private model = 'deepseek-official'
+   private reasoningEffort: ReasoningEffortId | undefined
++  private initialSessionSpeed: InitializeParams['initialSessionSpeed']
+   private maxTokens: number | undefined
+   private llmFiber: Pick<Fiber, 'dispose'> | undefined
+   private authFiber: Pick<Fiber, 'dispose'> | undefined
+@@ -293,6 +294,13 @@ export class HarnessSdkJsonRpcServer {
+       && (typeof params.reasoningEffort !== 'string' || params.reasoningEffort.length === 0)) {
+       throw new TypeError('initialize reasoningEffort must be a non-empty string')
+     }
++    // The JSON-RPC peer can send null or an unrecognized speed before this check.
++    const { initialSessionSpeed } = params
++    if (initialSessionSpeed !== undefined && (typeof (initialSessionSpeed as typeof initialSessionSpeed | null)?.sessionId !== 'string'
++      || initialSessionSpeed.sessionId.length === 0
++      || (initialSessionSpeed.speed !== 'standard' && initialSessionSpeed.speed !== 'fast' && (initialSessionSpeed.speed as string) !== 'ultrafast'))) {
++      throw new TypeError('initialize initialSessionSpeed requires a sessionId and a speed of standard, fast, or ultrafast')
++    }
+     if (params.maxTokens !== undefined
+       && (!Number.isSafeInteger(params.maxTokens) || params.maxTokens <= 0)) {
+       throw new TypeError('initialize maxTokens must be a positive safe integer')
+@@ -330,6 +338,7 @@ export class HarnessSdkJsonRpcServer {
+     this.provider = provider
+     this.model = model
+     this.reasoningEffort = reasoningEffort
++    this.initialSessionSpeed = initialSessionSpeed === undefined ? undefined : { ...initialSessionSpeed }
+     this.maxTokens = params.maxTokens
+     this.approvalRequests = params.approvalRequests === true
+     this.userQuestions.enabled = params.capabilities?.userQuestions === true
+@@ -742,6 +751,7 @@ export class HarnessSdkJsonRpcServer {
+       ...this.reasoningEffort === undefined ? {} : { reasoningEffort: this.reasoningEffort },
+       ...this.maxTokens === undefined ? {} : { maxTokens: this.maxTokens },
+     }
++    const speed = this.initialSessionSpeed?.sessionId === sessionId ? this.initialSessionSpeed.speed : undefined
+     // The header records the canonical spelling of the configured directory; see SessionHeader.cwd.
+     const fs = this.ctx.get('fs')
+     const cwd = fs === undefined ? this.cwd : fs.processPath(await fs.resolve(this.cwd))
+@@ -769,7 +779,10 @@ export class HarnessSdkJsonRpcServer {
+       sessionId: brandString<SessionId>(sessionId),
+       meta,
+       agentOptions,
+-      setup: async (agentCtx) => { await presets?.mount(agentCtx, createdPreset) },
++      setup: async (agentCtx, agent) => {
++        await presets?.mount(agentCtx, createdPreset)
++        if (speed !== undefined) agent.model.select({ ...agentOptions, speed })
++      },
+     }))
+     const rec: SessionRecord = { handle, failure: undefined, disposal: undefined }
+     this.sessions.set(sessionId, rec)
+diff --git a/packages/ssh/ssh/src/helper.ts b/packages/ssh/ssh/src/helper.ts
+index 26613baf91627c3bc03b60b4d6a995864ec62ab0..f183e5c6674f246b461572102c31cacb01fd6e36 100644
+--- a/packages/ssh/ssh/src/helper.ts
++++ b/packages/ssh/ssh/src/helper.ts
+@@ -90,11 +90,14 @@ export async function runSshHelper(transport: HelperTransport): Promise<void> {
+   }
+   const policy = async (raw: unknown, signal: AbortSignal): Promise<SandboxExecutionPolicy> => {
+     const parsed = policySchema.parse(raw)
+-    const { sessionId, additionalWritableRoots: additional, ...fields } = parsed
+-    const target = await ctx.fs.resolve(parsed.workspaceRoot, { signal })
++    const { sessionId, additionalWritableRoots: additional, pinnedWorkspaceRoot, ...fields } = parsed
++    // Leave a pinned root untouched until the remote executor validates its physical path.
++    let workspaceRoot = parsed.workspaceRoot
++    if (pinnedWorkspaceRoot === undefined) workspaceRoot = ctx.fs.processPath(await ctx.fs.resolve(workspaceRoot, { signal }))
+     return {
+       ...fields,
+-      workspaceRoot: ctx.fs.processPath(target),
++      workspaceRoot,
++      ...pinnedWorkspaceRoot === undefined ? {} : { pinnedWorkspaceRoot },
+       ...additional === undefined ? {} : { additionalWritableRoots: additional },
+       ...sessionId === undefined ? {} : { sessionId: brandString<NonNullable<SandboxExecutionPolicy['sessionId']>>(sessionId) },
+     }
+diff --git a/packages/ssh/ssh/src/schemas.ts b/packages/ssh/ssh/src/schemas.ts
+index 69b8ca13779a76ee18dd9721dc0b8cab48147f4c..b74d4faa94668e40681ac924ac30e3bff665087b 100644
+--- a/packages/ssh/ssh/src/schemas.ts
++++ b/packages/ssh/ssh/src/schemas.ts
+@@ -25,6 +25,7 @@ export const pathInfoSchema = infoSchema.extend({ type: z.enum(['file', 'directo
+ export const policySchema = z.object({
+   mode: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
+   workspaceRoot: remotePath,
++  pinnedWorkspaceRoot: remotePath.optional(),
+   additionalWritableRoots: z.array(remotePath).optional(),
+   sessionId: z.string().optional(),
+ }).strict()
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index fed797a298eef1094143f33639c9aed4909d4c03..2b56ecb8bf8e6598bc2f1fc961fb12b6962bb596 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -426,6 +426,9 @@ importers:
+       '@deepseek-ai/dsh-cua-mcp':
+         specifier: workspace:*
+         version: link:../../packages/computer-use/cua-mcp
++      '@deepseek-ai/dsh-error':
++        specifier: workspace:*
++        version: link:../../packages/util/error
+       '@deepseek-ai/dsh-experimental-auto-review':
+         specifier: workspace:*
+         version: link:../../packages/experimental/auto-review
+@@ -842,6 +845,9 @@ importers:
+         specifier: ^8.21.3
+         version: 8.21.3
+     devDependencies:
++      '@deepseek-ai/dsh-agent-loop-testkit':
++        specifier: workspace:*
++        version: link:../../packages/test-support/agent-loop-testkit
+       '@deepseek-ai/dsh-app-boot':
+         specifier: workspace:*
+         version: link:../../packages/boot/app-boot
+@@ -893,6 +899,9 @@ importers:
+       '@deepseek-ai/dsh-host-webserver':
+         specifier: workspace:*
+         version: link:../../packages/host/webserver
++      '@deepseek-ai/dsh-llm':
++        specifier: workspace:*
++        version: link:../../packages/llm/llm
+       '@deepseek-ai/dsh-llm-mock-server':
+         specifier: workspace:*
+         version: link:../../packages/test-support/llm-mock-server
+@@ -902,9 +911,27 @@ importers:
+       '@deepseek-ai/dsh-plugin-manager':
+         specifier: workspace:*
+         version: link:../../packages/boot/plugin-manager
++      '@deepseek-ai/dsh-session':
++        specifier: workspace:*
++        version: link:../../packages/core/session
++      '@deepseek-ai/dsh-session-persistence-jsonl':
++        specifier: workspace:*
++        version: link:../../packages/session/session-persistence-jsonl
++      '@deepseek-ai/dsh-session-title':
++        specifier: workspace:*
++        version: link:../../packages/session/session-title
+       '@deepseek-ai/dsh-shared-texture':
+         specifier: workspace:*
+         version: link:../../packages/shared-texture/shared-texture
++      '@deepseek-ai/dsh-storage':
++        specifier: workspace:*
++        version: link:../../packages/storage/storage
++      '@deepseek-ai/dsh-storage-domain':
++        specifier: workspace:*
++        version: link:../../packages/storage/storage-domain
++      '@deepseek-ai/dsh-storage-json':
++        specifier: workspace:*
++        version: link:../../packages/storage/storage-json
+       '@deepseek-ai/dsh-subprocess':
+         specifier: workspace:*
+         version: link:../../packages/subprocess/subprocess
+@@ -914,6 +941,9 @@ importers:
+       '@deepseek-ai/dsh-util-values':
+         specifier: workspace:*
+         version: link:../../packages/util/values
++      '@deepseek-ai/dsh-workspace':
++        specifier: workspace:*
++        version: link:../../packages/workspace/workspace
+       '@deepseek-ai/node-addon-system':
+         specifier: workspace:~
+         version: link:../../native/system/packages/entry
+@@ -1010,6 +1040,9 @@ importers:
+       '@deepseek-ai/dsh-deepseek-account':
+         specifier: workspace:*
+         version: link:../../packages/account/deepseek-account
++      '@deepseek-ai/dsh-error':
++        specifier: workspace:*
++        version: link:../../packages/util/error
+       '@deepseek-ai/dsh-host-authentication-desktop':
+         specifier: workspace:*
+         version: link:../../packages/host/authentication-desktop
+@@ -1047,18 +1080,33 @@ importers:
+       '@deepseek-ai/dsh-api-remote-access':
+         specifier: workspace:*
+         version: link:../../packages/api/remote-access
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../packages/api/session-controller
+       '@deepseek-ai/dsh-api-workspace-files':
+         specifier: workspace:*
+         version: link:../../packages/api/workspace-files
+       '@deepseek-ai/dsh-brand':
+         specifier: workspace:*
+         version: link:../../packages/util/brand
++      '@deepseek-ai/dsh-client-remote-connection':
++        specifier: workspace:*
++        version: link:../../packages/client/remote-connection
++      '@deepseek-ai/dsh-commands':
++        specifier: workspace:*
++        version: link:../../packages/interaction/commands
+       '@deepseek-ai/dsh-fs':
+         specifier: workspace:*
+         version: link:../../packages/fs/fs
+       '@deepseek-ai/dsh-fs-local':
+         specifier: workspace:*
+         version: link:../../packages/fs/fs-local
++      '@deepseek-ai/dsh-host-authentication-token':
++        specifier: workspace:*
++        version: link:../../packages/host/authentication-token
++      '@deepseek-ai/dsh-llm':
++        specifier: workspace:*
++        version: link:../../packages/llm/llm
+       '@deepseek-ai/dsh-sandbox-policy':
+         specifier: workspace:*
+         version: link:../../packages/sandbox/sandbox-policy
+@@ -1068,12 +1116,27 @@ importers:
+       '@deepseek-ai/dsh-session-persistence':
+         specifier: workspace:*
+         version: link:../../packages/session/session-persistence
++      '@deepseek-ai/dsh-session-persistence-jsonl':
++        specifier: workspace:*
++        version: link:../../packages/session/session-persistence-jsonl
+       '@deepseek-ai/dsh-session-store':
+         specifier: workspace:*
+         version: link:../../packages/core/session-store
++      '@deepseek-ai/dsh-shell':
++        specifier: workspace:*
++        version: link:../../packages/shell/shell
++      '@deepseek-ai/dsh-shell-env':
++        specifier: workspace:*
++        version: link:../../packages/shell/shell-env
++      '@deepseek-ai/dsh-tool-jobs':
++        specifier: workspace:*
++        version: link:../../packages/jobs/tool-jobs
+       '@deepseek-ai/dsh-tool-registry-native':
+         specifier: workspace:*
+         version: link:../../packages/core/tool-registry-native
++      '@deepseek-ai/dsh-tool-testkit':
++        specifier: workspace:*
++        version: link:../../packages/test-support/tool-testkit
+       '@deepseek-ai/dsh-typert-registry':
+         specifier: workspace:*
+         version: link:../../packages/typert/registry
+@@ -2269,6 +2332,9 @@ importers:
+       '@deepseek-ai/dsh-agent-preset-registry':
+         specifier: workspace:*
+         version: link:../../preset/agent-preset-registry
++      '@deepseek-ai/dsh-authorization':
++        specifier: workspace:*
++        version: link:../../credentials/authorization
+       '@deepseek-ai/dsh-auxiliary-model':
+         specifier: workspace:*
+         version: link:../../llm/auxiliary-model
+@@ -18580,6 +18646,9 @@ importers:
+       '@deepseek-ai/dsh-output-retention':
+         specifier: workspace:*
+         version: link:../../util/output-retention
++      '@deepseek-ai/dsh-scope':
++        specifier: workspace:*
++        version: link:../../core/scope
+       '@deepseek-ai/dsh-session':
+         specifier: workspace:*
+         version: link:../../core/session
+@@ -21856,9 +21925,18 @@ importers:
+       '@deepseek-ai/dsh-llm':
+         specifier: workspace:*
+         version: link:../../llm/llm
++      '@deepseek-ai/dsh-session':
++        specifier: workspace:*
++        version: link:../../core/session
++      '@deepseek-ai/dsh-session-persistence':
++        specifier: workspace:*
++        version: link:../../session/session-persistence
+       '@deepseek-ai/dsh-shell':
+         specifier: workspace:*
+         version: link:../shell
++      '@deepseek-ai/dsh-subprocess':
++        specifier: workspace:*
++        version: link:../../subprocess/subprocess
+       '@deepseek-ai/dsh-tools':
+         specifier: workspace:*
+         version: link:../../core/tools
+@@ -22896,6 +22974,9 @@ importers:
+       '@deepseek-ai/dsh-exec-host-policy':
+         specifier: workspace:*
+         version: link:../../experimental/exec-host-policy
++      '@deepseek-ai/dsh-fs':
++        specifier: workspace:*
++        version: link:../../fs/fs
+       '@deepseek-ai/dsh-fs-sandbox':
+         specifier: workspace:*
+         version: link:../../fs/fs-sandbox
+@@ -22938,6 +23019,9 @@ importers:
+       '@deepseek-ai/dsh-session-store':
+         specifier: workspace:*
+         version: link:../../core/session-store
++      '@deepseek-ai/dsh-shell-env':
++        specifier: workspace:*
++        version: link:../../shell/shell-env
+       '@deepseek-ai/dsh-system-prompt':
+         specifier: workspace:*
+         version: link:../../core/system-prompt
+diff --git a/scripts/gen-config-catalog.spec.ts b/scripts/gen-config-catalog.spec.ts
+index d7f6075c72114d438c210f4c94503a6ccb5a7e61..b5ca8e31ca0d3487f14446e4a02c7004f3f4a61d 100644
+--- a/scripts/gen-config-catalog.spec.ts
++++ b/scripts/gen-config-catalog.spec.ts
+@@ -62,6 +62,25 @@ afterEach(() => {
+ })
+ 
+ describe('shared config schema catalog', () => {
++  it('resolves free references without treating generic and mapped parameters as imports', () => {
++    const { root, write } = fixture()
++    const source = (member: string): string => `
++type Config = Materialized<Settings>
++type Materialized<T> = T extends object ? { [K in keyof T]: Materialized<T[K]> } : T
++interface Settings {
++  /** Configured value. */
++  value: ${member}
++}
++export function apply(ctx: unknown, config: Config): void {}
++`
++    write('packages/test/provider/src/index.ts', source('string'))
++    const text: unknown = expect.stringContaining('type Materialized<T>')
++    expect(collectConfigCatalog(root).find(entry => entry.pkg === '@test/provider')?.pastes)
++      .toEqual(expect.arrayContaining([expect.objectContaining({ text })]))
++    write('packages/test/provider/src/index.ts', source('T'))
++    expect(() => collectConfigCatalog(root)).toThrow("config declaration references 'T'")
++  })
++
+   it.each([false, true])('checks imported object fields and spread overrides (invalid=%s)', (invalid) => {
+     const { root, write } = fixture(`
+ import Schema from '@deepseek-ai/schemastery'
+diff --git a/scripts/gen-config-catalog.ts b/scripts/gen-config-catalog.ts
+index 646eda4af10ea988ed91b6ad710a03f21a06c6d6..6dbdf39985d79b9093a0a19a95fa13c3b727db98 100644
+--- a/scripts/gen-config-catalog.ts
++++ b/scripts/gen-config-catalog.ts
+@@ -187,19 +187,23 @@ function resolveTypeName(
+   return { ref: { alias: name, imported: imp.imported, specifier: imp.specifier } }
+ }
+ 
+-/** Collect every type NAME referenced in type positions under a node. */
++/** Collect type names that are free in the pasted declaration. */
+ function collectTypeNames(node: ts.Node, out: Set<string>): void {
+-  const visit = (n: ts.Node): void => {
++  const visit = (n: ts.Node, bound: ReadonlySet<string>): void => {
++    let parameters: readonly ts.TypeParameterDeclaration[] | undefined
++    if (ts.isMappedTypeNode(n)) parameters = [n.typeParameter]
++    else if (ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n)) parameters = n.typeParameters
++    const scope = parameters === undefined ? bound : new Set([...bound, ...parameters.map(parameter => parameter.name.text)])
+     if (ts.isTypeReferenceNode(n)) {
+       let head: ts.EntityName = n.typeName
+       while (ts.isQualifiedName(head)) head = head.left
+-      out.add(head.text)
+-    } else if (ts.isExpressionWithTypeArguments(n) && ts.isIdentifier(n.expression)) {
+-      out.add(n.expression.text) // heritage clause: `extends X`
++      if (!scope.has(head.text)) out.add(head.text)
++    } else if (ts.isExpressionWithTypeArguments(n) && ts.isIdentifier(n.expression) && !scope.has(n.expression.text)) {
++      out.add(n.expression.text)
+     }
+-    ts.forEachChild(n, visit)
++    ts.forEachChild(n, (child) => { visit(child, scope) })
+   }
+-  visit(node)
++  visit(node, new Set())
+ }
+ 
+ /** The verbatim paste text of a declaration: leading JSDoc through the end. */
+diff --git a/scripts/gen-cordis-catalog.ts b/scripts/gen-cordis-catalog.ts
+index 89eedb311290af90641fb3d70970c9dda9bdfb35..260cfc3a7a784c87e8f24146f78e930a7e18d238 100644
+--- a/scripts/gen-cordis-catalog.ts
++++ b/scripts/gen-cordis-catalog.ts
+@@ -94,6 +94,7 @@ export const SERVICE_PAGE: Record<string, string> = {
+   compaction: 'compaction.md',
+   cordisInspect: 'extensions.md',
+   authorization: 'credentials.md',
++  authorizationController: 'credentials.md',
+   deepseekAccount: 'account.md',
+   deepseekAuth: 'account.md',
+   credentials: 'credentials.md',
+@@ -323,6 +324,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
+   'subagent': 'subagent.md',
+   'system-prompt': 'system-prompt.md',
+   'session-telemetry': 'session-telemetry.md',
++  'tool-jobs': 'jobs.md',
+   'tools': 'tools.md',
+   'user-questions': 'user-questions.md',
+   'web': 'web.md',
+@@ -629,6 +631,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   DeepSeekLlmApiHeaderProvider: 'llm-streaming.md',
+   DeepSeekLlmApiHeaderRequest: 'llm-streaming.md',
+   LlmCallConfig: 'llm-streaming.md',
++  LlmDispatchedRoute: 'llm-streaming.md',
+   PiAiRequestHeaderContext: 'llm-streaming.md',
+   PiAiProviderProfile: 'llm-streaming.md',
+   PiAiProviderRegistration: 'llm-streaming.md',
+@@ -642,6 +645,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   FinishReason: 'llm-streaming.md',
+   LlmImageRequestPricing: 'llm-streaming.md',
+   LlmModelInfo: 'llm-streaming.md',
++  ModelSpeed: 'llm-streaming.md',
+   LlmProviderInfo: 'llm-streaming.md',
+   LlmConfigurableProvider: 'llm-streaming.md',
+   LlmNativeAuth: 'llm-streaming.md',
+@@ -682,6 +686,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   SessionReferenceCandidate: 'session-reference.md',
+   SessionReferenceMentionCandidate: 'session-reference.md',
+   SessionReferenceInput: 'session-reference.md',
++  SessionAddress: 'session.md',
+   SessionAttachmentRequest: 'session.md',
+   SessionAttachmentValue: 'session.md',
+   SessionCancelRequest: 'session.md',
+@@ -771,6 +776,9 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   RequestImageAttachment: 'attachment.md',
+   SaveImageAttachment: 'attachment.md',
+   StoredImageAttachment: 'attachment.md',
++  ExecutionEnv: 'shell.md',
++  ExecutionEnvContributor: 'shell.md',
++  ExecutionEnvTarget: 'shell.md',
+   ShellExecRequest: 'shell.md',
+   ShellExecSpec: 'shell.md',
+   ShellExecution: 'shell.md',
+@@ -1063,6 +1071,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   SubagentSelectModelRequest: 'subagent.md',
+   SubagentSelectModelReceipt: 'subagent.md',
+   SubagentProvider: 'subagent.md',
++  SubagentRole: 'subagent.md',
+   SubagentRun: 'subagent.md',
+   SubagentRuntime: 'subagent.md',
+   SubagentStartRequest: 'subagent.md',
+@@ -1094,6 +1103,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   JobAppendOptions: 'jobs.md',
+   JobChannel: 'jobs.md',
+   JobEvent: 'jobs.md',
++  JobWaitEvent: 'jobs.md',
+   JobEventFilter: 'jobs.md',
+   JobEventListener: 'jobs.md',
+   JobEvents: 'jobs.md',
+@@ -1186,8 +1196,11 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   SettingsDescribeOptions: 'settings.md',
+   SkillListRequest: 'skills.md',
+   SkillListValue: 'skills.md',
++  AuthorizationAnswer: 'credentials.md',
+   AuthorizationEntry: 'credentials.md',
+   AuthorizationFlow: 'credentials.md',
++  AuthorizationFrame: 'credentials.md',
++  AuthorizationGrantStatus: 'credentials.md',
+   AuthorizationInteraction: 'credentials.md',
+   AuthorizationMethod: 'credentials.md',
+   AuthorizationNotice: 'credentials.md',
+@@ -1280,6 +1293,10 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   WorkspaceArchiveValue: 'workspace.md',
+   WorkspaceArchiveAllSessionsRequest: 'workspace.md',
+   WorkspaceArchiveAllSessionsValue: 'workspace.md',
++  WorkspaceArchiveIdleSessionsRequest: 'workspace.md',
++  WorkspaceArchiveIdleSessionsValue: 'workspace.md',
++  WorkspaceArchiveIdleSessionsResult: 'workspace.md',
++  WorkspaceArchiveTarget: 'workspace.md',
+   WorkspaceCreateRequest: 'workspace.md',
+   WorkspaceCreateValue: 'workspace.md',
+   EnvironmentResourcesCheckRequest: 'workspace.md',
+diff --git a/scripts/gen-doc-graphs.ts b/scripts/gen-doc-graphs.ts
+index 991298b4106baffa2a6c06af8fb960c07f83378d..f01f387da309f9a254b056d8169035ebf2c1acb8 100644
+--- a/scripts/gen-doc-graphs.ts
++++ b/scripts/gen-doc-graphs.ts
+@@ -593,6 +593,13 @@ const SERVICE_ROLES: ServiceRole[] = [
+     mode: 'core',
+     note: 'Streams one background job\'s observation record over the generated Remote namespace; the roster stays on the session control stream.',
+   },
++  {
++    key: 'authorizationController',
++    pkg: 'api-settings-controller',
++    title: 'Host OAuth interaction Remote controller',
++    mode: 'core',
++    note: 'Carries one authorization attempt and its prompts on the initiating owner stream, and exposes saved grant presence without the credential.',
++  },
+   {
+     key: 'credentialsController',
+     pkg: 'api-settings-controller',
+diff --git a/scripts/gen-tool-catalog.ts b/scripts/gen-tool-catalog.ts
+index edad0217a96740b3d50f3f9f88467431fb223944..59d0b86ea4adb75ee2c67b6b035a3e3d1ac7d269 100644
+--- a/scripts/gen-tool-catalog.ts
++++ b/scripts/gen-tool-catalog.ts
+@@ -155,10 +155,13 @@ function unavailableCatalogPersistence(): never {
+  * mount under their shipped defaults (tool-subagent's default numeric maxDepth
+  * requires `depthLimit`).
+  */
+-function registerCatalogSubagentProvider(ctx: Context, name: string): void {
++function registerCatalogSubagentProvider(ctx: Context, name: string, freshSpawn = false): void {
+   const provider: SubagentProvider = {
+     name,
+-    capabilities: { agentOptions: true, agentPreset: true, depthLimit: true },
++    capabilities: {
++      agentOptions: true, agentPreset: true, depthLimit: true,
++      ...freshSpawn ? { role: true, cwd: true } : {},
++    },
+     inheritsParentContext: false,
+     start: () => Promise.reject(new Error('tool-catalog provider cannot start a child')),
+     // Declared so consumers configured for continuable background mode mount.
+@@ -649,11 +652,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
+     async mount(ctx) {
+       await ctx.plugin(SubagentRuntime)
+       await ctx.plugin(LlmRuntime)
+-      registerCatalogSubagentProvider(ctx, 'mock')
+-      await ctx.plugin(ToolSubagent, { provider: 'mock', modelDiscovery: true })
++      registerCatalogSubagentProvider(ctx, 'mock', true)
++      await ctx.plugin(ToolSubagent, { provider: 'mock', modelSelection: true, modelDiscovery: true })
+     },
+     note:
+-      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
++      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields and enables `role` on a provider that supports it. Web and Desktop presets expose these on `subagent`, not `subagent_fork`. The Host settings service supplies enabled roles and model authorization at delegation. `list_subagent_models` lists routes for delegation without a role. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
+   },
+   {
+     pkg: '@deepseek-ai/dsh-tool-subagent-control',
+diff --git a/scripts/no-nested-ternary.baseline.json b/scripts/no-nested-ternary.baseline.json
+index 745487be7ad3ae54fd98331db472e017e65239cb..5ee8c89386cc5dc3ba58c292fcb78fee9a117d75 100644
+--- a/scripts/no-nested-ternary.baseline.json
++++ b/scripts/no-nested-ternary.baseline.json
+@@ -1229,9 +1229,7 @@
+   "packages/client/ui-settings-models/src/client/ModelsSection.tsx": {
+     "1f3f785dbe29b628599baa9fee2cad0898effbec0e381e281c18b8f91fb3c669": 1,
+     "64ea1dc5f05f4fbe57e1aacdad0c70f45662266a79997b27a44eb6d4fc65bd3f": 1,
+-    "681259ce0176aade88ad3d9d09268ce7a22f54bdebc7d29b2af687de59c5b0ae": 1,
+-    "9aec543d2b5ca2aedffd211f6192cb20a082674e17930a2a3a71ceb02ee602de": 1,
+-    "b09ebba57eee88928cc3ad563d5f5dd42f2826a1f4a9b7c3845d1b8ed093835e": 1
++    "681259ce0176aade88ad3d9d09268ce7a22f54bdebc7d29b2af687de59c5b0ae": 1
+   },
+   "packages/client/ui-settings-models/src/client/ProviderEditor.tsx": {
+     "0674c44cb37003199ba33e114260176144c7924f8f54d817cdb55a5c04d0f279": 1,
+@@ -1574,9 +1572,6 @@
+     "06b567daa92a1014eaa4b76c69cf0839c8569ccade3732b4bd331118872d8614": 1,
+     "aa57abdb810fed1adf2cc1710cb9985ff99cc25c3bc19b1c7b20685df0cd2f0b": 1
+   },
+-  "packages/client/ui-workspace/tests/tree.client.spec.ts": {
+-    "80d0591af18c4448f7f4da3b5d78f923a1ec506c8b0e05878e7ba8364ff4cbd1": 2
+-  },
+   "packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx": {
+     "2c1bf0a971d20615f95d1d2c1d905121d6acbb23c3b7a459eedf27cf5ccca10f": 4
+   },
+@@ -2515,8 +2510,7 @@
+     "cfb70072aad7ddb689ea8b2a50b2ef26c6cf1190b57208162e2626e7ec2d3fa9": 1
+   },
+   "packages/llm/llm/src/index.ts": {
+-    "bb3d73be65867ef064602a24838217643d27683f3dc607e02c932bac19d661c7": 1,
+-    "c45bed56b0b1257cc11292227725934adcbf54013916a8df034fe72dd60cf10c": 1
++    "bb3d73be65867ef064602a24838217643d27683f3dc607e02c932bac19d661c7": 1
+   },
+   "packages/llm/plugin-package-inventory-deepseek/src/index.ts": {
+     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1
+diff --git a/scripts/no-unknown-casts.baseline.json b/scripts/no-unknown-casts.baseline.json
+index 54eb9c36d099a46c3ce1335466ad3b464970a6d9..67111714e4ca278b366f68091c01082a770ff75a 100644
+--- a/scripts/no-unknown-casts.baseline.json
++++ b/scripts/no-unknown-casts.baseline.json
+@@ -1715,7 +1715,6 @@
+   },
+   "packages/test-support/client-runtime/src/workspaces.ts": {
+     "2599f3cec2f24099845e400127f0b794905f7285a04a393d63694e39153bd393": 1,
+-    "8697fd8fff8ba5423d1f37b43bf9b22e79e3f230d0e089a989cffe1bf5dcb439": 1,
+     "fe9f3bd22d9c19e72b7f56e9f13eb8c087831226cf1a644723561a0031e05d19": 1
+   },
+   "packages/test-support/client-runtime/tests/assembly-remote-proxies.client.spec.ts": {
+diff --git a/scripts/smoke-python-runtime.py b/scripts/smoke-python-runtime.py
+index 55335383d0294939ce7f2f872794df4a7ed915ef..f37f0dc10619c4ce0b14c9aab3e391a6c2902a88 100644
+--- a/scripts/smoke-python-runtime.py
++++ b/scripts/smoke-python-runtime.py
+@@ -1959,6 +1959,12 @@ def smoke_sdk_restart_snapshot(base_url: str, executable: Path, update_snapshots
+         dsh_home = root / "home"
+         sessions = dsh_home / "sessions"
+         patch = write_advanced_profile_patch(root, "restart.patch.yml", sessions)
++        patch_rows = json.loads(patch.read_text())
++        patch_rows.append({"insert": [{
++            "id": "session-speed-resume",
++            "name": (Path(__file__).resolve().parent / "fixtures" / "session-speed-resume.mjs").as_uri(),
++        }]})
++        patch.write_text(json.dumps(patch_rows, indent=2))
+         first_request = len(MockModelHandler.requests)
+ 
+         def connect(model: str = "smoke-model") -> DeepSeekHarness:
+@@ -2013,8 +2019,19 @@ def smoke_sdk_restart_snapshot(base_url: str, executable: Path, update_snapshots
+             sessions,
+         )
+         before_resume = logs[RESTART_FIRST_SESSION_ID]
++        speed_notifications: list[dict[str, object]] = []
++
++        def observe_speed(notification: Notification) -> None:
++            event = notification.payload.get("event") if notification.method == "session.event" else None
++            if isinstance(event, dict) and event.get("type") == "model/selection":
++                data = event.get("data")
++                if isinstance(data, dict) and "speed" in data:
++                    speed_notifications.append({"type": event["type"], "data": data})
++
+         with connect("resumed-smoke-model") as harness:
+-            session = harness.resume_session(RESTART_FIRST_SESSION_ID, {"permission_mode": "read-only"})
++            with harness.client.subscribe_session_notifications(RESTART_FIRST_SESSION_ID) as subscription:
++                session = harness.resume_session(RESTART_FIRST_SESSION_ID, {"permission_mode": "read-only"})
++                subscription.drain(observe_speed)
+             if session.id != RESTART_FIRST_SESSION_ID:
+                 raise AssertionError(f"resume changed the saved identity: {session.id}")
+             if len(MockModelHandler.requests) != first_request + 2:
+@@ -2056,10 +2073,15 @@ def smoke_sdk_restart_snapshot(base_url: str, executable: Path, update_snapshots
+             for record in restored[len(before_resume):]
+             if record.get("type") == "model/selection"
+         ]
+-        if selection_events != [{"type": "model/selection", "data": {
+-            "provider": "deepseek-official", "model": "resumed-smoke-model",
+-        }}]:
+-            raise AssertionError(f"resume did not persist the initialized model: {selection_events}")
++        resumed_route = {"provider": "deepseek-official", "model": "resumed-smoke-model"}
++        speed_selection = {"type": "model/selection", "data": {**resumed_route, "speed": "ultrafast"}}
++        if selection_events != [{"type": "model/selection", "data": resumed_route}, speed_selection]:
++            raise AssertionError(f"resume did not persist the initialized model and speed preference: {selection_events}")
++        if speed_notifications != [speed_selection]:
++            raise AssertionError(f"SDK notifications omitted the recorded speed: {speed_notifications}")
++        request_headers = [event["data"]["header"]["config"] for event in resumed.events if event.get("type") == "request/header"]
++        if len(request_headers) != 1 or "speed" in request_headers[0] or "service_tier" in requests[0]:
++            raise AssertionError("the speed preference was applied to a route without speed tiers")
+         if requests[0].get("model") != "resumed-smoke-model":
+             raise AssertionError(f"resumed request ignored the initialized model: {requests[0]}")
+         permission_events = [
+@@ -2147,6 +2169,12 @@ def smoke_sdk_scheduler_recovery(base_url: str, executable: Path, update_snapsho
+             ("tool", RECOVERY_CALL_IDS[0], False), ("tool", RECOVERY_CALL_IDS[1], True), ("tool", RECOVERY_CALL_IDS[2], True),
+         ]:
+             raise AssertionError(f"scheduler recovery duplicated or lost tool outcomes: {tool_results}")
++        assert sum(record.get("type") == "turn/start" for record in records) == 2
++        splices = [event["data"] for event in continued.events if event.get("type") == "agent/inbox/spliced"]
++        assert splices[-1]["target"] == "next-turn"
++        assert [message["content"] for message in splices[-1]["inserted"]] == [
++            [{"type": "text", "text": "Keep this follow-up queued."}]
++        ]
+         if sum(record.get("type") == "todo/write" for record in records) != 1:
+             raise AssertionError("scheduler recovery executed an unstarted todo update")
+         replacements = [
+diff --git a/scripts/snapshots/python-sdk-single-exe/restart/resume.json b/scripts/snapshots/python-sdk-single-exe/restart/resume.json
+index ea68f195ef2afa33408c57b87374d79daece333a..2cc849460abbf8a8e14c34e26b80bfef51164eab 100644
+--- a/scripts/snapshots/python-sdk-single-exe/restart/resume.json
++++ b/scripts/snapshots/python-sdk-single-exe/restart/resume.json
+@@ -41,6 +41,14 @@
+         "provider": "deepseek-official",
+         "model": "resumed-smoke-model"
+       }
++    },
++    {
++      "type": "model/selection",
++      "data": {
++        "provider": "deepseek-official",
++        "model": "resumed-smoke-model",
++        "speed": "ultrafast"
++      }
+     }
+   ]
+ }
+diff --git a/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/result.json b/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/result.json
+index 46704a4ab769adbde81295836d25a86048642dd2..0bd3f7fd1537e5531c2a565d814d283e72326fde 100644
+--- a/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/result.json
++++ b/scripts/snapshots/python-sdk-single-exe/scheduler-recovery/result.json
+@@ -60,6 +60,7 @@
+       "user/message",
+       "assistant/message",
+       "step/end",
++      "agent/inbox/spliced",
+       "turn/end"
+     ],
+     "notificationMethods": [
+@@ -72,6 +73,7 @@
+       "session.event",
+       "session.event",
+       "session.event",
++      "session.event",
+       "session.status"
+     ]
+   }
+diff --git a/scripts/type-equiv.manifest.json b/scripts/type-equiv.manifest.json
+index c123eac2171fc8c863222fab6b5466e2c804fbf5..0973293570d96081e66be3335ea6cddd0059a265 100644
+--- a/scripts/type-equiv.manifest.json
++++ b/scripts/type-equiv.manifest.json
+@@ -156,6 +156,11 @@
+       "symbol": "LlmCallConfig",
+       "source": "packages/llm/llm/src/call-config.ts"
+     },
++    {
++      "doc": "docs/subsystems/llm-streaming.md",
++      "symbol": "LlmDispatchedRoute",
++      "source": "packages/llm/llm/src/index.ts"
++    },
+     {
+       "doc": "docs/subsystems/llm-streaming.md",
+       "symbol": "LlmCallControls",

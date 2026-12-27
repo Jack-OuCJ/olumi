@@ -1,0 +1,302 @@
+import { execFileSync } from 'node:child_process'
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
+import { isDeepStrictEqual } from 'node:util'
+
+export const root = fileURLToPath(new URL('../', import.meta.url))
+export const state = join(root, '.olumi')
+export const engine = join(state, 'engine')
+const manifests = new Map()
+export const lockPath = join(root,'engine/engine.lock.json')
+export const lock = JSON.parse(readInput('engine/engine.lock.json', manifests))
+export const product = JSON.parse(readInput('product/product.json', manifests))
+const overlay = JSON.parse(readInput('engine/overlay.json', manifests))
+const manifest = JSON.parse(readInput('package.json', manifests))
+const candidatePath = join(state,'candidate.json')
+export const source = process.env.OLUMI_DSH_SOURCE || lock.repository
+if (process.env.OLUMI_DSH_SOURCE ? !isAbsolute(source) || /[\x00-\x1f]/.test(source)
+  : source !== 'https://github.com/deepseek-ai/deepseek-harness.git') throw Error('Invalid DSH source')
+
+// Do not inherit a caller's Git directory, index, credentials or user-wide filters.
+const gitEnv = {
+  PATH: process.env.PATH, HOME: '/dev/null', LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0',
+  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_NO_REPLACE_OBJECTS: '1',
+  GIT_ALLOW_PROTOCOL: 'file:https', GIT_ATTR_NOSYSTEM: '1',
+}
+
+export function git(args, {cwd = engine, input, env, encoding = 'utf8'} = {}) {
+  return execFileSync('git', ['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',
+    '-c','credential.helper=','-c','core.fileMode=true',...args],
+  {cwd, input, env: {...gitEnv, ...env}, encoding, maxBuffer: 64 * 1024 * 1024})
+}
+export const rev = ref => git(['rev-parse', '--verify', ref]).trim()
+function ensureState() {
+  mkdirSync(state, {recursive:true, mode:0o700})
+  if (realpathSync(state) !== state) throw Error(`Refusing redirected state: ${state}`)
+}
+const metadata = join(engine, '.git')
+const baseRef = 'refs/olumi/base'
+const exists = file => !!lstatSync(file, {throwIfNoEntry:false})
+
+function fetchBase() {
+  const cwd = mkdtempSync(join(state, 'fetch-'))
+  const run = args => git(args, {cwd}).trim()
+  try {
+    run(['init', '-q', '-b', 'integration'])
+    run(['fetch', '--no-tags', '--depth=1', '--', source, lock.commit])
+    if (run(['rev-parse','FETCH_HEAD^{commit}']) !== lock.commit) throw Error('Unexpected upstream commit')
+    if (run(['rev-parse','FETCH_HEAD^{tree}']) !== lock.baseTree) throw Error('Unexpected upstream tree')
+    run(['update-ref',baseRef,lock.commit])
+    renameSync(cwd, engine)
+  } catch (error) {
+    throw Error(`Cannot initialize engine; inspect ${cwd}: ${error.message}`)
+  }
+}
+
+export function ensureBase() {
+  for (const key of ['commit','baseTree','tree']) {
+    if (typeof lock[key] !== 'string' || !/^[0-9a-f]{40}$/.test(lock[key])) throw Error(`Invalid pinned ${key}`)
+  }
+  ensureState()
+  if (!exists(engine)) fetchBase()
+  requireBase({initial:true})
+}
+
+// Validation is read-only. Only prepare may bootstrap a checkout without an index;
+// only the export workspace may contain a pending merge.
+export function requireCheckout(cwd, {initial = false, merging = false} = {}) {
+  const dir = join(cwd,'.git')
+  if (realpathSync(cwd) !== cwd || !exists(dir) || !lstatSync(dir).isDirectory()) throw Error(`Invalid checkout or link: ${cwd}`)
+  if (readdirSync(dir,{recursive:true,withFileTypes:true}).some(entry => entry.isSymbolicLink())) throw Error(`Unexpected link in ${dir}`)
+  for (const name of ['config','HEAD','index']) regularFile(join(dir,name), initial && name === 'index')
+  const blocked = ['index.lock','HEAD.lock','config.lock','commondir','objects/info/alternates','info/grafts',
+    'rebase-apply','rebase-merge','sequencer','CHERRY_PICK_HEAD','REVERT_HEAD']
+  if (!merging) blocked.push('MERGE_HEAD')
+  for (const name of blocked) {
+    if (exists(join(dir,name))) throw Error(`Interrupted or redirected checkout: ${cwd} (${name})`)
+  }
+  if (git(['rev-parse','--show-toplevel','--absolute-git-dir'],{cwd}).trim() !== `${cwd}\n${dir}`) {
+    throw Error(`Expected standalone checkout: ${cwd}`)
+  }
+  return dir
+}
+
+function requireBase(options) {
+  requireCheckout(engine, options)
+  if (rev(baseRef) !== lock.commit || rev(`${lock.commit}^{tree}`) !== lock.baseTree) {
+    throw Error(`Wrong engine base; inspect ${engine} and move it aside before retrying`)
+  }
+}
+
+function checkoutRecord() {
+  const head = readFileSync(join(metadata,'HEAD'), 'utf8').trim()
+  if (!regularFile(join(metadata,'index'), true)) {
+    if (head === 'ref: refs/heads/integration' && readdirSync(engine).length === 1) return null
+    throw Error(`Missing index; inspect interrupted checkout in ${engine}`)
+  }
+  if (!regularFile(candidatePath, true)) throw Error(`Unrecognized checkout: missing ${candidatePath}`)
+  const previous = JSON.parse(readFileSync(candidatePath))
+  if (previous.commit !== head || previous.engine !== lock.commit ||
+    git(['show','-s','--format=%H %T %P','HEAD']).trim() !== `${head} ${previous.tree} ${lock.commit}`) {
+    throw Error(`Stale candidate: unexpected engine HEAD; inspect ${engine} and ${candidatePath} before retrying`)
+  }
+  return previous
+}
+
+// Git status alone honors assume-unchanged and skip-worktree.
+export const hiddenOrUnmerged = run => run(['ls-files','-v','-z']).split('\0').some(line => line && !line.startsWith('H '))
+export function dirtyCheckout(run) {
+  return hiddenOrUnmerged(run) || !!run(['--no-optional-locks','status','--porcelain','--untracked-files=normal','--ignore-submodules=none'])
+}
+export function requireClean() {
+  if (dirtyCheckout(git)) throw Error(`Local engine changes detected. Save them in ${engine} before rebuilding.`)
+}
+
+export function requireIntegration(commit, tree = lock.tree) {
+  requireBase()
+  const expected = {product, engine:lock.commit, engineVersion:lock.version, tree, commit}
+  if (tree !== lock.tree || !isDeepStrictEqual(checkoutRecord(), expected) || dirtyCheckout(git)) {
+    throw Error('Stale candidate or dirty source engine')
+  }
+  return expected
+}
+
+export function safeRelative(path) {
+  if (typeof path !== 'string' || /[\\:\x00-\x1f\x7f]/.test(path) ||
+    path.split('/').some(s => !s || /[. ]$/.test(s) || /^(\.git|git~1|\.olumi)$/i.test(s))) {
+    throw Error(`Invalid overlay path: ${path}`)
+  }
+  return path
+}
+function regularFile(file, optional = false) {
+  const stat = lstatSync(file, {throwIfNoEntry:!optional})
+  if (stat && (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== file)) throw Error(`Unexpected link or non-file: ${file}`)
+  return stat
+}
+function readInput(path, snapshot) {
+  const file = join(root, safeRelative(path))
+  regularFile(file)
+  const bytes = readFileSync(file)
+  snapshot.set(file, bytes)
+  return bytes
+}
+
+function checkInputs(snapshot) {
+  for (const [file, bytes] of snapshot) {
+    regularFile(file)
+    if (!readFileSync(file).equals(bytes)) throw Error(`Input changed during assembly: ${file}`)
+  }
+}
+
+function writeJson(file, data) {
+  regularFile(file, true)
+  const temp = `${file}.${process.pid}.tmp`
+  const bytes = Buffer.from(JSON.stringify(data,null,2)+'\n')
+  writeFileSync(temp, bytes, {flag:'wx'})
+  renameSync(temp, file)
+  return bytes
+}
+
+const pathKey = name => name.normalize('NFC').toLowerCase()
+
+// Reserve upstream names even after deletion. Git's index alone can silently
+// replace a file with a directory (and vice versa) when adding a second owner.
+function ownership(paths) {
+  const files = new Set()
+  const directories = new Set()
+  function reserve(path) {
+    const key = pathKey(path)
+    if (directories.has(key) || files.has(key)) throw Error(`Duplicate or upstream-owned path: ${path}`)
+    for (let dir = dirname(key); dir !== '.'; dir = dirname(dir)) {
+      if (files.has(dir)) throw Error(`Duplicate or upstream-owned parent: ${path}`)
+      directories.add(dir)
+    }
+    files.add(key)
+  }
+  for (const path of paths) reserve(path)
+  return reserve
+}
+
+function applyPatches(patches, take, run, destinations) {
+  const ids = new Set()
+  const expected = new Set()
+  for (const {patch, id, files} of patches) {
+    if (typeof id !== 'string' || !id.trim() || ids.has(id)) throw Error(`Duplicate patch or missing id: ${id}`)
+    ids.add(id)
+    const data = take(patch)
+    const names = run(['apply','--numstat','-z'], data).split('\0').filter(Boolean).map(line => line.split('\t')[2])
+    if (names.length !== files || !files) throw Error(`Wrong patch length: ${id}`)
+    for (const path of names) {
+      if (!destinations.has(safeRelative(path)) || expected.has(path)) throw Error(`Unknown or repeated patch target: ${path}`)
+      expected.add(path)
+    }
+    run(['apply','--cached','--whitespace=nowarn'], data)
+  }
+  // Check the actual index, not just the names reported in patch headers.
+  const raw = run(['diff','--cached','--raw','--no-renames','-z',lock.commit,'--']).split('\0')
+  for (let i = 0; i < raw.length - 1; i += 2) {
+    const path = raw[i + 1]
+    if (!expected.delete(path) || !/^:100(644|755) (100(644|755)|000000) .* [MD]$/.test(raw[i])) {
+      throw Error(`Unexpected patch path or mode: ${path}`)
+    }
+  }
+  if (expected.size) throw Error(`Unchanged patch target: ${expected.values().next().value}`)
+}
+
+// Build in a temporary index. A broken patch must never leave half a checkout.
+export function assemble(map = overlay, snapshot = new Map()) {
+  if (!Array.isArray(map?.files) || !Array.isArray(map?.patches)) throw Error('Invalid overlay: expected files and patches arrays')
+  const dir = mkdtempSync(join(tmpdir(), 'olumi-index-'))
+  const env = {GIT_INDEX_FILE: join(dir, 'index')}
+  const run = (args, input) => git(args, {env, input})
+  try {
+    run(['read-tree', lock.commit])
+    const destinations = new Set(run(['ls-files','-z']).split('\0').filter(Boolean))
+    const reserve = ownership(destinations)
+    const inputs = new Set([...manifests.keys()].map(pathKey))
+    function take(path) {
+      const key = pathKey(join(root, safeRelative(path)))
+      if (inputs.has(key)) throw Error(`Duplicate overlay input: ${path}`)
+      inputs.add(key)
+      return readInput(path, snapshot)
+    }
+    applyPatches(map.patches, take, run, destinations)
+    let index = ''
+    for (const {from,to,mode = '100644'} of map.files) {
+      if (mode !== '100644' && mode !== '100755') throw Error(`Invalid overlay mode: ${to}`)
+      reserve(safeRelative(to))
+      const blob = run(['hash-object','-w','--stdin'], take(from)).trim()
+      index += `${mode} ${blob}\t${to}\0`
+    }
+    run(['update-index','-z','--index-info'],index)
+    if (destinations.has('package.json')) {
+      for (const ref of [lock.commit, '']) {
+        const {version} = JSON.parse(run(['show', `${ref}:package.json`]))
+        if (!lock.version || version !== lock.version) throw Error(`Unexpected engine version: ${version}`)
+      }
+    }
+    return run(['write-tree']).trim()
+  } finally {
+    if (dirname(dir) === resolve(tmpdir()) && /^olumi-index-[a-zA-Z0-9]{6}$/.test(basename(dir))) rmSync(dir,{recursive:true,force:true})
+  }
+}
+
+export function commitTree(tree, parent, subject) {
+  const date = git(['show','-s','--format=%cI',parent]).trim()
+  return git(['-c','user.name=olumi','-c','user.email=build@olumi.invalid','commit-tree',tree,'-p',parent,'-m',subject],{env:{GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date}}).trim()
+}
+// The synchronous callback holds the lock through build, upgrade or export.
+export function withPrepareLock(callback) {
+  ensureState()
+  const guard = join(state,'prepare.lock')
+  try {
+    writeFileSync(guard, `${process.pid}\n`, {flag:'wx'})
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    throw Error(`Busy or interrupted operation. Check the owner before moving ${guard} aside.`)
+  }
+  try {
+    return callback()
+  } finally {
+    unlinkSync(guard)
+  }
+}
+
+export function prepare({refresh = false, onPrepared} = {}) {
+  return withPrepareLock(() => {
+    const record = prepareCheckout(refresh)
+    onPrepared?.(record)
+    return record
+  })
+}
+
+function prepareCheckout(refresh) {
+  const snapshot = new Map(manifests)
+  if (manifest.version !== product.version) throw Error('Product versions differ')
+  regularFile(candidatePath, true)
+  ensureBase()
+  const head = checkoutRecord()?.commit
+  if (head) requireClean()
+  const tree = assemble(overlay, snapshot)
+  if (tree !== lock.tree && !refresh) throw Error(`Product tree differs: ${tree}. Review inputs, then run pnpm engine:refresh.`)
+  const commit = commitTree(tree, lock.commit, `${product.name} ${product.version}+${product.build} / DSH ${lock.version}`)
+  if (head !== commit) {
+    if (head !== checkoutRecord()?.commit) throw Error('Engine changed during assembly')
+    if (head) requireClean()
+    checkInputs(snapshot)
+    git(['switch','--quiet','--detach','--no-overwrite-ignore',commit])
+  }
+  if (rev('HEAD') !== commit || rev('HEAD^{tree}') !== tree) throw Error('Integrated checkout mismatch')
+  requireClean()
+  checkInputs(snapshot)
+  const record = {product, engine:lock.commit, engineVersion:lock.version, tree, commit}
+  writeJson(candidatePath, record)
+  if (refresh && tree !== lock.tree) {
+    manifests.set(lockPath, writeJson(lockPath, {...lock,tree}))
+    lock.tree = tree
+  }
+  console.log(`${product.name} ${product.version}+${product.build} | DSH ${lock.version} | ${tree} | ${commit}`)
+  return record
+}

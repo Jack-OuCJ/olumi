@@ -1,0 +1,565 @@
+diff --git a/packages/client/ui-layout/src/client/AppFrame.module.css b/packages/client/ui-layout/src/client/AppFrame.module.css
+index b1babc5e8bb0ea258c615099a33704ad1809cdfc..39c0b98d912188f665ef0bab2c35dc646f6954f6 100644
+--- a/packages/client/ui-layout/src/client/AppFrame.module.css
++++ b/packages/client/ui-layout/src/client/AppFrame.module.css
+@@ -8,11 +8,8 @@
+   background: var(--dsw-alias-bg-base);
+ }
+ 
+-/* Only discrete collapse/expand and fold changes ease the tracks (the TSX holds
+-   data-animating across the toggle on the deepsuite sider curve). Steady-state
+-   tracks move only with the viewport, and those updates must land instantly:
+-   an eased track chases the live window edge and the centre column visibly
+-   rubber-bands while the user resizes the window. */
++/* Only left sidebar toggles and fold changes ease the tracks. The right panel
++   and viewport resize move the tracks in the same layout pass. */
+ .frame[data-animating] {
+   transition: grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+ }
+@@ -122,6 +119,8 @@
+ 
+ :global([data-platform='darwin']) .frame:not([data-sidebar-drawer]) .sidebarCol {
+   border-right: none;
++  /* The hidden wide content must not scroll the clipping column into view. */
++  overflow: clip;
+ }
+ 
+ /* The opaque fullscreen fill. Registered as a color so it transitions as the
+@@ -179,11 +178,7 @@
+   border-left: 0.5px solid var(--dsw-alias-border-l3);
+ }
+ 
+-/* The right track paints the base ground on the transparent frame: while the
+-   track and the occupant's translateX slide ride the same curve, the grid
+-   eases in layout and the transform on the compositor, so frames where they
+-   diverge would otherwise show vibrancy glass between the centre's right edge
+-   and the incoming panel. The occupant's opaque panel covers this at rest. */
++/* The right track paints the base ground on the transparent frame. */
+ :global([data-platform='darwin']) .rightbarCol {
+   background: var(--dsw-alias-bg-base);
+ }
+@@ -287,8 +282,7 @@
+  * The right column never clips: its occupant anchors a fixed-width panel to the
+  * column's right edge (the frame's edge, which never moves) and lets the track
+  * decide whether the centre makes room. With no track the panel hangs over the
+- * centre from a zero-width column, and while the track animates the panel stays
+- * where it is. The occupant draws its own left border.
++ * centre from a zero-width column. The occupant draws its own left border.
+  */
+ .rightbarCol {
+   grid-column: 3;
+diff --git a/packages/client/ui-layout/src/client/AppFrame.tsx b/packages/client/ui-layout/src/client/AppFrame.tsx
+index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd53ce57c51 100644
+--- a/packages/client/ui-layout/src/client/AppFrame.tsx
++++ b/packages/client/ui-layout/src/client/AppFrame.tsx
+@@ -11,6 +11,7 @@ import type {
+ import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT } from './columns.ts'
+ import { DocumentTitle } from './DocumentTitle.tsx'
+ import type { createLayoutStore } from './stores.ts'
++import { resolveTrackMotion } from './track-motion.ts'
+ import css from './AppFrame.module.css'
+ 
+ /** Browser posture and sidebar occupancy supplied by the root registration. */
+@@ -217,32 +218,30 @@ export function AppFrame({
+   // Track-level transitions pause for the whole gesture: eased tracks would
+   // detach the column edge from the pointer (AppFrame.module.css).
+   const [dragging, setDragging] = useState(false)
+-  // Animate discrete toggles only. A simultaneous viewport change indicates responsive collapse and
+-  // must track resizing immediately. Restart the fallback timer when another toggle interrupts.
+-  const [animating, setAnimating] = useState(0)
+-  const trackToggle = `${sidebarCollapsed}:${layoutInfo.rightbarTrack}:${centeredSidebar}`
+-  const previousToggle = useRef(trackToggle)
+-  const previousViewport = useRef(viewport)
++  // A new token restarts the fallback timer when a transition reverses.
++  const [trackMotion, setTrackMotion] = useState<symbol | null>(null)
++  const rightbarTrack = `${layoutInfo.rightbarShown}:${layoutInfo.rightbarTrack}`
++  const previousToggle = useRef({ sidebarCollapsed, centeredSidebar })
++  const previousGeometry = useRef({ viewport, rightbarTrack })
+   // Arm the transition before child layout effects measure the new column widths.
+-  const animateTracks = previousViewport.current === viewport && (animating > 0 || previousToggle.current !== trackToggle)
++  const { instant, toggled, animateTracks, sidebarInert, leadingMounted } = resolveTrackMotion({
++    viewport, rightbarTrack, sidebarCollapsed, centeredSidebar, darwin, drawer, moving: trackMotion !== null,
++  }, previousGeometry.current, previousToggle.current)
+   useLayoutEffect(() => {
+-    const viewportChanged = previousViewport.current !== viewport
+-    previousViewport.current = viewport
+-    if (viewportChanged) {
+-      previousToggle.current = trackToggle
+-      setAnimating(0)
++    previousGeometry.current = { viewport, rightbarTrack }
++    previousToggle.current = { sidebarCollapsed, centeredSidebar }
++    if (instant) {
++      setTrackMotion(null)
+       return
+     }
+-    if (previousToggle.current === trackToggle) return
+-    previousToggle.current = trackToggle
+-    setAnimating(token => token + 1)
+-  }, [trackToggle, viewport])
+-  useEffect(() => {
+-    if (animating === 0) return
++    if (toggled) setTrackMotion(Symbol('track motion'))
++  }, [instant, toggled, rightbarTrack, sidebarCollapsed, centeredSidebar, viewport])
++  useLayoutEffect(() => {
++    if (trackMotion === null) return
+     const frame = frameRef.current
+     /* v8 ignore next -- the ref is always attached by effect time: the frame div renders unconditionally. */
+     if (frame === null) return
+-    const settle = () => { setAnimating(0) }
++    const settle = () => { setTrackMotion(current => current === trackMotion ? null : current) }
+     const onTransitionEnd = (event: TransitionEvent) => {
+       if (event.target === frame && event.propertyName === 'grid-template-columns') settle()
+     }
+@@ -252,7 +251,7 @@ export function AppFrame({
+       frame.removeEventListener('transitionend', onTransitionEnd)
+       clearTimeout(timer)
+     }
+-  }, [animating])
++  }, [trackMotion])
+   const onDragEnd = useCallback(() => { setDragging(false) }, [])
+   const onSidebarStart = useCallback(() => { sidebarBase.current = colsRef.current.sidebar; setDragging(true) }, [])
+   const onSidebarDrag = useCallback((dx: number) => {
+@@ -275,12 +274,13 @@ export function AppFrame({
+     ? Math.min(layoutInfo.sidebar || SIDEBAR_DEFAULT, Math.max(0, viewport - 48))
+     : cols.sidebar
+   const sidebarAnimating = animateTracks && !dragging
+-  const sidebar = useMemo(() => renderSlot('sidebar', {
++  const sidebarPresentation = useMemo(() => ({
+     collapsed: sidebarCollapsed,
+     width: sidebarWidth,
+     drawer,
+     animating: sidebarAnimating,
+-  }), [renderSlot, sidebarCollapsed, sidebarWidth, drawer, sidebarAnimating])
++  }), [sidebarCollapsed, sidebarWidth, drawer, sidebarAnimating])
++  const sidebar = useMemo(() => renderSlot('sidebar', sidebarPresentation), [renderSlot, sidebarPresentation])
+   const main = useMemo(() => (
+     <MainPanel usePanelInfo={usePanelInfo} renderSlot={renderSlot} />
+   ), [usePanelInfo, renderSlot])
+@@ -289,7 +289,6 @@ export function AppFrame({
+   // Windows native captions keep their controls in the caption row instead.
+   // AppFrame.module.css reserves clearance for the seat's rendered controls.
+   const leading = useMemo(() => renderSlot('shell.leading', {}), [renderSlot])
+-  const leadingMounted = drawer || darwin && sidebarCollapsed
+ 
+   return (
+     <div
+@@ -319,7 +318,7 @@ export function AppFrame({
+         onClick={drawerOpen ? () => { actions.toggleSidebar() } : undefined} />}
+       <div className={css.sidebarCol}
+         style={drawer ? { width: sidebarWidth } : undefined}
+-        {...inertProps(drawer && sidebarCollapsed)}>
++        {...inertProps(sidebarInert)}>
+         {sidebar}
+       </div>
+       <>
+diff --git a/packages/client/ui-layout/src/client/index.ts b/packages/client/ui-layout/src/client/index.ts
+index 827b351d7962e568f8380715a76f1da86c22c7a0..88c5c1f1df56f49fc12f45a8cf4a7fda9ca0c4ef 100644
+--- a/packages/client/ui-layout/src/client/index.ts
++++ b/packages/client/ui-layout/src/client/index.ts
+@@ -124,17 +124,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+ // from the framework-derived shares. Conversation business state and actions arrive through
+ // framework-standard hooks and each registrant's inject face, not owner props.
+ 
+-/** Sidebar owner share: live column state from the frame's concession solve. */
++/** Sidebar geometry and presentation. The macOS column publishes its closed state immediately. */
+ export interface SidebarOwnerProps {
+-  /** True when closed; a drawer is hidden, while other browser columns retain a rail. */
++  /** True when the content should enter its closed presentation. */
+   collapsed: boolean
+-  /** Rendered sidebar width in px; a hidden drawer retains its expanded width. */
++  /** Layout width in px; a hidden drawer retains its expanded width. */
+   width: number
+   /** Present the retained sidebar content as an overlay drawer. */
+   drawer: boolean
+   /**
+-   * True while the frame eases its column tracks after a collapse, expand, or fold change, and false during a
+-   * resize drag or a viewport change; a sidebar that sets its own width eases it on the same curve meanwhile.
++   * Whether to ease the content width on the frame's curve. False during resize drags or viewport changes.
+    */
+   animating: boolean
+ }
+diff --git a/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css b/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css
+index 11de595d6254ea54c4102c3f006ce5ea0075fccb..8d8429cf8f1a78c838f1af2afc102f224582f8d2 100644
+--- a/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css
++++ b/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css
+@@ -9,12 +9,8 @@
+  * One content tree uses the frame's width normally and fills the viewport in
+  * fullscreen. The frame retains a shown wide panel's track in both modes.
+  *
+- * Hidden, docked Grid items translate off the frame's right edge rather than
+- * unmounted, so showing and hiding are one slide in both presentations. The
+- * transform rides the same variables as the frame's track transition (ui-theme
+- * base.css); while squeezing, the panel's left edge and the conversation's right
+- * edge therefore travel together. Visibility flips after the slide so the box
+- * is out of reach once off-edge, and flips back before the slide starts.
++ * Hidden, docked Grid items move off the frame's right edge without a
++ * transition or unmount. Floating windows remain visible.
+  *
+  * The normal panel is below frame overlays (20); fullscreen (40) covers the
+  * frame and remains below independently floating panels (60). The common
+@@ -54,55 +50,24 @@
+   pointer-events: none;
+ }
+ 
+-/* A split pane slides the full panel width, not its own width. An open panel
+-   needs this inherited distance only for items mounting during an animated opening. */
++/* Move each hidden split pane by the full panel width, not its own width. */
+ .panel:not([data-sidebar-right-open]) {
+   --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);
+ }
+ 
+-/* DockLayout renders the pane shells in this panel's scope. Stop the slide
+-   distance there, before the tab provider's own plugin root. */
++/* Keep the hidden offset out of the tab provider's content. */
+ .panel [data-dockkit-content],
+ .panel [data-dockkit-empty] > [data-dockkit-pane] {
+   --dsh-sidebar-width: initial;
+ }
+ 
+-@media (prefers-reduced-motion: no-preference) {
+-  .panel[data-sidebar-right-opening] {
+-    --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);
+-  }
+-}
+-
+-/* Only docked Grid items slide. Their common ancestor remains untransformed
++/* Only docked Grid items move. Their common ancestor remains untransformed
+    and without a stacking context, so fixed floating children escape. */
+-.panel :global([data-dockkit-host='dock']),
+-.panel :global([data-dockkit-empty]),
+-.panel :global([data-dockkit-divider]) {
++.panel:not([data-sidebar-right-open]) :global([data-dockkit-host='dock']),
++.panel:not([data-sidebar-right-open]) :global([data-dockkit-empty]),
++.panel:not([data-sidebar-right-open]) :global([data-dockkit-divider]) {
+   transform: translateX(var(--dsh-sidebar-width));
+   visibility: hidden;
+-  transition:
+-    transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+-    visibility 0s linear var(--ds-transition-duration-slow);
+-}
+-
+-.panel[data-sidebar-right-open] :global([data-dockkit-host='dock']),
+-.panel[data-sidebar-right-open] :global([data-dockkit-empty]),
+-.panel[data-sidebar-right-open] :global([data-dockkit-divider]) {
+-  transform: none;
+-  visibility: visible;
+-  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+-}
+-
+-/* An item mounted by the opening has no closed style to slide from; it starts
+-   at the closed position like the items already mounted. Only an opening
+-   marks the panel, so items that mount while it stays open, or that a
+-   Session switch shows, appear in place. */
+-@starting-style {
+-  .panel[data-sidebar-right-opening] :global([data-dockkit-host='dock']),
+-  .panel[data-sidebar-right-opening] :global([data-dockkit-empty]),
+-  .panel[data-sidebar-right-opening] :global([data-dockkit-divider]) {
+-    transform: translateX(var(--dsh-sidebar-width));
+-  }
+ }
+ 
+ .panel[data-sidebar-right-panel='fullscreen'] {
+@@ -144,17 +109,6 @@
+   --dsh-dockkit-strip-inline-start: 10px;
+ }
+ 
+-@media (prefers-reduced-motion: reduce) {
+-  .panel :global([data-dockkit-host='dock']),
+-  .panel :global([data-dockkit-empty]),
+-  .panel :global([data-dockkit-divider]),
+-  .panel[data-sidebar-right-open] :global([data-dockkit-host='dock']),
+-  .panel[data-sidebar-right-open] :global([data-dockkit-empty]),
+-  .panel[data-sidebar-right-open] :global([data-dockkit-divider]) {
+-    transition: none;
+-  }
+-}
+-
+ /* The geometry of a message's action row button (ui-chat MessageIconActions),
+    shared with the kit's split control beside it: a 28px circle around a 15px glyph. */
+ .iconButton {
+diff --git a/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx b/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx
+index d577607a38fe0ff9a0a5403ed11374c6d42149ef..e4a235805edc7d390914bb727d137d6f3dd842f6 100644
+--- a/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx
++++ b/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx
+@@ -4,8 +4,8 @@
+  * preserve the user's manual choice.
+  * @see [Presentations](../../../README.md#presentations)
+  */
+-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+-import type { CSSProperties, RefObject, ReactNode } from 'react'
++import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
++import type { CSSProperties, ReactNode } from 'react'
+ import type { ContextMenuTarget } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+ import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
+ import { IconPanelLeftOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+@@ -297,10 +297,11 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
+ 
+ /**
+  * The panel: the docked surface with the two controls in its top-right strip,
+- * anchored to the frame's right edge and slid off it while collapsed.
++ * anchored to the frame's right edge and hidden while collapsed.
+  */
+-function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<HTMLDivElement | null> }): ReactNode {
+-  const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef, useTabNavigation } = panel
++function SidebarPanel(panel: PanelProps & { width: number }): ReactNode {
++  const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, useTabNavigation } = panel
++  const panelRef = useRef<HTMLDivElement | null>(null)
+   const { expanded } = surface.layout
+   const types = panel.useTabTypes(value => value)
+   const flash = panel.useFlash(value => value)
+@@ -313,18 +314,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
+     if (flash === undefined || flash.serial === played.current) return undefined
+     played.current = flash.serial
+     return panel.active ? flashPane(panelRef.current, flash) : undefined
+-  }, [flash, panel.active, panelRef])
+-  // True from the render that opens the on-screen panel until a transition in
+-  // it ends, the panel closes, or it leaves the screen, which cancels the
+-  // slide; the stylesheet starts items mounted meanwhile at the closed position.
+-  const [opened, setOpened] = useState(expanded)
+-  const [opening, setOpening] = useState(false)
+-  if (opened !== expanded) {
+-    setOpened(expanded)
+-    setOpening(expanded && panel.active)
+-  } else if (opening && !panel.active) {
+-    setOpening(false)
+-  }
++  }, [flash, panel.active])
+   const canAddTab = useCallback((paneId: PaneId): boolean => guideIn(surface.layout, paneId) === undefined,
+     [surface.layout])
+   const canDockCloseTab = useCallback((tabId: TabId): boolean => canCloseTab(surface, tabId), [surface])
+@@ -336,13 +326,11 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
+       className={css.panel}
+       // Fullscreen is 1px wider than the viewport: the first column's divider,
+       // which separates the panel from the conversation, sits past the window's
+-      // left edge where the frame clips it, and slides into view with the panel.
++      // left edge where the frame clips it.
+       style={{ '--dsh-sidebar-right-panel-width': fullscreen ? 'calc(100vw + 1px)' : `${width}px` } as CSSProperties}
+       data-sidebar-right-session={sessionId}
+       data-sidebar-right-panel={fullscreen ? 'fullscreen' : 'push'}
+       data-sidebar-right-open={expanded || undefined}
+-      data-sidebar-right-opening={opening || undefined}
+-      onTransitionEnd={opening ? () => { setOpening(false) } : undefined}
+       // Dockkit hides individual docked hosts; floating descendants remain accessible.
+       aria-hidden={(!expanded && surface.layout.floats.length === 0) || undefined}
+     >
+@@ -397,7 +385,6 @@ export function RightbarSeat({
+   const shown = active && surface !== undefined && surface.layout.expanded
+   const autoFullscreen = isAutoFullscreen(viewportWidth)
+   const fullscreen = autoFullscreen || surface?.layout.mode === 'fullscreen'
+-  const panelRef = useRef<HTMLDivElement | null>(null)
+   // A reading never re-renders anything: the service applies it when it splits.
+   const reportRoom = useCallback((fits: ReadonlyMap<PaneId, HalvesFit>): void => {
+     measureRoom(paneId => fits.get(paneId)?.row !== false)
+@@ -412,32 +399,9 @@ export function RightbarSeat({
+     if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
+   }, [actions, sessionId, shown, fullscreen, canShow])
+ 
+-  // The open/close slide needs no pulse of its own: the shell's window drag
+-  // watcher (ui-web) measures the marked rows every frame the surface moves and
+-  // sets the recall mark itself (electron#32341).
+-
+-  // Fullscreen leaves the previous column report in force until its own slide
+-  // completes. Normal presentation and zero-duration transitions report before paint.
++  // The frame reserves or releases the track in the same paint as the panel.
+   useLayoutEffect(() => {
+-    if (!active) return
+-    let disposed = false
+-    const reportWhenCovered = (): void => {
+-      if (disposed) return
+-      // A shown panel renders unconditionally and attaches its ref before this effect.
+-      const entering = shown && fullscreen
+-        ? (panelRef.current as HTMLDivElement).getAnimations({ subtree: true }).filter(animation =>
+-          'transitionProperty' in animation && animation.transitionProperty === 'transform'
+-          && animation.playState !== 'finished' && animation.playState !== 'idle')
+-        : []
+-      if (entering.length === 0) {
+-        syncPresentation(sessionId, { shown, track, fullscreen })
+-        return
+-      }
+-      // Cancellation can replace the transition or remove it for reduced motion.
+-      void Promise.allSettled(entering.map(animation => animation.finished)).then(reportWhenCovered)
+-    }
+-    reportWhenCovered()
+-    return () => { disposed = true }
++    if (active) syncPresentation(sessionId, { shown, track, fullscreen })
+   }, [sessionId, shown, track, fullscreen, syncPresentation, active])
+   // A seat that unmounts while its Session stays on screen, as when it crashes,
+   // hands the track back rather than leave one sized for a surface nobody draws.
+@@ -458,5 +422,5 @@ export function RightbarSeat({
+     useStore, useFlash, occurrence,
+     fullscreen, autoFullscreen, reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
+   }
+-  return <SidebarPanel {...panel} width={width} panelRef={panelRef} />
++  return <SidebarPanel {...panel} width={width} />
+ }
+diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
+index f1dfcf7f201af8f3c4f598acd1c7493011d50622..4e3b2276ae477ed0345a864532d32d3cf6330e3d 100644
+--- a/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
++++ b/packages/client/ui-sidebar/src/client/SidebarRoot.module.css
+@@ -1,10 +1,7 @@
+ /* Sidebar column: vertical stack, padding 8/6, sidebar
+-   fill and desktop divider painted by the layout column. Collapse is a
+-   slide + crossfade, not a morph: the content holds its frozen expanded
+-   layout (inline width set by the component) and fades in place (.fading)
+-   while the sliding column (AppFrame grid tracks) clips it; the rail layout
+-   (.collapsed) only applies after the fade settles, so nothing reflows
+-   mid-slide. */
++   fill and desktop divider painted by the layout column. During collapse the
++   content keeps its expanded width while the frame clips it. The Web rail
++   crossfades; macOS keeps the content opaque until it is fully clipped. */
+ 
+ .root {
+   --dsh-sidebar-inline-padding: 8px;
+diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+index c29dda8c03718dc784e3d663d005c0052f9f6537..426ecbdd3cfc7c11a29c2938fdee7cc2d55de090 100644
+--- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
++++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+@@ -1,7 +1,7 @@
+ /**
+- * Owns column geometry and global navigation. Keep content at expanded width during the slide to prevent
+- * reflow and unmount wide-only content after settling. Nested lists share the shell's scrolling and
+- * scrollbar policy.
++ * Owns column geometry and global navigation. Rail collapse freezes the expanded width until the
++ * fade ends. The macOS desktop column keeps its content mounted while hidden. Nested lists share
++ * the shell's scrolling and scrollbar policy.
+  * @see [Collapse behavior](../../README.md#collapse-behavior)
+  */
+ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+@@ -19,6 +19,7 @@ import type {
+ } from './contract/slots.ts'
+ import { FIXED_PANEL_ID } from './panel-pins.ts'
+ import { createScrollHandoff } from './scroll-handoff.ts'
++import { resolveSidebarCollapse } from './sidebar-collapse.ts'
+ import css from './SidebarRoot.module.css'
+ 
+ /** Wide-content unmount delay; matches the 150ms wide-content fade-out. */
+@@ -159,21 +160,26 @@ export function SidebarRoot({
+   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
+   const canStartSession = useRemoteAccess('session/create')
+   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
+-  // Wide content stays mounted while the collapse animates (fading via
+-  // .collapsed .wide), unmounts at settle, and remounts right away on expand.
+-  // A closed drawer retains its content with the rail phase already settled.
++  const darwinDesktop = isDarwinDesktop()
+   const [settled, setSettled] = useState(collapsed)
+   useEffect(() => {
++    if (darwinDesktop) return
+     if (drawer || !collapsed) { setSettled(collapsed); return }
+     const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
+     return () => { window.clearTimeout(timer) }
+-  }, [collapsed, drawer])
++  }, [collapsed, darwinDesktop, drawer])
+   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
+-  const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
++  const lastWideWidth = useRef(width)
++  const { wide, fading, contentWidth } = resolveSidebarCollapse({
++    collapsed, drawer, width, darwinDesktop, windowsTitlebar, settled,
++  }, lastWideWidth.current)
+   const [scrollHandoff] = useState(createScrollHandoff)
+   const sectionHookContext = useMemo<SidebarSectionHookContext>(
+     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
+   )
++  const expandSidebar = useCallback(() => { if (collapsed) toggleSidebar() }, [collapsed, toggleSidebar])
++  const workspaces = useMemo(() => renderSlot('sidebar.workspaces', { wide, collapsed, expandSidebar }, { hookContext: sectionHookContext }),
++    [renderSlot, wide, collapsed, expandSidebar, sectionHookContext])
+   // The Windows titlebar hosts the New Session controls while the sidebar is collapsed.
+   const openNewSession = (): void => {
+     trackEntryClick({ menu_name: 'new_session', position: windowsTitlebar && collapsed ? 'titlebar' : 'sidebar' })
+@@ -183,11 +189,7 @@ export function SidebarRoot({
+   // (that is what --dsh-windows-menu-start reserves), so a right-side bubble
+   // lands under their text. Below the caption is the only clear side.
+   const captionTooltipSide = windowsTitlebar ? 'bottom' : 'right'
+-  // Freeze the content at its expanded width while it fades out (collapsed
+-  // && wide): the sliding column then clips it instead of reflowing it. The
+-  // rail layout (.collapsed styles) only applies once the fade settles.
+-  const lastWideWidth = useRef(width)
+-  if (drawer || !collapsed) lastWideWidth.current = width
++  lastWideWidth.current = contentWidth
+ 
+   // A closed drawer returns to the static rail; only a live collapse fades it in.
+   const animateRail = useRef(!collapsed)
+@@ -201,11 +203,11 @@ export function SidebarRoot({
+     const controlled = sidebarFocus.current?.getAttribute('aria-controls')?.split(/\s+/) ?? []
+     const ownsMenuFocus = controlled.some(id => document.getElementById(id)?.contains(document.activeElement))
+     if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus) return
+-    const opener = drawer
++    const opener = drawer || darwinDesktop
+       ? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
+       : column.current?.querySelector<HTMLElement>('[data-sidebar-toggle]')
+     if (opener != null && !isBehindModal(opener)) focusWithoutRing(opener, { preventScroll: true })
+-  }, [drawer, collapsed])
++  }, [drawer, collapsed, darwinDesktop])
+   // Inside is decided by the column's BOX, not by DOM containment, for every
+   // pointer move that reaches the column. ui-settings renders its
+   // full-viewport panel as a fixed-position DESCENDANT of this column, and the
+@@ -238,7 +240,6 @@ export function SidebarRoot({
+     })
+   }
+ 
+-  const darwinDesktop = isDarwinDesktop()
+   // Rail resting state is the whale mark; hovering swaps in the panel icon
+   // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
+   // panel icon.
+@@ -274,11 +275,8 @@ export function SidebarRoot({
+       aria-modal={drawer && !collapsed ? true : undefined}
+       aria-label={drawer ? t('navigation.label') : undefined}
+       tabIndex={drawer ? -1 : undefined}
+-      className={clsx(
+-        css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
+-        !drawer && collapsed && wide && css.fading,
+-      )}
+-      style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
++      className={clsx(css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn, fading && css.fading)}
++      style={wide ? { width: contentWidth } : undefined}
+       data-sidebar-animating={animating || undefined}
+       onPointerEnter={trackPointer}
+       onPointerMove={trackPointer}
+@@ -406,11 +404,7 @@ export function SidebarRoot({
+             </nav>
+           )}
+           <div className={css.regionArea}>
+-            {renderSlot('sidebar.workspaces', {
+-              wide,
+-              collapsed,
+-              expandSidebar: () => { if (collapsed) toggleSidebar() },
+-            }, { hookContext: sectionHookContext })}
++            {workspaces}
+           </div>
+         </div>
+         <span className={css.scrollFade} aria-hidden="true" />
+diff --git a/packages/client/ui-sidebar/src/client/scroll-handoff.ts b/packages/client/ui-sidebar/src/client/scroll-handoff.ts
+index 8d51f5c1ca62a691916ac816decf624e6f595ba9..3cc2389f836142fcf7445c03d43f7ff39f05b5c1 100644
+--- a/packages/client/ui-sidebar/src/client/scroll-handoff.ts
++++ b/packages/client/ui-sidebar/src/client/scroll-handoff.ts
+@@ -124,8 +124,8 @@ export function createScrollHandoff(): ScrollHandoff {
+     lastSplit = event.timeStamp
+     scrollSplit(viewport, scroller, delta)
+   }
+-  // The pointer of the latest dragover and the frame loop that scrolls toward it.
+-  let drag: { y: number; at: number } | undefined
++  // Content before the section scroller (such as Pinned) uses the outer edges.
++  let drag: { y: number; at: number; insideScroller: boolean } | undefined
+   let frame: number | undefined
+   let lastFrame = 0
+   const stopDrag = (): void => {
+@@ -139,7 +139,7 @@ export function createScrollHandoff(): ScrollHandoff {
+       drag = undefined
+       return
+     }
+-    const velocity = dragVelocity(viewport, scroller, drag.y)
++    const velocity = dragVelocity(viewport, drag.insideScroller ? scroller : null, drag.y)
+     if (velocity === 0) return
+     // A frame timestamp can precede the performance.now() of the dragover that requested it.
+     scrollSplit(viewport, scroller, velocity * Math.min(Math.max(now - lastFrame, 0), DRAG_MAX_STEP_MS))
+@@ -147,8 +147,9 @@ export function createScrollHandoff(): ScrollHandoff {
+     frame = requestAnimationFrame((time) => { step(viewport, time) })
+   }
+   const dragOver = (viewport: HTMLElement, event: DragEvent): void => {
+-    drag = { y: event.clientY, at: performance.now() }
+-    if (frame !== undefined || dragVelocity(viewport, scroller, event.clientY) === 0) return
++    const insideScroller = scroller?.contains(event.target as Node | null) === true
++    drag = { y: event.clientY, at: performance.now(), insideScroller }
++    if (frame !== undefined || dragVelocity(viewport, insideScroller ? scroller : null, event.clientY) === 0) return
+     lastFrame = drag.at
+     frame = requestAnimationFrame((time) => { step(viewport, time) })
+   }

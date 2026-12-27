@@ -385,6 +385,65 @@ test('redirected packaging parents stop the build before any tool can touch exte
   }
 })
 
+test('deploy:mac requires an existing macOS package and never assembles or builds one', t => {
+  const { root, dir, run, engine } = fixture(t)
+  const result = run('deploy', '--check')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /build\.json|macOS/)
+  assert.equal(existsSync(engine), false)
+  assert.equal(existsSync(join(dir, 'calls')), false)
+  assert.equal(json(join(root, 'package.json')).scripts['deploy:mac'], 'node scripts/cli.mjs deploy')
+})
+
+test('deploy:mac checks the current continuation against a separate packaging checkout', { skip: process.platform !== 'darwin' }, t => {
+  const { root, dir, run, env } = fixture(t)
+  const packaged = join(dir, 'older checkout')
+  const engine = join(packaged, '.olumi/engine')
+  const path = `apps/desktop/.desktop-build/targets/mac-${process.arch}/local-install/olumi.app`
+  const scripts = join(engine, 'apps/desktop/scripts')
+  const call = join(dir, 'command')
+  put(join(scripts, 'macos-deployment-command.ts'), `
+    import { writeFileSync } from 'node:fs'
+    export function createDeploymentCommand() { throw Error('check must not prepare a command') }
+    if (import.meta.main) writeFileSync(${JSON.stringify(call)}, 'old launcher')`)
+  put(join(scripts, 'deploy-macos-local.ts'), `throw Error('obsolete continuation')`)
+  put(join(scripts, 'macos-deployment-bundle.ts'), `
+    import { readFileSync } from 'node:fs'
+    export function inspectBundle(app) { return JSON.parse(readFileSync(app + '/identity')) }`)
+  put(join(engine, '.gitignore'), 'node_modules/\n.desktop-build/\n')
+  put(join(engine, 'package.json'), { type: 'module' })
+  put(join(engine, 'node_modules/tsx/package.json'), { type: 'module', exports: { './esm': './esm.js' } })
+  put(join(engine, 'node_modules/tsx/esm.js'), '')
+  const git = (...args) => execFileSync('git', args, { cwd: engine, env, encoding: 'utf8' }).trim()
+  git('init', '-q')
+  git('add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'test')
+  const commit = git('rev-parse', 'HEAD')
+  const mac = { commit, version: '1.0.0', path, digest: 'b'.repeat(64) }
+  put(join(engine, path, 'identity'), mac)
+  put(join(packaged, '.olumi/build.json'), { command: 'mac', source: { kind: 'clean' }, product: json(join(root, 'product/product.json')),
+    engine: json(join(root, 'engine/engine.lock.json')).commit,
+    commit, tree: git('rev-parse', 'HEAD^{tree}'), engineVersion: mac.version, artifacts: { mac } })
+  const current = join(root, 'desktop/desktop/scripts/deploy-macos-local.ts')
+  put(current, `import './macos-deployment-bundle.ts'
+    import { writeFileSync } from 'node:fs'
+    import { fileURLToPath } from 'node:url'
+    const checkout = fileURLToPath(new URL('../../../', import.meta.resolve('./macos-deployment-bundle.ts')))
+    export function deployStaged(...args) { writeFileSync(${JSON.stringify(call)}, JSON.stringify({ checkout, args })) }`)
+  const check = () => run('deploy', '--check', '--from', packaged)
+  const result = check()
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /Verified .*olumi\.app/)
+  assert.equal(existsSync(call), false)
+  const record = join(dir, 'record')
+  put(join(record, 'target.sha256'), mac.digest)
+  const db = join(dir, 'extra db.sqlite')
+  execFileSync(process.execPath, ['--import', 'tsx/esm', join(root, 'scripts/deploy.mjs'), record, db], { cwd: engine, env })
+  assert.deepEqual(json(call), { checkout: `${engine}/`, args: [record, [db], mac.digest] })
+  put(current, `throw Error('current continuation unavailable')`)
+  assert.match(check().stderr, /current continuation unavailable/)
+})
+
 test('unsigned packaging cannot succeed without a fresh staged app and never installs it', t => {
   const { root, run, calls, engine } = fixture(t)
   assert.equal(run('prepare').status, 0)

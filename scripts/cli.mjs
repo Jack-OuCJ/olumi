@@ -10,6 +10,10 @@ async function main() {
   if (command === 'export') return exportCandidate(args[0])
   if (command === 'prepare' || command === 'refresh') return prepare({ refresh: command === 'refresh' })
   if (command === 'upgrade') return prepare({ onPrepared: record => upgrade(args[0], record) })
+  if (command === 'deploy') {
+    const { deploy } = await import('./deploy.mjs')
+    return deploy(args)
+  }
   if (!['build', 'desktop', 'web', 'mac', 'dev', 'verify', 'trace'].includes(command)) throw Error('Unknown olumi command')
   const { build } = await import('./build.mjs')
   return build(command, args)

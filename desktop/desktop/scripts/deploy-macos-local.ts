@@ -4,6 +4,7 @@ import { lstatSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { defaultDshHome } from '@deepseek-ai/dsh-home-paths'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -30,10 +31,14 @@ type Deployment = {
   commandDestination: string
   databases: readonly string[]
   record: string
+  expectedDigest?: string | undefined
 } & ({ source: string; grant?: DeploymentGrant | undefined } | { source?: never; grant: DeploymentGrant })
 
+// An olumi maintenance script may run against an earlier packaging checkout.
+const checkoutRoot = fileURLToPath(new URL('../../../', import.meta.resolve('./desktop-build-commit.mjs')))
+
 function requireCheckout(target: Bundle): void {
-  const checkout = readDesktopBuildCommit(resolve(import.meta.dirname, '../../..'), 30_000)
+  const checkout = readDesktopBuildCommit(checkoutRoot, 30_000)
   if (checkout.dirty || checkout.commit !== target.commit) throw new Error('A clean checkout matching the staged commit is required')
 }
 
@@ -160,7 +165,7 @@ async function waitForService(home: string, app: string, pid: number, plugin?: R
  * Back up and quit once. Only a confirmed plugin switch can be reversed while Desktop is stopped.
  * @param input - Local paths, databases and record directory. App installs require a locked build;
  *   without an automatic grant they request chat consent. Restarts and plugin updates require a grant instead of a build.
- * @returns Resolves after a verified relaunch, or without quitting for a matching non-automatic installation.
+ * @returns Resolves after a verified relaunch, including when the approved app is already installed.
  */
 export async function deployLocal(input: Deployment): Promise<void> {
   const { home, applications, source, record, grant } = input
@@ -168,16 +173,16 @@ export async function deployLocal(input: Deployment): Promise<void> {
   if (!app) throw new Error('No local Desktop installation found. Install the staged build manually first.')
   const previous = inspectBundle(app)
   const target = source ? inspectBundle(source) : previous
+  if (input.expectedDigest !== undefined && input.expectedDigest !== target.digest) throw new Error('Staged olumi.app changed')
   if (grant) deploymentGrant.parse(grant)
   const plugin = grant?.operation.startsWith('plugin:') ? linkedPlugin(home, app, grant.operation) : undefined
   if (source ? grant && grant.operation !== `app:${target.commit}` : !plugin && grant?.operation !== 'restart') {
     throw new HarnessError('Deployment target does not match the request', 'DESKTOP_DEPLOYMENT_REFUSED')
   }
   if (source) requireCheckout(target)
-  if (!grant && app === join(applications, LOCAL_MAC_APP) && target.commit === previous.commit && target.version === previous.version) {
-    console.log('Already installed; no deployment requested.')
-    return
-  }
+  // The same commit can be repackaged with a different local checkout or runtime.
+  // An exact match skips only the exchange, never consent, backup or relaunch.
+  const alreadyInstalled = app === join(applications, LOCAL_MAC_APP) && target.digest === previous.digest
   const pid = runningPid(app)
   if (pid === undefined) throw new Error('Start the installed Local Dev application before requesting deployment')
   const identity = lstatSync(source || app, { bigint: true })
@@ -209,7 +214,7 @@ export async function deployLocal(input: Deployment): Promise<void> {
     }
   }
   let installed = app
-  if (source) {
+  if (source && !alreadyInstalled) {
     console.log('Desktop stopped. Installing the approved build')
     installed = await publishDeployment({ app, source, previous, target, record, requireCheckout, requireStopped })
     if (installed !== app) await repairMovedCommand(applications, input.commandDestination)
@@ -230,7 +235,7 @@ export async function deployLocal(input: Deployment): Promise<void> {
     requireVersion(ready, target)
     await verifyHost(installed, ready)
     plugin?.verify()
-    if (grant) verifyInstalled(installed, target)
+    verifyInstalled(installed, target)
     const result = { app: installed, ...ready, operation: grant?.operation, plugin: plugin?.target }
     writeFileSync(join(record, 'success.json'), JSON.stringify(result), { flag: 'wx', mode: 0o600 })
     console.log(`Verified Local Dev PID ${next}: ${ready.version} ${ready.commit}`)
@@ -247,11 +252,27 @@ export async function deployLocal(input: Deployment): Promise<void> {
   }
 }
 
+/**
+ * Continue a product deployment under the pending build lock, with fresh chat consent unless granted.
+ * @param record - Private Terminal run directory.
+ * @param databases - Additional reviewed SQLite paths.
+ * @param expectedDigest - Package fingerprint checked before handing off to Terminal.
+ * @param grant - One-use Host authorization for the native deployment command only.
+ */
+export async function deployStaged(record: string, databases: string[], expectedDigest?: string, grant?: DeploymentGrant): Promise<void> {
+  const input = { home: defaultDshHome(), applications: join(homedir(), 'Applications'),
+    commandDestination: MAC_COMMAND_DESTINATION, databases, record, expectedDigest }
+  if (grant && !grant.operation.startsWith('app:')) await deployLocal({ ...input, grant })
+  else {
+    const { root } = desktopTargetBuildPaths(resolveDesktopBuildTarget({}))
+    await withStagedMacOSBuild(root, source => deployLocal({ ...input, source, grant }))
+  }
+}
+
 if (import.meta.main) {
   try {
     const [record, ...databases] = process.argv.slice(2)
     if (!record || process.platform !== 'darwin') throw new Error('Use pnpm run deploy:desktop:mac:local on macOS')
-    const applications = join(homedir(), 'Applications')
     let grant: DeploymentGrant | undefined
     if (databases[0] === '--automatic') {
       databases.shift()
@@ -260,12 +281,7 @@ if (import.meta.main) {
       unlinkSync(path)
       grant = deploymentGrant.parse(JSON.parse(data))
     }
-    const input = { home: defaultDshHome(), applications, commandDestination: MAC_COMMAND_DESTINATION, databases, record }
-    if (grant && !grant.operation.startsWith('app:')) await deployLocal({ ...input, grant })
-    else {
-      const { root } = desktopTargetBuildPaths(resolveDesktopBuildTarget({}))
-      await withStagedMacOSBuild(root, source => deployLocal({ ...input, source, grant }))
-    }
+    await deployStaged(record, databases, undefined, grant)
   } catch (error) {
     console.error('Deployment incomplete. Review the last stage and backups before retrying. No user database was replaced.')
     console.error(packagingErrorDetails(error, []))

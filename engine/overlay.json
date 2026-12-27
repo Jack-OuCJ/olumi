@@ -4,6 +4,7 @@
     "scripts/artifacts.mjs",
     "scripts/build.mjs",
     "scripts/cli.mjs",
+    "scripts/deploy.mjs",
     "scripts/engine.mjs",
     "scripts/upgrade.mjs",
     "tests/build.test.mjs",

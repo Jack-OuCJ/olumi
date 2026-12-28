@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { backupDeployment, inspectBundle, publishDeployment } from '../scripts/macos-deployment-bundle.ts'
+import { backupDeployment, inspectBundle, publishDeployment, verifyBackup } from '../scripts/macos-deployment-bundle.ts'
 import { executable, writeApp } from './fixtures/local-bundle.ts'
 import * as install from '../scripts/macos-local-install.ts'
 
@@ -88,14 +88,32 @@ describe.skipIf(process.platform !== 'darwin')('macOS Local Dev deployment', () 
     } finally {
       writer.close()
     }
+    verifyBackup(record, previous)
     writeFileSync(executable(app), newCommit)
     expect(inspectBundle(join(record, 'backup', 'previous.app'))).toEqual(previous)
     const snapshot = new DatabaseSync(join(record, 'backup', '0.sqlite'), { readOnly: true })
     try {
+      expect(snapshot.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'delete' })
       expect(snapshot.prepare('SELECT * FROM items').all()).toEqual([{ value: 'saved' }])
       expect(snapshot.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
     } finally {
       snapshot.close()
+    }
+  })
+
+  it('refuses an unexpected sidecar before completing the backup', async ({ onTestFinished }) => {
+    const { app, db, record } = setup(onTestFinished)
+    await writeApp(app, oldCommit)
+    const writer = new DatabaseSync(db)
+    try {
+      writer.exec('CREATE TABLE items (n INTEGER)')
+      const copying = backupDeployment(app, [db], record)
+      const directory = join(record, 'backup')
+      writeFileSync(join(directory, 'extra.sqlite-shm'), 'unexpected')
+      await expect(copying).rejects.toThrow('Unexpected deployment backup contents')
+      expect(existsSync(join(directory, 'manifest.json'))).toBe(false)
+    } finally {
+      writer.close()
     }
   })
 
@@ -229,7 +247,7 @@ describe.skipIf(process.platform !== 'darwin')('macOS Local Dev deployment', () 
     expect(readdirSync(input.root).filter(path => path.startsWith('.dsh-'))).toEqual([])
   })
 
-  it.for(['candidate', 'installation', 'app backup', 'database backup', 'manifest', 'running app'] as const)(
+  it.for(['candidate', 'installation', 'app backup', 'database backup', 'sidecar', 'manifest', 'running app'] as const)(
     'does not replace the destination after a change to the %s', async (changed, { onTestFinished }) => {
       const input = await prepare(onTestFinished)
       const { app, source, record, db } = input
@@ -239,6 +257,7 @@ describe.skipIf(process.platform !== 'darwin')('macOS Local Dev deployment', () 
       if (changed === 'installation') writeFileSync(executable(app), 'changed')
       if (changed === 'app backup') writeFileSync(executable(join(directory, 'previous.app')), 'changed')
       if (changed === 'database backup') writeFileSync(join(directory, '0.sqlite'), 'changed')
+      if (changed === 'sidecar') writeFileSync(join(directory, '0.sqlite-shm'), 'unexpected')
       if (changed === 'manifest') writeFileSync(join(directory, 'manifest.json'), '[]')
       if (changed === 'running app') input.requireStopped.mockImplementation(() => { throw new Error('Another instance started') })
       const before = inspectBundle(app)

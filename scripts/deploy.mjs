@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -35,25 +35,31 @@ export async function deploy(args) {
     mac.digest, app, mac.commit, mac.version, ...positionals], { cwd, env, stdio: 'inherit' })
 }
 
-// Only this entry comes from the current product. Resolve its imports beside the
-// staged package so even an older clean build can use the new relaunch policy.
+// Keep the continuation and its backup verifier together. Resolve their other
+// imports beside the staged package, without modifying an older clean build.
 async function continuation(scripts) {
   const entry = new URL('../desktop/desktop/scripts/deploy-macos-local.ts', import.meta.url).href
-  const parentURL = new URL('deploy-macos-local.ts', scripts).href
+  const bundle = new URL('macos-deployment-bundle.ts', entry).href
   const hooks = registerHooks({ resolve(name, context, next) {
-    return next(name, context.parentURL === entry ? { ...context, parentURL } : context)
+    const parent = context.parentURL
+    if (parent !== entry && parent !== bundle) return next(name, context)
+    if (parent === entry && name === './macos-deployment-bundle.ts') return next(name, context)
+    return next(name, { ...context, parentURL: new URL(basename(parent), scripts).href })
   } })
-  try { return await import(entry) } finally { hooks.deregister() }
+  try {
+    const { deployStaged } = await import(entry)
+    const { inspectBundle } = await import(bundle)
+    return { deployStaged, inspectBundle }
+  } finally { hooks.deregister() }
 }
 
 if (import.meta.main) {
   const [mode, ...args] = process.argv.slice(2)
   const scripts = pathToFileURL(resolve('apps/desktop/scripts') + '/')
-  const { deployStaged } = await continuation(scripts)
+  const { deployStaged, inspectBundle } = await continuation(scripts)
   if (process.platform !== 'darwin' || typeof deployStaged !== 'function') throw Error('Invalid deployment')
   if (mode === 'request' || mode === 'check') {
     const [digest, app, commit, version, ...databases] = args
-    const { inspectBundle } = await import(new URL('macos-deployment-bundle.ts', scripts))
     const { createDeploymentCommand } = await import(new URL('macos-deployment-command.ts', scripts))
     const target = inspectBundle(app)
     if (target.commit !== commit || target.digest !== digest || target.version !== version) throw Error('Staged olumi.app changed')

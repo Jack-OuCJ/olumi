@@ -94,6 +94,10 @@ function fixture(t) {
     const args = process.argv.slice(2)
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, env: process.env })+'\\n')
     if (args[0] === '--version') console.log('11.28.5')
+    if (args.includes('bundle') && !fs.existsSync('../skip')) {
+      put('packages/client/olumi-example/lib/index.js', 'export function apply() {}')
+      put('packages/client/olumi-example/lib/client.js', '/* client bundle */')
+    }
     if (args[1] === 'build:artifacts' && !fs.existsSync('../skip')) {
       put('apps/web/dist/index.html', '<script type="module" src="./assets/main.js"></script>')
       put('apps/web/dist/assets/main.js', 'console.log("ok")')
@@ -134,6 +138,27 @@ function fixture(t) {
   const calls = () => readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse)
   return { root, engine, dir, env, product, store, calls, run }
 }
+
+test('plugin rebuild targets one mapped package, isolates credentials and cannot attest a release', t => {
+  const { root, engine, calls, run } = fixture(t)
+  const from = 'plugins/example/package.json'
+  const name = '@deepseek-ai/dsh-client-olumi-example'
+  put(join(root, from), { name, version: '1.0.0', dsh: { client: { platform: 'web' } } })
+  put(join(root, 'engine/overlay.json'), { patches: [], files: [{ from, to: 'packages/client/olumi-example/package.json' }] })
+  const refresh = run('refresh')
+  assert.equal(refresh.status, 0, refresh.stderr)
+  for (const id of ['../example', '*', 'unmapped', '--help']) assert.match(run('plugin', id).stderr, /built-in plugin/)
+  const result = run('plugin', 'example')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls().filter(c => c.args.includes('bundle')).map(c => c.args), [
+    ['--filter', name, '--fail-if-no-match', 'run', 'bundle'],
+  ])
+  assert.ok(calls().every(c => !Object.values(c.env).includes('private') && !c.args.includes('build:artifacts')))
+  assert.ok(existsSync(join(engine, 'packages/client/olumi-example/lib/client.js')))
+  assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+  put(join(root, '.olumi/skip'), '')
+  assert.match(run('plugin', 'example').stderr, /missing artifact/i)
+})
 
 test('dev isolates the profile and credentials while forwarding only an explicit patch', t => {
   const { dir, env, calls, run, store } = fixture(t)

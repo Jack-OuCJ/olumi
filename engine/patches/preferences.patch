@@ -33,23 +33,25 @@ index 9fd66c50642e1bc5ff1dbc49036eab3cc40c2ce8..e3bcd6741099d8714b7c1bbad4f47d79
    }, [absolutePath, choose, launch, preferred])
    if (hostId !== undefined || preferred === undefined) return null
 diff --git a/packages/client/ui-open-in-app/src/client/context-menus.tsx b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..f4b6173c5b96e0975579c0796db024d21fbd23f4 100644
+index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..e0e41e2f0d9b647984194b11d870544f292ef177 100644
 --- a/packages/client/ui-open-in-app/src/client/context-menus.tsx
 +++ b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
- import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
- import type { SessionId } from '@deepseek-ai/dsh-session/types'
- import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
-+import { workspaceMenu } from './workspace-menu.ts'
- import type { OpenInAppController } from './controller.ts'
- import { listedWorkingDirectory, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
- import type { OpenInAppPathController } from './open-path.ts'
-@@ -85,20 +86,7 @@ export function registerContextMenus(
+@@ -85,18 +85,28 @@ export function registerContextMenus(
        return undefined
      }
    }
--  ctx.effect(() => ctx.contextMenus.register({
--    id: 'open-in-app.workspace', target: 'workspace', order: 200,
++  const revealWorkspace = (path: string): MenuAction[] => {
++    const manager = directories.apps.getSnapshot()?.find(id => ['finder', 'explorer', 'filemanager'].includes(id))
++    return [{ id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(),
++      disabled: manager === undefined || directories.operation.getSnapshot().phase === 'busy',
++      failureLabel: t('path.revealError'),
++      ...manager === undefined ? {} : { run: async () => {
++        const outcome = await directories.launch(manager, path)
++        report(outcome.kind === 'failed' ? { kind: 'failed', failure: 'revealError' } : outcome)
++      } } }, ...directories.preferences.getSnapshot()?.provider.workspaceActions?.(path) ?? []]
++  }
+   ctx.effect(() => ctx.contextMenus.register({
+     id: 'open-in-app.workspace', target: 'workspace', order: 200,
 -    resolve: async ({ path }, signal) => {
 -      await directories.load()
 -      signal.throwIfAborted()
@@ -60,37 +62,104 @@ index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..f4b6173c5b96e0975579c0796db024d2
 -          const outcome = await directories.launch(manager, path)
 -          report(outcome.kind === 'failed' ? { kind: 'failed', failure: 'revealError' } : outcome)
 -        } } }]
--    },
--  }), 'open-in-app: Workspace context menu')
-+  ctx.effect(() => ctx.contextMenus.register(workspaceMenu(directories, t, report, fileManager)), 'open-in-app: Workspace context menu')
++    observe: () => {
++      const locale = ctx.get('locale')
++      return [directories.operation, directories.preferences, directories.apps, ...locale ? [locale] : []]
++    },
++    resolve: ({ path }, signal) => {
++      if (directories.apps.getSnapshot() !== null) return revealWorkspace(path)
++      return directories.load().then(() => {
++        signal.throwIfAborted()
++        return revealWorkspace(path)
++      })
+     },
+   }), 'open-in-app: Workspace context menu')
    ctx.effect(() => ctx.contextMenus.register({
-     id: 'open-in-app.directory', target: 'directory', order: 100,
-     resolve: async ({ sessionId, path, hostId }, signal) => {
 diff --git a/packages/client/ui-open-in-app/src/client/controller.ts b/packages/client/ui-open-in-app/src/client/controller.ts
-index 9d2eba76cebae8d174a42e0027aded7fa312769b..9bf795bb065698d65cf845a8a36f41d12a952bd5 100644
+index 9d2eba76cebae8d174a42e0027aded7fa312769b..e05dd298b6ff84d6287412a66d85796f1362f025 100644
 --- a/packages/client/ui-open-in-app/src/client/controller.ts
 +++ b/packages/client/ui-open-in-app/src/client/controller.ts
-@@ -7,6 +7,7 @@ import {
+@@ -1,8 +1,9 @@
+ /** Shared directory application catalog, preference, and launch carrier for controls and menus. */
+ 
+-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
++import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
++import type { MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+ import {
+-  OPEN_IN_APP_APPS_ROUTE, OPEN_IN_APP_OPEN_ROUTE,
++  OPEN_IN_APP_APPS_ROUTE, OPEN_IN_APP_ICON_PREFIX_ROUTE, OPEN_IN_APP_OPEN_ROUTE,
+   type OpenInAppAppsPayload, type OpenInAppOpenPayload,
  } from '@deepseek-ai/dsh-host-open-in-app/shared'
  
- import { APP_LABEL_KEY } from './applications.ts'
-+import { WorkspacePreferences } from './workspace-preferences.ts'
- import type { OpenInAppOutcome } from './outcome.ts'
+@@ -17,6 +18,33 @@ export interface OpenInAppLaunchState {
  
- /** Shared launch status for controls targeting the captured workspace path. */
-@@ -25,21 +26,23 @@ type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>
- export class OpenInAppController {
-   /** Installed app ids in host menu order; null until the host answered. */
-   readonly apps: SnapshotStore<readonly string[] | null> = createSnapshotStore<readonly string[] | null>(null)
--  /** Last chosen app id, or empty before the first choice, shared across sessions and browser restarts. */
--  readonly choice: SnapshotStore<string> = createSnapshotStore<string>('', {
--    persist: { name: 'dsh.open-in-app.choice' },
--  })
-+  private readonly preferences = new WorkspacePreferences()
-+  /** Shared default for directories without an explicit choice. */
-+  readonly choice = this.preferences.choice
-+  /** Successful choices keyed by the directory captured at launch. */
-+  readonly workspaceChoice = this.preferences.forDirectory
+ type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>
+ 
++/** Optional directory overrides; the launcher owns the shared default. */
++export interface DirectoryPreferences {
++  /** Direct launches keep the workspace menu's published action ids. */
++  readonly workspaceActions?: ((path: string) => readonly MenuAction[]) | undefined
++  /** @param path - Captured local directory. @returns The override or an empty string for the shared default. */
++  read(path: string): string
++  /** @param path - Captured local directory. @param appId - Application selected by a successful launch. */
++  remember(path: string, appId: string): void
++}
++
++/** Read-only directory catalog and direct launches shared with menu contributions. */
++export interface DirectoryOpeners {
++  readonly apps: ObservableSnapshot<readonly string[] | null>
++  readonly operation: ObservableSnapshot<OpenInAppLaunchState>
++  /** @param appId - Installed application. @returns Its Host-served icon URL. */
++  iconUrl(appId: string): string
++  /**
++   * Launch and announce the outcome without recording a choice.
++   * @param appId - Installed application.
++   * @param path - Captured local directory.
++   * @returns When the shared launcher has reported the outcome.
++   */
++  open(appId: string, path: string): Promise<void>
++  /** @param provider - Sole directory override provider. @returns Restore shared defaults without clearing stored overrides. */
++  registerPreferences(provider: DirectoryPreferences): () => void
++}
++
+ /**
+  * Owns the once-per-page availability read, the persisted last choice, and
+  * the launch POST. Availability and choice publish through uSES-safe sources
+@@ -29,17 +57,49 @@ export class OpenInAppController {
+   readonly choice: SnapshotStore<string> = createSnapshotStore<string>('', {
+     persist: { name: 'dsh.open-in-app.choice' },
+   })
++  private readonly directoryChoices = createSnapshotStore<{ readonly provider: DirectoryPreferences } | null>(null)
++  readonly preferences: ObservableSnapshot<{ readonly provider: DirectoryPreferences } | null> = this.directoryChoices
++  private readonly sources = new Map<string, ObservableSnapshot<string>>()
++
++  /**
++   * @param path - Local directory displayed by the file tree.
++   * @returns A stable source that follows provider changes without retaining an unloaded provider.
++   */
++  readonly workspaceChoice = (path: string): ObservableSnapshot<string> => {
++    let source = this.sources.get(path)
++    if (!source) {
++      source = {
++        getSnapshot: () => this.directoryChoices.getSnapshot()?.provider.read(path) ?? '',
++        subscribe: listener => this.directoryChoices.subscribe(listener),
++      }
++      this.sources.set(path, source)
++    }
++    return source
++  }
++
++  /** @param provider - Directory choice storage. @returns Removal of this registration. */
++  registerPreferences(provider: DirectoryPreferences): () => void {
++    if (this.directoryChoices.getSnapshot()) throw new Error('Directory preferences already registered')
++    this.directoryChoices.set({ provider })
++    let disposed = false
++    return () => {
++      if (disposed) return
++      disposed = true
++      this.directoryChoices.set(null)
++    }
++  }
  
    /** Current launch, shared by pointer and keyboard gestures. */
    readonly operation = createSnapshotStore<OpenInAppLaunchState>({ phase: 'idle', path: null })
@@ -108,7 +177,27 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..9bf795bb065698d65cf845a8a36f41d1
      return apps.includes(choice) ? choice : apps[0]
    }
  
-@@ -63,9 +66,10 @@ export class OpenInAppController {
+@@ -50,6 +110,19 @@ export class OpenInAppController {
+    */
+   constructor(private readonly fetcher: Fetch = (input, init) => fetch(input, init)) {}
+ 
++  /**
++   * @param report - Shared feedback for native launches after menu dismissal.
++   * @returns The menu service, without access to changing the shared default.
++   */
++  openers(report: (outcome: OpenInAppOutcome) => void): DirectoryOpeners {
++    return {
++      apps: this.apps, operation: this.operation,
++      iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`,
++      open: async (appId, path) => { report(await this.launch(appId, path)) },
++      registerPreferences: provider => this.registerPreferences(provider),
++    }
++  }
++
+   /**
+    * Read availability once per controller life; concurrent calls share the read.
+    * A failed read publishes an empty list, which renders no button at all.
+@@ -63,9 +136,16 @@ export class OpenInAppController {
    /**
     * Remember one picked app id.
     * @param appId - catalog id from the availability list.
@@ -117,15 +206,62 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..9bf795bb065698d65cf845a8a36f41d1
 -  choose(appId: string): void {
 -    if (this.operation.getSnapshot().phase !== 'busy') this.choice.set(appId)
 +  choose(appId: string, path?: string): void {
-+    if (this.operation.getSnapshot().phase !== 'busy') this.preferences.remember(appId, path)
++    if (this.operation.getSnapshot().phase === 'busy') return
++    const provider = this.directoryChoices.getSnapshot()?.provider
++    if (path && provider) {
++      provider.remember(path, appId)
++      this.directoryChoices.set({ provider })
++    }
++    this.choice.set(appId)
    }
  
    /**
 diff --git a/packages/client/ui-open-in-app/src/client/index.ts b/packages/client/ui-open-in-app/src/client/index.ts
-index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..cde79f79b90d69a06bedcb1374e1e01d91697a96 100644
+index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..ec22e96db98aa9acbc038cb4ecd23e99427ad570 100644
 --- a/packages/client/ui-open-in-app/src/client/index.ts
 +++ b/packages/client/ui-open-in-app/src/client/index.ts
-@@ -80,7 +80,7 @@ export function apply(ctx: ClientContext): void {
+@@ -20,8 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
+ import type {} from '@deepseek-ai/dsh-api-gateway/client'
+ import type {} from '@deepseek-ai/dsh-api-remotes/client'
+ import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
+-import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@deepseek-ai/dsh-host-open-in-app/shared'
+-import { OpenInAppController } from './controller.ts'
++import { OpenInAppController, type DirectoryOpeners } from './controller.ts'
+ import { registerSessionOpenWith } from './session-open-with.ts'
+ import { OpenInAppAction, type OpenInAppActionInjected } from './OpenInAppAction.tsx'
+ import { OpenInAppPathController } from './open-path.ts'
+@@ -32,6 +31,13 @@ import type { OpenTargetReporter } from './OpenTargetButton.tsx'
+ import { en, ja, es, fr, de, ru, pt, NS, zh, type OpenInAppKey } from './locales.ts'
+ import { createOpenInAppToastSource, OpenInAppToast } from './open-toast.tsx'
+ 
++declare module '@deepseek-ai/cordis' {
++  interface Context {
++    /** Directory controls and menu actions share the same catalog, launch lock and feedback. */
++    directoryOpeners: DirectoryOpeners
++  }
++}
++
+ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+   interface LocaleNamespaceMap {
+     /** Native application menu and control copy. */
+@@ -40,6 +46,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+ }
+ 
+ export type { OpenInAppActionInjected, OpenInAppActionProps } from './OpenInAppAction.tsx'
++export type { DirectoryOpeners, DirectoryPreferences } from './controller.ts'
+ export type { OpenInAppPathAction, OpenInAppPathRemote } from './open-path.ts'
+ export type { OpenInAppOutcome, OpenInAppPathFailure } from './outcome.ts'
+ export type { OpenPathActionProps, OpenPathInjected } from './OpenPathAction.tsx'
+@@ -62,6 +69,8 @@ export function apply(ctx: ClientContext): void {
+   const t = ctx.locale.bind(NS)
+   // Keep operation feedback visible after its initiating panel closes.
+   const announcement = createOpenInAppToastSource()
++  const openers = controller.openers(announcement.report)
++  ctx.provide('directoryOpeners', openers)
+   ctx.slots.inject('contextMenu.icon', function* () {
+     for (const [key, Icon] of Object.entries({
+       'open-in-app.reveal': IconFolderOpenOutlineRegular, 'open-in-app.copy': IconCopyOutlineRegular,
+@@ -80,7 +89,7 @@ export function apply(ctx: ClientContext): void {
      const list = ctx.sessions.list.getSnapshot()
      const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
      const root = session === undefined ? undefined : listedWorkingDirectory(list, session.id)
@@ -134,7 +270,7 @@ index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..cde79f79b90d69a06bedcb1374e1e01d
      return root && appId !== undefined ? { appId, path: root } : undefined
    }
    ctx.effect(() => ctx.shortcuts.register({
-@@ -109,9 +109,10 @@ export function apply(ctx: ClientContext): void {
+@@ -109,10 +118,11 @@ export function apply(ctx: ClientContext): void {
        openInAppLaunch: controller.operation,
        shortcuts: ctx.shortcuts.catalog,
      },
@@ -142,10 +278,12 @@ index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..cde79f79b90d69a06bedcb1374e1e01d
      launch: (appId, path) => controller.launch(appId, path),
      report: announcement.report,
 -    choose: (appId) => { controller.choose(appId) },
+-    iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`,
 +    choose: (appId, path) => { controller.choose(appId, path) },
-     iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`,
++    iconUrl: appId => openers.iconUrl(appId),
    })
    ctx.slots.inject('sidebar.right.tab.files.actions', () => ctx.slots.register({
+     name: 'sidebar.right.tab.files.actions',
 diff --git a/packages/client/ui-open-in-app/src/client/session-open-with.ts b/packages/client/ui-open-in-app/src/client/session-open-with.ts
 index 52c303be44ab05ef843d58eb4aaa9347b27ca630..143ef806901f4ddff5142f134e9d3d800d9b3550 100644
 --- a/packages/client/ui-open-in-app/src/client/session-open-with.ts

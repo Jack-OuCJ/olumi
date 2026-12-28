@@ -75,6 +75,23 @@ function fixture(t) {
   return {temp, cwd, engine, env, lock, map, put, read, json, git, cli}
 }
 
+test('assembly can feed patches and binary plugin sources to Git without streaming stdin', t => {
+  const { cli, git, put, temp } = fixture(t)
+  const path = join(temp, 'git')
+  const native = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  writeFileSync(path, `#!/bin/sh
+case " $* " in
+  *" apply "*|*" --stdin "*|*" --index-info "*)
+    test -f /dev/stdin || { echo 'streamed input not supported' >&2; exit 5; } ;;
+esac
+exec "${native}" "$@"
+`, { mode: 0o755 })
+  const data = Buffer.alloc(1024 * 1024, binary)
+  put('modules/data', data)
+  cli('refresh', undefined, { PATH: `${temp}:${process.env.PATH}` })
+  assert.equal(git(['cat-file', '-s', 'HEAD:asset.bin']), String(data.length))
+})
+
 test('refresh records an executable, binary, deletion and pinned parent; prepare reuses the clean checkout', t => {
   const {cli, git, engine, lock, json, put} = fixture(t)
   cli('refresh')

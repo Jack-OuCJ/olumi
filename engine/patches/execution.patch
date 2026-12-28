@@ -458,17 +458,9 @@ index cd51c06b9a6f1910c03d473b23696dde48359d38..a06d767e947250658b64aa87eb39ec1b
    }
  
 diff --git a/packages/shell/shell-env/package.json b/packages/shell/shell-env/package.json
-index 5803267b1ac44c495fccf2a111c833aa3077157d..5881678b3e7f32c8ba1d80b65d29e8b1438b7a4e 100644
+index 5803267b1ac44c495fccf2a111c833aa3077157d..fa4f905265d8351bfb7590d029c8bfc9adced8d6 100644
 --- a/packages/shell/shell-env/package.json
 +++ b/packages/shell/shell-env/package.json
-@@ -1,6 +1,6 @@
- {
-   "name": "@deepseek-ai/dsh-shell-env",
--  "description": "Tool-independent managed DSH_* shell environment registry",
-+  "description": "Host execution policies and managed DSH_* shell variables",
-   "version": "0.4.0-rc.1",
-   "publishConfig": {
-     "access": "public"
 @@ -33,12 +33,20 @@
    "license": "MIT",
    "peerDependencies": {

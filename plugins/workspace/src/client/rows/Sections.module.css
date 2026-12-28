@@ -1,0 +1,188 @@
+/* Installed exclusively on the Workspace projection's own list and controls. */
+.section {
+  position: relative;
+  overflow-anchor: none;
+}
+
+.section + .section {
+  margin-top: 8px;
+}
+
+.sectionToggle,
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.section > .heading {
+  position: relative;
+}
+
+/* Keep the gaps around the two action buttons part of the disclosure target. */
+.sectionToggle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.sectionToggle + .actions {
+  pointer-events: none;
+}
+
+.sectionToggle + .actions button {
+  position: relative;
+  pointer-events: auto;
+}
+
+.sectionToggle {
+  touch-action: none;
+  margin-left: calc(-1 * var(--dsh-sidebar-row-padding));
+  padding-left: var(--dsh-sidebar-row-padding);
+  flex: 1;
+}
+
+.groupToggle {
+  height: 28px;
+  padding-left: calc(var(--dsh-sidebar-row-padding) + 12px);
+  font-size: 13px;
+}
+
+.sectionToggle:focus-visible,
+.groupToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline-offset: -2px;
+}
+
+.twist {
+  flex: none;
+  transition: transform 180ms var(--ds-ease-in-out), opacity 150ms;
+}
+
+[aria-expanded='true'] > .twist {
+  transform: rotate(90deg);
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .heading:hover .twist,
+  .groupToggle:hover .twist {
+    opacity: 1;
+  }
+}
+
+.sectionToggle:focus-visible .twist,
+.groupToggle:focus-visible .twist {
+  opacity: 1;
+}
+
+.section[data-dragging] .sectionToggle {
+  cursor: grabbing;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+/* A long section can extend beyond the scroller at either end of a drag. */
+.section[data-insert='before']::before,
+.section[data-insert='after']::after {
+  content: '';
+  display: block;
+  position: sticky;
+  z-index: 1;
+  margin-inline: var(--dsh-sidebar-paint-inset);
+  height: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+}
+
+.section[data-insert='before']::before {
+  top: 0;
+  margin-bottom: -2px;
+}
+
+.section[data-insert='after']::after {
+  bottom: 0;
+  margin-top: -2px;
+}
+
+.fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 180ms var(--ds-ease-in-out);
+}
+
+.fold[inert] {
+  grid-template-rows: 0fr;
+}
+
+.foldBody {
+  min-height: 0;
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.fold[inert] > .foldBody {
+  overflow-clip-margin: 0;
+}
+
+@media (hover: hover) {
+  .expanded .heading:not(:hover, :has(:focus-visible)) .actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* A single bottom inset clears the shell fade after the last section. */
+.section .list {
+  padding-bottom: 0;
+}
+
+.expanded .section:last-child {
+  padding-bottom: 16px;
+}
+
+.section .overflow {
+  display: grid;
+  min-height: min-content;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--dsh-sidebar-label-gap);
+  box-sizing: border-box;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-md);
+  background-clip: padding-box;
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));
+  line-height: 14px;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.section .overflow:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .section .overflow:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+    background-clip: padding-box;
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .twist,
+  .fold {
+    transition: none;
+  }
+}

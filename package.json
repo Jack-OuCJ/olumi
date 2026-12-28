@@ -14,6 +14,7 @@
     "dev": "node scripts/cli.mjs dev",
     "build": "node scripts/cli.mjs build",
     "build:web": "node scripts/cli.mjs web",
+    "build:plugin": "node scripts/cli.mjs plugin",
     "build:desktop": "node scripts/cli.mjs desktop",
     "build:trace": "node scripts/cli.mjs trace",
     "package:mac": "node scripts/cli.mjs mac",

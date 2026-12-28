@@ -85,81 +85,63 @@ index 86f50dee9af61e09071da46b3e0e1bbaaeea794b..04a442b8a6b506e7523a71e1a72f39dd
    }
  }
 diff --git a/packages/client/ui-conversation/src/client/apply.ts b/packages/client/ui-conversation/src/client/apply.ts
-index 51bd13862d69d16344cd8a90179eb16bac3f6a87..6af6749880af619f1f75fa222d481dc55873721d 100644
+index 51bd13862d69d16344cd8a90179eb16bac3f6a87..85c6c1797fd4f6d6da4eed1fd5c92debf8966494 100644
 --- a/packages/client/ui-conversation/src/client/apply.ts
 +++ b/packages/client/ui-conversation/src/client/apply.ts
-@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
- import type {} from '@deepseek-ai/dsh-client-ui-session/client'
- import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
- import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
--import type { ShortcutCommandId, ShortcutFixedCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
-+import type { ShortcutBinding, ShortcutCommandId, ShortcutFixedCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
- import { UiConversation } from './conversation/assembly.ts'
- import { UserText, PlainUserText, SessionReference } from './user-text/UserText.tsx'
- import { sessionReferenceRule } from './user-text/session-reference-rule.ts'
-@@ -44,17 +44,25 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
+@@ -44,7 +44,7 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
  import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
  import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
  import { ConversationContent } from './skeleton/ConversationContent.tsx'
 -import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
-+import { ConversationPanel, type ConversationPanelInjected } from './skeleton/ConversationPanel.tsx'
++import { ConversationPanel, Presentation, SinglePanel, type ConversationPanelInjected } from './skeleton/ConversationPanel.tsx'
  import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
  import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
  import { InputBar } from './skeleton/InputBar.tsx'
- import { todoDockEntry } from './skeleton/TodoPanel.tsx'
- import { installStopShortcut } from './stop-shortcut.ts'
-+import { resolveModelMenuShortcut } from './model-menu-shortcut.ts'
- import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
- import { createViewPins } from './view-pins.ts'
- import { en, ja, es, fr, de, ru, pt, NS, zh, type ConversationKey } from './locales.ts'
- import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
+@@ -584,11 +584,17 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+   }, InputBar)
  
-+declare module '@deepseek-ai/dsh-api-session-controller/client' {
-+  interface SessionReferenceSourceMap {
-+    /** Mounted main Conversation, including its detached previous view. */
-+    conversationView: unknown
-+  }
-+}
-+
- declare module '@deepseek-ai/dsh-client-ui-slots/client' {
-   interface LocaleNamespaceMap {
-     /** Conversation shell, composer, queue, and dock copy. */
-@@ -259,6 +267,22 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
-   }
-   const stopShortcut = createSnapshotStore<readonly string[]>([])
-   ctx.inject(['shortcuts'], (scope) => {
-+    const modelMenuBinding: ShortcutBinding = { code: 'KeyM', modifiers: ['primary', 'alt', 'shift'] }
-+    scope.effect(() => scope.shortcuts.register({
-+      id: 'model.open' as ShortcutCommandId,
-+      label: () => t('shortcut.modelMenu'),
-+      aliases: ['model picker', 'select model', 'switch model'],
-+      defaults: {
-+        'desktop:macos': modelMenuBinding,
-+        'desktop:windows': modelMenuBinding,
-+        'desktop:linux': modelMenuBinding,
-+        'web:macos': modelMenuBinding,
-+        'web:windows': modelMenuBinding,
-+      },
-+      regions: ['page', 'editable'],
-+      modals: [],
-+      resolve: resolveModelMenuShortcut,
-+    }), 'ui-conversation: model.open')
-     const fixedInputs: readonly ShortcutFixedCommand[] = [
-       { id: 'fixed.send' as ShortcutCommandId, label: () => t('input.send'), keys: ['Enter'],
-         bindings: [{ code: 'Enter', modifiers: [] }], group: 'input' },
-@@ -587,6 +611,12 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+   slots.inject('main', function* () {
++    yield slots.registerFactory({
++      name: 'conversation.panel', scope: 'root',
++      children: { 'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected } },
++    }, ConversationPanel)
      yield slots.register({
        name: 'main',
        key: 'conversation',
-+      inject: (): ConversationPanelInjected => ({
-+        hooks: { mainSession: ctx.uiSession.adapter.current, detachedViewLimit: config.detachedViewLimit },
-+        retainView: id => sessions.retain(id, {
-+          source: 'conversationView', connection: false, facets: { conversationCache: true },
-+        }),
-+      }),
-       children: { 'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected } },
-     }, ConversationPanel)
+-      children: { 'main.conversation': { kind: 'single', scope: 'session-maybe', inject: shellInjected } },
+-    }, ConversationPanel)
++      inject: (): ConversationPanelInjected => ({ hooks: { detachedViewLimit: config.detachedViewLimit } }),
++      children: { 'conversation.presentation': { kind: 'single', scope: 'root' } },
++    }, Presentation)
++    yield slots.register({ name: 'conversation.presentation' }, SinglePanel)
      yield registerConversationRoot()
+     yield registerConversationContent()
+     yield registerConversationSession()
+diff --git a/packages/client/ui-conversation/src/client/contract/slots.ts b/packages/client/ui-conversation/src/client/contract/slots.ts
+index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..22a0b5ebaa6b07c75d6a5609b77f64a1e2f3eaae 100644
+--- a/packages/client/ui-conversation/src/client/contract/slots.ts
++++ b/packages/client/ui-conversation/src/client/contract/slots.ts
+@@ -227,6 +227,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+     }
+     /** Conversation shell beneath its root-scoped main-panel entry. */
+     'main.conversation': { kind: 'single'; scope: 'session-maybe'; inject: ConversationShellInjected }
++    /** A presentation may mount multiple independently bound Conversation occurrences. */
++    'conversation.presentation': { kind: 'single'; scope: 'root'; owner: { detachedViewLimit: number } }
+     /** Strict per-Session Conversation body. */
+     'conversation.session': {
+       kind: 'single'
+@@ -422,6 +424,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+   }
+ 
+   interface SlotFactoryMap {
++    /** A single Conversation under the caller's Session provider. */
++    'conversation.panel': {
++      scope: 'root'
++      children: { 'main.conversation': { kind: 'single'; scope: 'session-maybe'; inject: ConversationShellInjected } }
++    }
+     /** Reusable Conversation content instantiated by presentation hosts. */
+     'conversation.content': {
+       scope: 'session-maybe'
 diff --git a/packages/client/ui-conversation/src/client/conversation/assembly.ts b/packages/client/ui-conversation/src/client/conversation/assembly.ts
 index 43afa51eac0e7a13869474dd37899ffd21d4a5fb..b95d892e03c966507835959984abf7268ac288a3 100644
 --- a/packages/client/ui-conversation/src/client/conversation/assembly.ts
@@ -380,199 +362,48 @@ index fa715eb70ece7546045d28c36ab8f39c1d3567ff..f8afb286381af5f2b7c10d07bc8c233f
    return true
  }
  
-diff --git a/packages/client/ui-conversation/src/client/locales.ts b/packages/client/ui-conversation/src/client/locales.ts
-index 64774be7a09c2eb73b614709530d0e525faefea8..aeed3b4a353488d1ccba78f788451cd87a63d002 100644
---- a/packages/client/ui-conversation/src/client/locales.ts
-+++ b/packages/client/ui-conversation/src/client/locales.ts
-@@ -11,6 +11,7 @@ const PLAN_NEXT_ACTION_EN = 'describe your task to generate plan'
- export const zh = {
-   'quote.remove': '移除引用',
-   'shortcut.newline': '换行',
-+  'shortcut.modelMenu': '打开模型菜单',
-   'shortcut.complementary': '使用互补的 Queue／Steer 方式',
-   'shortcut.slash': '打开命令菜单',
-   'shortcut.mention': '打开引用菜单',
-@@ -433,6 +434,7 @@ export type ConversationKey = keyof typeof zh
- export const en = {
-   'quote.remove': 'Remove quote',
-   'shortcut.newline': 'New line',
-+  'shortcut.modelMenu': 'Open model menu',
-   'shortcut.complementary': 'Use the complementary Queue / Steer action',
-   'shortcut.slash': 'Open command menu',
-   'shortcut.mention': 'Open reference menu',
-@@ -854,6 +856,7 @@ export const en = {
- export const ja = {
-   'quote.remove': '引用を削除',
-   'shortcut.newline': '改行',
-+  'shortcut.modelMenu': 'モデルメニューを開く',
-   'shortcut.complementary': '補助のキュー / 実行中の指示変更を使用',
-   'shortcut.slash': 'コマンドメニューを開く',
-   'shortcut.mention': '参照メニューを開く',
-@@ -1273,6 +1276,7 @@ export const ja = {
- export const es = {
-   'quote.remove': 'Eliminar cotización',
-   'shortcut.newline': 'Nueva linea',
-+  'shortcut.modelMenu': 'Abrir el menú de modelos',
-   'shortcut.complementary': 'Usar la acción alternativa de poner en cola o redirigir',
-   'shortcut.slash': 'Abrir menú de comandos',
-   'shortcut.mention': 'Abrir menú de referencia',
-@@ -1694,6 +1698,7 @@ export const es = {
- export const fr = {
-   'quote.remove': 'Supprimer le devis',
-   'shortcut.newline': 'Nouvelle ligne',
-+  'shortcut.modelMenu': 'Ouvrir le menu des modèles',
-   'shortcut.complementary': 'Utiliser l’action alternative de mise en attente ou de guidage',
-   'shortcut.slash': 'Ouvrir le menu des commandes',
-   'shortcut.mention': 'Ouvrir le menu de référence',
-@@ -2115,6 +2120,7 @@ export const fr = {
- export const de = {
-   'quote.remove': 'Zitat entfernen',
-   'shortcut.newline': 'Neue Zeile',
-+  'shortcut.modelMenu': 'Modellmenü öffnen',
-   'shortcut.complementary': 'Die alternative Aktion zum Vormerken oder Lenken verwenden',
-   'shortcut.slash': 'Befehlsmenü öffnen',
-   'shortcut.mention': 'Referenzmenü öffnen',
-@@ -2536,6 +2542,7 @@ export const de = {
- export const ru = {
-   'quote.remove': 'Удалить цитату',
-   'shortcut.newline': 'Новая строка',
-+  'shortcut.modelMenu': 'Открыть меню моделей',
-   'shortcut.complementary': 'Использовать альтернативное действие: поставить в очередь или направить',
-   'shortcut.slash': 'Открыть меню команд',
-   'shortcut.mention': 'Открыть меню ссылок',
-@@ -2957,6 +2964,7 @@ export const ru = {
- export const pt = {
-   'quote.remove': 'Remover cotação',
-   'shortcut.newline': 'Nova linha',
-+  'shortcut.modelMenu': 'Abrir o menu de modelos',
-   'shortcut.complementary': 'Usar a ação alternativa de enfileirar ou orientar',
-   'shortcut.slash': 'Abrir menu de comando',
-   'shortcut.mention': 'Abrir menu de referência',
 diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
-index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..bd70be24b6fca867b29a963e01d32a46ca262022 100644
+index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..79597990505e2c360958659206ba84e63810e14a 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
 +++ b/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
-@@ -1,12 +1,101 @@
--/** Root-scoped main occupant; Session binding belongs to its Conversation child. */
+@@ -1,5 +1,5 @@
+ /** Root-scoped main occupant; Session binding belongs to its Conversation child. */
 -import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-+/** Main Conversation views share history with Workspace navigation but own their mounted subtrees. */
-+import { Activity, useCallback, useMemo, useState } from 'react'
-+import { createPortal } from 'react-dom'
-+import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
-+import type { HostObservable, InjectFace, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-+import type { SessionId } from '@deepseek-ai/dsh-session/types'
++import type { FactoryComponentPropsOf, HostObservable, InjectFace, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
  import type {} from '../contract/slots.ts'
-+import css from './ConversationRoot.module.css'
-+
-+/** The default Provider selection and one independent Provider target per mounted Session. */
-+export interface ConversationPanelInjected {
-+  readonly hooks: {
-+    readonly mainSession: HostObservable<{ readonly key: string | undefined }>
-+    readonly detachedViewLimit: HostObservable<number | undefined>
-+  }
-+  readonly retainView: (id: SessionId) => SessionReference
-+}
-+
-+type PanelProps = PropsRuntime<'main'> & PropsRenderSlots<'main.conversation'> & InjectFace<ConversationPanelInjected>
-+
-+interface View {
-+  readonly id: SessionId | undefined
-+  /** Mount identity survives the empty Hero adopting its first Session. */
-+  readonly key: number
-+}
-+
-+function MountedConversation({ retainId, active, SessionProvider, renderSlot, retainView }:
-+  Pick<PanelProps, 'SessionProvider' | 'renderSlot' | 'retainView'> & { retainId: SessionId | undefined; active: boolean }) {
-+  const [reference, setReference] = useState<SessionReference>()
-+  const retain = useCallback((anchor: HTMLTemplateElement | null) => {
-+    if (anchor === null || retainId === undefined) return
-+    const owned = retainView(retainId)
-+    setReference(owned)
-+    return () => { owned.release() }
-+  }, [retainId, retainView])
-+
-+  // Activity pauses subscriptions and focus handlers. Detaching also excludes the inactive
-+  // conversation from document-wide queries. Bracket descendant layout work with the two refs:
-+  // restore the host before measuring on reveal, and leave it connected through scroll cleanup.
-+  const [host] = useState(() => {
-+    const element = document.createElement('div')
-+    element.className = css.viewHost as string
-+    return element
-+  })
-+  const connect = useCallback((anchor: HTMLTemplateElement | null) => { anchor?.after(host) }, [host])
-+  const disconnect = useCallback(() => () => { host.remove() }, [host])
-+  const body = useMemo(() => renderSlot('main.conversation', {}), [renderSlot])
-+  const empty = useCallback(() => body, [body])
-+  return (
-+    <>
-+      <Activity mode={active ? 'visible' : 'hidden'}>
-+        <template ref={connect} />
-+        {createPortal(
-+          <SessionProvider {...(active ? {} : { session: reference })} empty={empty}>{body}</SessionProvider>,
-+          host,
-+        )}
-+        <template ref={disconnect} />
-+      </Activity>
-+      <template ref={retain} />
-+    </>
-+  )
-+}
  
  /**
-- * Render the Conversation with optional current-Session binding.
-- * @param props - main-slot inputs and the declared Conversation renderer.
-- * @returns the Conversation subtree.
-+ * Preserve recently viewed Conversations only while Workspace keeps their history.
-+ * @param props - main selection, retention, and the declared Conversation renderer.
-+ * @returns the foreground Conversation followed by detached views in most-recent-first order.
+@@ -7,6 +7,29 @@ import type {} from '../contract/slots.ts'
+  * @param props - main-slot inputs and the declared Conversation renderer.
+  * @returns the Conversation subtree.
   */
 -export function ConversationPanel({ renderSlot }: PropsRuntime<'main'> & PropsRenderSlots<'main.conversation'>) {
--  return renderSlot('main.conversation', {})
-+export function ConversationPanel({
-+  useMainSession, useSessions, useDetachedViewLimit, SessionProvider, renderSlot, retainView,
-+}: PanelProps) {
-+  const id = useMainSession(binding => binding.key as SessionId | undefined)
-+  // The inherited main binding can still render a removed Session's disabled composer.
-+  const listed = useSessions(({ byId }) => id === undefined ? undefined : byId[id]?.id)
-+  const limit = useDetachedViewLimit(value => value) ?? 0
-+  const [views, setViews] = useState<readonly [View, ...View[]]>([{ id, key: 0 }])
-+  const [current] = views
-+  const kept = useSessions(({ byId }) => views.filter((view) => {
-+    if (view.id === undefined || view.id === id) return false
-+    const owners = byId[view.id]?.retainedBy
-+    // Source keys exist only for positive counts. During navigation the incoming main reference
-+    // can replace Workspace's recentViews reference before the outgoing main releases.
-+    return owners !== undefined && (Object.hasOwn(owners, 'recentViews') || Object.hasOwn(owners, 'mainView'))
-+  }).slice(0, limit), (a, b) => a.length === b.length && a.every((view, index) => view === b[index]))
-+  if (current.id !== id || views.length !== kept.length + 1) {
-+    const selected = views.find(view => view.id === id)
-+    const newKey = Math.max(...views.map(view => view.key)) + 1
-+    const next = selected ?? { id, key: current.id === undefined ? current.key : newKey }
-+    setViews([next, ...kept])
-+  }
-+  return <>{views.map(view => (
-+    <MountedConversation
-+      key={view.key}
-+      active={view.id === id}
-+      retainId={view.id === id ? listed : view.id}
-+      SessionProvider={SessionProvider}
-+      renderSlot={renderSlot}
-+      retainView={retainView}
-+    />
-+  ))}</>
++export function ConversationPanel({ renderSlot }: FactoryComponentPropsOf<'conversation.panel'>) {
+   return renderSlot('main.conversation', {})
  }
-diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css b/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
-index f96f404649b2ae66959ff64a7e9a82a7e559f8fa..7a631537040078e43da95ad268feb3629581c4b9 100644
---- a/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
-+++ b/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
-@@ -1,3 +1,7 @@
-+.viewHost {
-+  display: contents;
++
++/** Live configuration of the presentation host. */
++export interface ConversationPanelInjected {
++  hooks: { detachedViewLimit: HostObservable<number | undefined> }
 +}
 +
- .root {
-   position: relative; /* positioning context for slot-owned absolute chrome */
-   display: flex;
++/**
++ * @param props - Presentation outlet and the current view budget.
++ * @returns A single panel unless a presentation plugin manages the occurrences.
++ */
++export function Presentation({ renderSlot, useDetachedViewLimit }:
++  PropsRuntime<'main'> & PropsRenderSlots<'conversation.presentation'> & InjectFace<ConversationPanelInjected>) {
++  const detachedViewLimit = useDetachedViewLimit(limit => limit ?? 0)
++  return renderSlot('conversation.presentation', { detachedViewLimit })
++}
++
++/**
++ * @param props - Registered Conversation factories.
++ * @returns The foreground Conversation when no override is available.
++ */
++export function SinglePanel({ renderFactorySlot }: PropsRenderFactories) {
++  return renderFactorySlot('conversation.panel', {})
++}
 diff --git a/packages/client/ui-conversation/src/index.ts b/packages/client/ui-conversation/src/index.ts
 index 23b557467b3166ce5fa5feb286d26c22a425cd95..9c142446957bd05727b59546bf7b77675f976d10 100644
 --- a/packages/client/ui-conversation/src/index.ts

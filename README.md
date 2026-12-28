@@ -10,7 +10,7 @@ olumi 是基于 DeepSeek Harness（DSH）的独立产品，提供 Web 和桌面�
 | DSH `0.4.0-rc.1` | [引擎锁](engine/engine.lock.json)固定官方提交 `a27af8b` 和基础树 `baseTree`。插件兼容性按 DSH 版本判断。 |
 | 集成树 `tree` | 组装后的预期 Git 树。`referenceTree` 仅用于对照原 Fork `3fccda9`，不作为重构后的验收值。 |
 
-在[组装清单](engine/overlay.json)中查找文件归属。产品独有文件用 `files` 映射，例如 `modules/` 下的功能源码。修改上游已有文件时，更新 `engine/patches/` 下对应的功能补丁和清单中的文件数。每个目标路径只能有一个来源。
+在[组装清单](engine/overlay.json)中查找文件归属。`files` 将 `plugins/` 下的独立包和 `modules/` 下的宿主适配代码映射到引擎。修改上游已有文件时，更新 `engine/patches/` 下对应的功能补丁和清单中的文件数。每个目标路径只能有一个来源。
 
 新脚本、测试或说明文档需要随候选版本导出时，在 `support` 中逐个声明。导出命令不会自动收集这些目录下的其他文件。
 
@@ -55,6 +55,50 @@ pnpm run dev
 pnpm run engine:refresh
 git diff -- engine/engine.lock.json
 ```
+
+## 内置插件
+
+Web 和 Desktop 共用 `web-app` 组合。各包有独立的 Cordis 行，默认启用。包名使用引擎的工作区命名规则，版本跟随引擎锁。它们来自 olumi，不是官方发行包，不要发布到 npm。
+
+| 包 | 作用 | 禁用后 |
+| --- | --- | --- |
+| [models](plugins/models/) | 模型快捷键和速度控件 | 保留普通模型选择和宿主速度协议。 |
+| [preferences](plugins/preferences/) | 工作区直接打开与编辑器偏好 | 保留文件管理器和共享默认值。 |
+| [workspace](plugins/workspace/) | 侧栏分区、拖排与按日归档 | 仍可浏览工作区，归档权限由宿主判断。 |
+| [desktop-ui](plugins/desktop-ui/) | Dock 未读数和排除规则 | 清除角标，不修改已读状态。 |
+| [input](plugins/input/) | Skill 查询优先和显式选择 | 候选回到来源声明的顺序。 |
+| [agents](plugins/agents/) | 子 Agent 角色编辑 | 保留已保存的角色及执行限制。 |
+| [codex](plugins/codex/) | Codex 授权界面 | 关闭授权交互，不删除凭据。 |
+| [conversation](plugins/conversation/) | 保留最近的会话视图，控制侧栏开合 | 只呈现前台会话。 |
+
+### 启停
+
+将以下内容保存为独立的本地测试配置，例如 `disable-models.yml`。用 `olumi-<包名>` 指定组合行，不要改已安装的外部插件。
+
+```yaml
+- id: olumi-models
+  disabled: true
+```
+
+```sh
+pnpm run dev --patch "$PWD/disable-models.yml"
+```
+
+打开会话后，模型选择按钮仍在，模型菜单快捷键不再生效。停止测试服务，去掉覆盖再启动即可恢复。配置层的热重载取决于运行中的配置监听器。
+
+### 单包构建
+
+在产品根目录检查源码差异。新增文件须在组装清单中声明，目标为 `packages/client/olumi-<包名>/`。更新集成树后，以下命令只打包 `models`，不运行桌面打包或安装。
+
+```sh
+pnpm run engine:refresh
+git diff -- engine/engine.lock.json
+pnpm run build:plugin models
+```
+
+成功时输出包名和入口摘要。产物在 `.olumi/engine/packages/client/olumi-models/lib/`。单包重建只适用于本地开发，原完整构建记录随之失效。未改宿主接口时可单独更新开发目录中的包，再由开发服务加载。`build:plugin` 本身不启动监听器。
+
+修改宿主接口或组合依赖后要重新构建。发布桌面版始终需要重新打包，不能用单包产物替换已安装应用。升级引擎时，核对每个内置包的版本和项目引用，并在候选目录中暂存必要的调整后再导出。
 
 ## 验证与构建
 

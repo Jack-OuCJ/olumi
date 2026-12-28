@@ -1,10 +1,5 @@
-/** Publishes the workspace's unread Session count to the macOS Desktop shell. */
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
+/** The public registration point outlives the optional publisher and never subscribes by itself. */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sessionVisible } from './tree.ts'
 
 /** A synchronous exclusion rule for the native count, not the shared reading state. */
 interface DockUnreadFilter {
@@ -36,78 +31,35 @@ type DesktopDockGlobal = typeof globalThis & {
 }
 
 /**
- * Publish distinct unread Sessions eligible for the default sidebar list, regardless of its current filter or expansion.
- * Clear the badge when reading state is unavailable or the contribution unloads. No-op without the native bridge.
- * @param ctx - Workspace plugin context with the Session catalog, reading state, and Workspace list.
- * @returns The filter registry, or undefined on clients without a Dock bridge.
+ * Keep existing contributions addressable before the Desktop plugin starts and across its reloads.
+ * @returns A stable registration endpoint and a reversible attachment for the publisher.
  */
-export function installDockUnreadBadge(ctx: Context): DockUnreadFilters | undefined {
-  const setDockUnreadCount = (globalThis as DesktopDockGlobal).dshDesktop?.setDockUnreadCount
-  if (setDockUnreadCount === undefined) return
-  const status = ctx.uiSession.sessionStatus
-  const { list: sessions } = ctx.sessions
-  const { list: workspaces } = ctx.workspaces
-  const filters: { excludes(id: SessionId): boolean; dispose(): void }[] = []
-  let published: number | undefined
-  const publish = (): void => {
-    const catalog = sessions.getSnapshot()
-    const workspace = workspaces.getSnapshot()
-    let count = 0
-    if (status.readingReady.getSnapshot() && catalog.phase === 'ready' && workspace.phase === 'ready') {
-      const archived = new Set(workspace.archivedSessionIds)
-      for (const [id, state] of status.getSnapshot()) {
-        if (!state.completionUnread) continue
-        const session = catalog.byId[id]
-        if (session === undefined || !sessionVisible(session, undefined, archived, 'default')) continue
-        if (!filters.some(filter => filter.excludes(id))) count++
-      }
-    }
-    if (published === count) return
-    setDockUnreadCount(count)
-    published = count
+export function createDockRelay() {
+  const entries = new Set<{ rule: DockUnreadFilter; off: (() => void) | undefined }>()
+  let target: DockUnreadFilters | undefined
+  const filters: DockUnreadFilters = {
+    register(rule) {
+      const entry = { rule, off: target?.register(rule) }
+      entries.add(entry)
+      return () => { if (entries.delete(entry)) entry.off?.() }
+    },
   }
-  ctx.effect(() => {
-    const disposers = [sessions.subscribe(publish), workspaces.subscribe(publish), status.subscribe(publish),
-      status.readingReady.subscribe(publish)]
-    publish()
-    return () => {
-      for (const dispose of disposers) dispose()
-      for (const entry of filters.splice(0)) entry.dispose()
-      setDockUnreadCount(0)
-    }
-  }, 'ui-workspace: Dock unread badge')
   return {
-    register(filter) {
-      let active = false
-      const unsubscribe = filter.subscribe(() => { if (active) publish() })
-      const entry = {
-        excludes(id: SessionId) {
-          try { return filter.excludes(id) } catch (error) {
-            console.warn('Dock unread filter failed; ignoring its exclusion for this Session:', error)
-            return false
-          }
-        },
-        dispose() {
-          active = false
-          try { unsubscribe() } catch (error) {
-            console.warn('Dock unread filter detached but unsubscribe failed:', error)
-          }
-        },
+    filters: (globalThis as DesktopDockGlobal).dshDesktop?.setDockUnreadCount ? filters : undefined,
+    attach(publisher: DockUnreadFilters) {
+      if (target) throw new Error('Dock publisher already attached')
+      target = publisher
+      for (const entry of entries) {
+        try { entry.off = publisher.register(entry.rule) } catch (error) {
+          console.warn('Dock filter could not resume:', error)
+        }
       }
-      filters.push(entry)
-      active = true
-      const remove = () => {
-        const index = filters.indexOf(entry)
-        if (index < 0) return false
-        filters.splice(index, 1)
-        entry.dispose()
-        return true
+      return () => {
+        if (target !== publisher) return
+        target = undefined
+        // The publisher releases its subscriptions together, without publishing intermediate counts.
+        for (const entry of entries) entry.off = undefined
       }
-      try { publish() } catch (error) {
-        remove()
-        throw error
-      }
-      return () => { if (remove()) publish() }
     },
   }
 }

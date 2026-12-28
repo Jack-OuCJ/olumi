@@ -770,7 +770,7 @@ index d14e8e96ee4264a4e018711f196d6f0fbb6265b1..2cb6ceee5c197cb57bae5265d1f4c893
      ...environment, CSC_LINK: 'unused.p12', CSC_KEY_PASSWORD: 'unused-secret', APPLE_API_KEY: 'unused.p8',
      DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Unused identity', DSH_DESKTOP_MACOS_TEAM_ID: 'TEAMID1234',
    }, run)
-@@ -345,16 +345,29 @@ it.each([
+@@ -345,16 +345,46 @@ it.each([
    expect(withMacOSNotarizationProxy).not.toHaveBeenCalled()
    expect(packageMacOSArtifacts).not.toHaveBeenCalled()
    expect(writeFileSync).not.toHaveBeenCalled()
@@ -792,6 +792,23 @@ index d14e8e96ee4264a4e018711f196d6f0fbb6265b1..2cb6ceee5c197cb57bae5265d1f4c893
 +  expect(builder?.[3].env.DSH_DESKTOP_STAGE_LOCAL).toBe('1')
  })
  
++it.each([true, false])('limits verified package reuse to local staging (stageLocal=%s)', async (stageLocal) => {
++  const { run, stages } = supervisor()
++  const args = ['mac-arm64', '--unsigned', '--dir', ...(stageLocal ? ['--stage-local'] : [])]
++  const invocation = parseDesktopPackageInvocation(args, 'darwin', 'arm64')
++  await packageTarget(invocation, {
++    ...environment, DSH_DESKTOP_BUILD_COMMIT: 'a'.repeat(40), OLUMI_LOCAL_BUILD: 'a'.repeat(40), OLUMI_REUSE_PACKAGES: '1',
++  }, run)
++  const runtime = run.run.mock.calls.find(call => call[0] === 'run prepare:runtime')
++  expect(runtime?.[3].env.OLUMI_LOCAL_RUNTIME).toBe(stageLocal ? '1' : '0')
++  expect(runtime?.[3].env.OLUMI_REUSE_PACKAGES).toBe(stageLocal ? '1' : '0')
++  expect(stages.some(stage => stage.startsWith('--dir packages/fs/olumi-search pack '))).toBe(stageLocal)
++  expect(stages.some(stage => stage.startsWith('run release:pack --family vendor'))).toBe(!stageLocal)
++  expect(stages).toContain('run prepare:packages')
++  expect(stages).toContain('run prepare:dsh')
++  expect(stages.at(-1)).toBe('exec tsx scripts/smoke-packaged-runtime.ts --unsigned')
++})
++
 +it.each(['run build --profile local', 'exec tsx scripts/smoke-packaged-runtime.ts --unsigned'])(
 +  'does not provide an app for local installation when %s fails', async (failure) => {
 +    const { run, stages } = supervisor(failure)

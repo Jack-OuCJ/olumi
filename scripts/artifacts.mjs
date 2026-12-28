@@ -9,12 +9,13 @@ const clientRecord = '.dsh-build/client-build-environment.json'
 const shell = 'apps/desktop/lib'
 const host = 'apps/desktop-host/lib'
 const icon = 'apps/desktop/resources/olumi/M59-Mac-Light'
-const packageCache = 'apps/desktop/.desktop-build'
-const macTarget = `targets/mac-${process.arch}`
+export const packageCache = 'apps/desktop/.desktop-build'
+export const macTarget = `targets/mac-${process.arch}`
 const macStage = `${packageCache}/${macTarget}/local-install`
 const bundle = join(engine, macStage, 'olumi.app')
 export const trace = join(state, 'build.json')
-export const needsDesktop = command => ['desktop', 'mac', 'verify'].includes(command)
+export const isMac = command => command === 'mac' || command === 'mac-development'
+export const needsDesktop = command => isMac(command) || ['desktop', 'verify'].includes(command)
 
 export function digest(dir, names) {
   const hash = createHash('sha256')
@@ -42,14 +43,18 @@ function swiftReleaseAlias(path) {
 }
 
 // Directory link counts include subdirectories; only regular files must have a single name.
-function checkOutput(path) {
+export function checkOutput(path, hash, base = engine, allowedAlias = swiftReleaseAlias) {
   const stat = lstatSync(path)
-  if (stat.isSymbolicLink() && swiftReleaseAlias(path)) return
+  hash?.update(JSON.stringify([relative(base, path), stat.mode, stat.isDirectory() ? 0 : stat.size]))
+  if (stat.isSymbolicLink() && allowedAlias(path)) {
+    hash?.update(readlinkSync(path))
+    return
+  }
   if (stat.isDirectory()) {
-    for (const child of readdirSync(path)) checkOutput(join(path, child))
+    for (const child of readdirSync(path).sort()) checkOutput(join(path, child), hash, base, allowedAlias)
   } else if (!stat.isFile() || stat.nlink !== 1) {
     throw Error(`Unexpected build link or special file: ${path}`)
-  }
+  } else hash?.update(readFileSync(path))
 }
 
 // The packager deletes children of packed and writes into multiple sibling trees.
@@ -70,8 +75,9 @@ function checkPackageParents(path) {
 
 // Git status omits the outputs tools overwrite. Inspect them before any writes,
 // and again before trusting an engine reader that follows file links.
-function checkWorkspace() {
+export function checkWorkspace(hash) {
   const ignored = git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'])
+  const generated = []
   for (const name of ignored.split('\0').filter(Boolean)) {
     if (/(^|\/)\.(env(\.|$)|npmrc$)/i.test(name)) throw Error(`Unexpected local configuration: ${name}`)
     const path = join(engine, name.replace(/\/$/, ''))
@@ -81,7 +87,10 @@ function checkWorkspace() {
       continue
     }
     if (!/(^|\/)node_modules\/$/.test(name)) {
-      checkOutput(path)
+      checkOutput(path, hash)
+      if (/^(?:apps|packages|vendor|native)\/.+\/lib\/$/.test(name) || /(^|\/)tsconfig[^/]*\.tsbuildinfo$/.test(name)) {
+        generated.push(path)
+      }
       continue
     }
     for (const child of ['.bin', '.pnpm', '.modules.yaml', '.bin/pnpm']) {
@@ -89,6 +98,7 @@ function checkWorkspace() {
       if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink !== 1)) throw Error(`Redirected ${name}${child}`)
     }
   }
+  return generated
 }
 
 export function quarantinePlugin(dir, previous) {
@@ -109,29 +119,35 @@ export function quarantinePlugin(dir, previous) {
   }
 }
 
-export function quarantineArtifacts(command, previous) {
-  checkWorkspace()
+export function quarantineArtifacts(command, previous, plan) {
+  const generated = checkWorkspace()
   const dirs = needsDesktop(command) ? [web, shell, host] : [web]
   if (git(['ls-files', '--', ...dirs, clientRecord, packageCache])) throw Error('Tracked files in build output')
   // Start every packaging run with an empty cache. Preserve previous apps and nested
   // links as one opaque directory; no tool may write through a previous package tree.
   const cache = join(engine, packageCache)
-  if (command === 'mac' && lstatSync(cache, { throwIfNoEntry: false })) {
+  let retained
+  if (isMac(command) && lstatSync(cache, { throwIfNoEntry: false })) {
     if (realpathSync(cache) !== cache || !lstatSync(cache).isDirectory()) throw Error(`Invalid packaging path: ${cache}`)
     const backup = mkdtempSync(join(state, 'previous-package-'))
-    renameSync(cache, join(backup, 'cache'))
+    retained = join(backup, 'cache')
+    renameSync(cache, retained)
     console.log(`Previous desktop package retained in ${backup}`)
   }
-  const records = [trace, join(engine, clientRecord)]
-  for (const path of [...records, ...dirs.map(dir => join(engine, dir))]) {
+  const record = join(engine, clientRecord)
+  const paths = plan === 'same' ? [] : [record, ...dirs.map(dir => join(engine, dir))]
+  // Bundlers with clean:false can otherwise leave old shared-[hash].js files in npm pack.
+  if (plan !== 'same') paths.push(...generated)
+  for (const [index, path] of [...new Set(paths)].entries()) {
     const stat = lstatSync(path, { throwIfNoEntry: false })
     if (!stat) continue
-    const file = records.includes(path)
+    const file = path === record || path.endsWith('.tsbuildinfo')
     if (realpathSync(path) !== path || !(file ? stat.isFile() && stat.nlink === 1 : stat.isDirectory())) {
       throw Error(`Unexpected build path: ${path}`)
     }
-    renameSync(path, join(previous, path === trace ? 'trace' : path.slice(engine.length + 1).replaceAll('/', '-')))
+    renameSync(path, join(previous, String(index)))
   }
+  return retained
 }
 
 function artifact(path) {
@@ -145,8 +161,8 @@ function artifact(path) {
 // Pin the verified native digest in our receipt, not just a path to a replaceable record.
 function clientArtifacts(command, commit, env) {
   const expected = { DSH_CLIENT_COMMIT_HASH: commit.slice(0, 7), DSH_CLIENT_VERSION: lock.version }
-  // The unsigned macOS packager rebuilds the client after the ordinary desktop build.
-  if (command === 'mac') expected.DSH_CLIENT_BUILD_PROFILE = 'local'
+  // The unsigned macOS packager consumes the local profile, not ordinary desktop output.
+  if (isMac(command)) expected.DSH_CLIENT_BUILD_PROFILE = 'local'
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { readClientBuildRecord } from './scripts/client-build-environment.ts'
     console.log(JSON.stringify(readClientBuildRecord(process.cwd(), JSON.parse(process.argv[1]))))
@@ -209,6 +225,6 @@ export function inspectArtifacts(command, commit, env) {
   for (const [, script] of scripts) artifact(`${web}/${script}`)
   const artifacts = { [web]: digest(engine, [web]), client: clientArtifacts(command, commit, env) }
   if (needsDesktop(command)) artifacts.desktop = desktopArtifacts(env)
-  if (command === 'mac') artifacts.mac = macArtifact(commit, env)
+  if (isMac(command)) artifacts.mac = macArtifact(commit, env)
   return artifacts
 }

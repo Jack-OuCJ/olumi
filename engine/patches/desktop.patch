@@ -595,7 +595,46 @@ index ca8893abd8d892af268628e474135a53b966ba12..b075e469f31a54e9924a622e6c387179
    if (target.platform === 'win32') {
      electronBuilderEnv.ELECTRON_BUILDER_COMPRESSION_LEVEL = String(resolveWindowsPackageSettings(environment).compressionLevel)
    }
-@@ -585,13 +622,13 @@ export async function packageTarget(
+@@ -493,8 +530,13 @@ export async function packageTarget(
+     })
+   }
+   // Desktop consumes target-specific helpers, not the build host's source helper.
+-  await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'],
+-    { ...buildEnv, DSH_SKIP_CUA_HELPER_BUILD: '1' }, REPOSITORY_ROOT)
++  const prepared = invocation.stageLocal && !!environment.DSH_DESKTOP_BUILD_COMMIT
++    && environment.OLUMI_LOCAL_BUILD === environment.DSH_DESKTOP_BUILD_COMMIT
++  const reusePackages = prepared && environment.OLUMI_REUSE_PACKAGES === '1'
++  if (!prepared) {
++    await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'],
++      { ...buildEnv, DSH_SKIP_CUA_HELPER_BUILD: '1' }, REPOSITORY_ROOT)
++  }
+   if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
+   let preparationFailure: { error: unknown } | undefined
+   const executePreparation = async (args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<void> => {
+@@ -539,6 +581,11 @@ export async function packageTarget(
+       buildPaths.packedDsh,
+     ], buildEnv, REPOSITORY_ROOT)
++    // The preset requires this private workspace, outside the public DSH release family.
++    if (invocation.stageLocal) await executePreparation([
++      '--dir', 'packages/fs/olumi-search', 'pack', '--pack-destination', buildPaths.packedDsh,
++    ], buildEnv, REPOSITORY_ROOT)
++    if (reusePackages) return
+     await executePreparation(['run', 'release:pack', '--family', 'vendor', '--out', buildPaths.packedVendor, ...packArguments], buildEnv, REPOSITORY_ROOT)
+     rmSync(buildPaths.packedLandlock, { recursive: true, force: true })
+     mkdirSync(buildPaths.packedLandlock, { recursive: true })
+     await executePreparation(['--dir', 'native/system', 'run', 'build:ts'], buildEnv, REPOSITORY_ROOT)
+@@ -552,7 +599,9 @@ export async function packageTarget(
+     ], buildEnv, REPOSITORY_ROOT)
+   }
+   const prepareRuntime = () => executePreparation(
+-    ['run', 'prepare:runtime', ...(signPrimaryRuntime ? ['--defer-primary-runtime-smoke'] : [])], downloadEnv)
++    ['run', 'prepare:runtime', ...(signPrimaryRuntime ? ['--defer-primary-runtime-smoke'] : [])], {
++      ...downloadEnv, OLUMI_LOCAL_RUNTIME: prepared ? '1' : '0', OLUMI_REUSE_PACKAGES: reusePackages ? '1' : '0',
++    })
+   if (target.platform === 'win32') {
+     const results = await Promise.allSettled([pack(), prepareRuntime()])
+     for (const result of results) if (result.status === 'rejected') throw result.reason
+@@ -585,13 +634,13 @@ export async function packageTarget(
    } else if (target.platform === 'darwin' && !invocation.unsigned && !invocation.skipNotarization) {
      await execute([...desktopElectronBuilderArguments(target, true), '--config.mac.notarize=false'], electronBuilderEnv)
      await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts'], targetEnv)
@@ -611,7 +650,7 @@ index ca8893abd8d892af268628e474135a53b966ba12..b075e469f31a54e9924a622e6c387179
        for (const format of ['dmg', 'zip'] as const) {
          await buildMacArtifact({ format, appPath, output: artifactsRoot })
        }
-@@ -605,6 +642,7 @@ export async function packageTarget(
+@@ -605,6 +654,7 @@ export async function packageTarget(
      writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
    }
    if (journal) recordPackagingEvent(journal, { type: 'artifacts', directory: artifactsRoot })

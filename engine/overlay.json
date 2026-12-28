@@ -1022,6 +1022,15 @@
       ]
     },
     {
+      "id": "incremental",
+      "patch": "engine/patches/incremental.patch",
+      "purpose": "本机打包沿用已核验的原生构建和主运行时，以 Electron 自带的官方摘要验证下载",
+      "test": "tests/build.test.mjs",
+      "retire": "上游提供按目标复用构建和运行时的入口",
+      "files": 2,
+      "dependsOn": ["desktop"]
+    },
+    {
       "id": "documentation",
       "patch": "engine/patches/documentation.patch",
       "purpose": "随行为同步的文档及迁移记录",

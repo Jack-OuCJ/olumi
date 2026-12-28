@@ -136,6 +136,57 @@ index 50d1ac83f7a04bdca0b8f4b1dc6e4699b3c52ac7..e41724bc6e4c71958f59b72c5923dd89
  // Redacted namespace vocabulary for the settings namespace (secrets never ride
  // it). It travels with its seam, whose `./types` the Client face already reads.
  export type {
+diff --git a/packages/bundle/sdk-preset/package.json b/packages/bundle/sdk-preset/package.json
+index 6defb884a125c5ec9ca12343279da2c0bab1f1db..a93761326940c76e46cd6b8aadb5d0fb1a94dddf 100644
+--- a/packages/bundle/sdk-preset/package.json
++++ b/packages/bundle/sdk-preset/package.json
+@@ -72,6 +72,7 @@
+     "@deepseek-ai/dsh-tool-cordis": "workspace:*",
+     "@deepseek-ai/dsh-tool-document": "workspace:*",
+     "@deepseek-ai/dsh-tool-fs": "workspace:*",
++    "@deepseek-ai/dsh-olumi-search": "workspace:*",
+     "@deepseek-ai/dsh-tool-fs-search": "workspace:*",
+     "@deepseek-ai/dsh-tool-goal": "workspace:*",
+     "@deepseek-ai/dsh-tool-jobs": "workspace:*",
+diff --git a/packages/bundle/sdk-preset/presets/cordis.patch.yml b/packages/bundle/sdk-preset/presets/cordis.patch.yml
+index 054ca0363ba13247d53585b7d44238858c0f2d68..af4b8be2c18bf1e30b87283d1b62c40269f9520e 100644
+--- a/packages/bundle/sdk-preset/presets/cordis.patch.yml
++++ b/packages/bundle/sdk-preset/presets/cordis.patch.yml
+@@ -33,7 +33,7 @@
+           - id: tool-fs
+             name: '@deepseek-ai/dsh-tool-fs'
+           - id: tool-fs-search
+-            name: '@deepseek-ai/dsh-tool-fs-search'
++            name: '@deepseek-ai/dsh-olumi-search'
+             config:
+               sampleOverCapGlobResults: false
+           - id: tool-jobs
+diff --git a/packages/bundle/sdk-preset/presets/ptc.patch.yml b/packages/bundle/sdk-preset/presets/ptc.patch.yml
+index 2e2783831fee2978eed122e6494894751317129a..ba97a96c49f6de7cba388149e1501453d5a8670d 100644
+--- a/packages/bundle/sdk-preset/presets/ptc.patch.yml
++++ b/packages/bundle/sdk-preset/presets/ptc.patch.yml
+@@ -30,7 +30,7 @@
+           - id: tool-fs
+             name: '@deepseek-ai/dsh-tool-fs'
+           - id: tool-fs-search
+-            name: '@deepseek-ai/dsh-tool-fs-search'
++            name: '@deepseek-ai/dsh-olumi-search'
+             config:
+               sampleOverCapGlobResults: false
+           - id: tool-jobs
+diff --git a/packages/bundle/sdk-preset/presets/standard.patch.yml b/packages/bundle/sdk-preset/presets/standard.patch.yml
+index 4cde1c04b72818df2f4ac6381bd1b50b51a56a4c..ab30bf592092992d4fec97f18722992468a1bb47 100644
+--- a/packages/bundle/sdk-preset/presets/standard.patch.yml
++++ b/packages/bundle/sdk-preset/presets/standard.patch.yml
+@@ -30,7 +30,7 @@
+           - id: tool-fs
+             name: '@deepseek-ai/dsh-tool-fs'
+           - id: tool-fs-search
+-            name: '@deepseek-ai/dsh-tool-fs-search'
++            name: '@deepseek-ai/dsh-olumi-search'
+             config:
+               sampleOverCapGlobResults: false
+           - id: tool-jobs
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
 index 799d1fb21f425d84f98df66e441df217ab1a55c0..fe52b030d62dc58356392225565fe644d70400d8 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
@@ -172,7 +223,7 @@ index 799d1fb21f425d84f98df66e441df217ab1a55c0..fe52b030d62dc58356392225565fe644
      - id: ui-model-selection
        name: '@deepseek-ai/dsh-client-ui-model-selection'
 diff --git a/packages/bundle/web-app/package.json b/packages/bundle/web-app/package.json
-index e805e708401362f9e5ae93260d21f99742cf11b0..10718b65ca1b462e6f312b3c0c8c34a37b1278af 100644
+index e805e708401362f9e5ae93260d21f99742cf11b0..d2949620dfa290161a8e5e57903a89e4bc25b5a6 100644
 --- a/packages/bundle/web-app/package.json
 +++ b/packages/bundle/web-app/package.json
 @@ -116,6 +116,14 @@
@@ -190,6 +241,53 @@ index e805e708401362f9e5ae93260d21f99742cf11b0..10718b65ca1b462e6f312b3c0c8c34a3
      "@deepseek-ai/dsh-client-ui-model-selection": "workspace:*",
      "@deepseek-ai/dsh-client-ui-open-in-app": "workspace:*",
      "@deepseek-ai/dsh-client-ui-permission-presets": "workspace:*",
+@@ -203,6 +211,7 @@
+     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
+     "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
+     "@deepseek-ai/dsh-tool-fs": "workspace:*",
++    "@deepseek-ai/dsh-olumi-search": "workspace:*",
+     "@deepseek-ai/dsh-tool-fs-search": "workspace:*",
+     "@deepseek-ai/dsh-tool-goal": "workspace:*",
+     "@deepseek-ai/dsh-tool-jobs": "workspace:*",
+diff --git a/packages/bundle/web-app/presets/cordis.patch.yml b/packages/bundle/web-app/presets/cordis.patch.yml
+index 5ec11514e51b860d895b7acebafe985eb039664d..74ec463bfe5ddbc9bf30ca87e7eeea45fc778133 100644
+--- a/packages/bundle/web-app/presets/cordis.patch.yml
++++ b/packages/bundle/web-app/presets/cordis.patch.yml
+@@ -32,7 +32,7 @@
+           - id: tool-fs
+             name: '@deepseek-ai/dsh-tool-fs'
+           - id: tool-fs-search
+-            name: '@deepseek-ai/dsh-tool-fs-search'
++            name: '@deepseek-ai/dsh-olumi-search'
+             config:
+               sampleOverCapGlobResults: false
+           - id: tool-jobs
+diff --git a/packages/bundle/web-app/presets/ptc.patch.yml b/packages/bundle/web-app/presets/ptc.patch.yml
+index 6aaacff81ff606b3f3e092feb78e254722cdb2a2..4d66ac5e0f039cf7e7b7ec175fe3d57a1a54a264 100644
+--- a/packages/bundle/web-app/presets/ptc.patch.yml
++++ b/packages/bundle/web-app/presets/ptc.patch.yml
+@@ -29,7 +29,7 @@
+           - id: tool-fs
+             name: '@deepseek-ai/dsh-tool-fs'
+           - id: tool-fs-search
+-            name: '@deepseek-ai/dsh-tool-fs-search'
++            name: '@deepseek-ai/dsh-olumi-search'
+             config:
+               sampleOverCapGlobResults: false
+           - id: tool-jobs
+diff --git a/packages/bundle/web-app/presets/standard.patch.yml b/packages/bundle/web-app/presets/standard.patch.yml
+index 278eca6a1db4cd94571d3bd1607d2776b70997ba..217a94a3acd5cdd3c37d286a21e8fc1a5f8a6935 100644
+--- a/packages/bundle/web-app/presets/standard.patch.yml
++++ b/packages/bundle/web-app/presets/standard.patch.yml
+@@ -29,7 +29,7 @@
+           - id: tool-fs
+             name: '@deepseek-ai/dsh-tool-fs'
+           - id: tool-fs-search
+-            name: '@deepseek-ai/dsh-tool-fs-search'
++            name: '@deepseek-ai/dsh-olumi-search'
+             config:
+               sampleOverCapGlobResults: false
+           - id: tool-jobs
 diff --git a/packages/client/remote-connection/src/index.ts b/packages/client/remote-connection/src/index.ts
 index 1b5d30590ec9ed7f3a1758fe30aeebd73f82e304..ea17e094193dc0eab1ee8b77499f3c8435dba160 100644
 --- a/packages/client/remote-connection/src/index.ts
@@ -1139,7 +1237,7 @@ index 69b8ca13779a76ee18dd9721dc0b8cab48147f4c..b74d4faa94668e40681ac924ac30e3bf
    sessionId: z.string().optional(),
  }).strict()
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae897b7addb8 100644
+index fed797a298eef1094143f33639c9aed4909d4c03..b44a37d086af3ca5a041f8820b0705f8b2998678 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
 @@ -426,6 +426,9 @@ importers:
@@ -1292,7 +1390,17 @@ index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae89
        '@deepseek-ai/dsh-auxiliary-model':
          specifier: workspace:*
          version: link:../../llm/auxiliary-model
-@@ -3899,6 +3965,30 @@ importers:
+@@ -3682,6 +3748,9 @@ importers:
+       '@deepseek-ai/dsh-tool-fs':
+         specifier: workspace:*
+         version: link:../../fs/tool-fs
++      '@deepseek-ai/dsh-olumi-search':
++        specifier: workspace:*
++        version: link:../../fs/olumi-search
+       '@deepseek-ai/dsh-tool-fs-search':
+         specifier: workspace:*
+         version: link:../../fs/tool-fs-search
+@@ -3899,6 +3968,30 @@ importers:
        '@deepseek-ai/dsh-client-ui-message-feedback':
          specifier: workspace:*
          version: link:../../client/ui-message-feedback
@@ -1323,7 +1431,17 @@ index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae89
        '@deepseek-ai/dsh-client-ui-model-selection':
          specifier: workspace:*
          version: link:../../client/ui-model-selection
-@@ -6459,6 +6549,282 @@ importers:
+@@ -4193,6 +4286,9 @@ importers:
+       '@deepseek-ai/dsh-tool-fs':
+         specifier: workspace:*
+         version: link:../../fs/tool-fs
++      '@deepseek-ai/dsh-olumi-search':
++        specifier: workspace:*
++        version: link:../../fs/olumi-search
+       '@deepseek-ai/dsh-tool-fs-search':
+         specifier: workspace:*
+         version: link:../../fs/tool-fs-search
+@@ -6459,6 +6555,282 @@ importers:
          specifier: ^19.3.1
          version: 19.3.1(react@19.3.1)
  
@@ -1606,7 +1724,66 @@ index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae89
    packages/client/ui-model-selection:
      devDependencies:
        '@deepseek-ai/cordis':
-@@ -18580,6 +18946,9 @@ importers:
+@@ -17287,6 +17659,58 @@ importers:
+         specifier: workspace:*
+         version: link:../../core/session-store
+ 
++  packages/fs/olumi-search:
++    dependencies:
++      '@deepseek-ai/dsh-tool-fs-search':
++        specifier: workspace:*
++        version: link:../tool-fs-search
++      '@deepseek-ai/schemastery':
++        specifier: link:../../../vendor/schemastery
++        version: link:../../../vendor/schemastery
++      ignore:
++        specifier: 7.0.8
++        version: 7.0.8
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-agent-loop-testkit':
++        specifier: workspace:*
++        version: link:../../test-support/agent-loop-testkit
++      '@deepseek-ai/dsh-brand':
++        specifier: workspace:*
++        version: link:../../util/brand
++      '@deepseek-ai/dsh-exec-host':
++        specifier: workspace:*
++        version: link:../../experimental/exec-host
++      '@deepseek-ai/dsh-llm':
++        specifier: workspace:*
++        version: link:../../llm/llm
++      '@deepseek-ai/dsh-session-data-persisted':
++        specifier: workspace:*
++        version: link:../../session/session-data-persisted
++      '@deepseek-ai/dsh-session-projection':
++        specifier: workspace:*
++        version: link:../../session/session-projection
++      '@deepseek-ai/dsh-subprocess':
++        specifier: workspace:*
++        version: link:../../subprocess/subprocess
++      '@deepseek-ai/dsh-subprocess-local':
++        specifier: workspace:*
++        version: link:../../subprocess/subprocess-local
++      '@deepseek-ai/dsh-system-prompt':
++        specifier: workspace:*
++        version: link:../../core/system-prompt
++      '@deepseek-ai/dsh-tool-registry-native':
++        specifier: workspace:*
++        version: link:../../core/tool-registry-native
++      '@deepseek-ai/dsh-tool-testkit':
++        specifier: workspace:*
++        version: link:../../test-support/tool-testkit
++      '@deepseek-ai/dsh-tools':
++        specifier: workspace:*
++        version: link:../../core/tools
++
+   packages/fs/tool-fs:
+     dependencies:
+       '@deepseek-ai/dsh-brand':
+@@ -18580,6 +19004,9 @@ importers:
        '@deepseek-ai/dsh-output-retention':
          specifier: workspace:*
          version: link:../../util/output-retention
@@ -1616,7 +1793,7 @@ index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae89
        '@deepseek-ai/dsh-session':
          specifier: workspace:*
          version: link:../../core/session
-@@ -21856,9 +22225,18 @@ importers:
+@@ -21856,9 +22283,18 @@ importers:
        '@deepseek-ai/dsh-llm':
          specifier: workspace:*
          version: link:../../llm/llm
@@ -1635,7 +1812,7 @@ index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae89
        '@deepseek-ai/dsh-tools':
          specifier: workspace:*
          version: link:../../core/tools
-@@ -22896,6 +23274,9 @@ importers:
+@@ -22896,6 +23332,9 @@ importers:
        '@deepseek-ai/dsh-exec-host-policy':
          specifier: workspace:*
          version: link:../../experimental/exec-host-policy
@@ -1645,7 +1822,7 @@ index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae89
        '@deepseek-ai/dsh-fs-sandbox':
          specifier: workspace:*
          version: link:../../fs/fs-sandbox
-@@ -22938,6 +23319,9 @@ importers:
+@@ -22938,6 +23377,9 @@ importers:
        '@deepseek-ai/dsh-session-store':
          specifier: workspace:*
          version: link:../../core/session-store
@@ -2040,7 +2217,7 @@ index c123eac2171fc8c863222fab6b5466e2c804fbf5..0973293570d96081e66be3335ea6cddd
        "doc": "docs/subsystems/llm-streaming.md",
        "symbol": "LlmCallControls",
 diff --git a/tsconfig.base.json b/tsconfig.base.json
-index e48d1bb2ea21d68b643b0ab419f15f2bacd44947..1a60a01f986beb42fe7b53d8f63d4502de7aa9a3 100644
+index e48d1bb2ea21d68b643b0ab419f15f2bacd44947..c88e8dfc38528f248af3a9cd1e31e6c387fac362 100644
 --- a/tsconfig.base.json
 +++ b/tsconfig.base.json
 @@ -41,6 +41,8 @@
@@ -2067,6 +2244,14 @@ index e48d1bb2ea21d68b643b0ab419f15f2bacd44947..1a60a01f986beb42fe7b53d8f63d4502
        "@deepseek-ai/dsh-client-ui-model-selection": ["./packages/client/ui-model-selection/src"],
        "@deepseek-ai/dsh-client-ui-goal": ["./packages/client/ui-goal/src"],
        "@deepseek-ai/dsh-client-ui-message-feedback": ["./packages/client/ui-message-feedback/src"],
+@@ -775,6 +785,7 @@
+       "@deepseek-ai/dsh-tool-cordis": ["./packages/extensions/tool-cordis/src"],
+       "@deepseek-ai/dsh-tool-document": ["./packages/document/tool-document/src"],
+       "@deepseek-ai/dsh-tool-fs": ["./packages/fs/tool-fs/src"],
++      "@deepseek-ai/dsh-olumi-search": ["./packages/fs/olumi-search/src"],
+       "@deepseek-ai/dsh-tool-fs-search": ["./packages/fs/tool-fs-search/src"],
+       "@deepseek-ai/dsh-tool-goal": ["./packages/goal/tool-goal/src"],
+       "@deepseek-ai/dsh-tool-jobs": ["./packages/jobs/tool-jobs/src"],
 diff --git a/tsconfig.client.json b/tsconfig.client.json
 index 5603ee50141a1563a83046438fbdeb2a2aee3bce..a94d2c9486313a8a206c590eb4a52b344f15ce47 100644
 --- a/tsconfig.client.json
@@ -2086,3 +2271,15 @@ index 5603ee50141a1563a83046438fbdeb2a2aee3bce..a94d2c9486313a8a206c590eb4a52b34
      { "path": "./packages/client/ui-model-selection" },
      { "path": "./packages/client/ui-agent-preset" },
      { "path": "./packages/client/ui-permission-presets" },
+diff --git a/tsconfig.host.json b/tsconfig.host.json
+index 702eb5be3ee8051690d6acb8afa661f1c38e8948..78a75538576f24c2b04053f249626eee127136e0 100644
+--- a/tsconfig.host.json
++++ b/tsconfig.host.json
+@@ -363,6 +363,7 @@
+     { "path": "./packages/fs/fs-patch" },
+     { "path": "./packages/fs/fs-observation-policy" },
+     { "path": "./packages/fs/fs-sandbox" },
++    { "path": "./packages/fs/olumi-search" },
+     { "path": "./packages/fs/tool-fs" },
+     { "path": "./packages/fs/tool-fs-search" },
+     { "path": "./packages/fs/tool-str-replace-editor" },

@@ -466,27 +466,39 @@ test('deploy:mac checks the current continuation against a separate packaging ch
   const commit = git('rev-parse', 'HEAD')
   const mac = { commit, version: '1.0.0', path, digest: 'b'.repeat(64) }
   put(join(engine, path, 'identity'), mac)
-  put(join(packaged, '.olumi/build.json'), { command: 'mac', source: { kind: 'clean' }, product: json(join(root, 'product/product.json')),
+  const lockFile = join(root, 'engine/engine.lock.json')
+  put(lockFile, { ...json(lockFile), tree: git('rev-parse', 'HEAD^{tree}'), repository: 'https://github.com/deepseek-ai/deepseek-harness.git' })
+  put(join(packaged, '.gitignore'), '.olumi/\n')
+  const productGit = (...args) => execFileSync('git', args, { cwd: packaged, env, encoding: 'utf8' }).trim()
+  productGit('init', '-q')
+  productGit('add', '.')
+  productGit('-c', 'user.name=fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'package')
+  const productCommit = productGit('rev-parse', 'HEAD')
+  put(join(packaged, '.olumi/build.json'), { command: 'mac', source: { kind: 'clean', commit: productCommit }, product: json(join(root, 'product/product.json')),
     engine: json(join(root, 'engine/engine.lock.json')).commit,
     commit, tree: git('rev-parse', 'HEAD^{tree}'), engineVersion: mac.version, artifacts: { mac } })
-  const current = join(root, 'desktop/desktop/scripts/deploy-macos-local.ts')
-  put(current, `import { checkout } from './macos-deployment-bundle.ts'
-    import { writeFileSync } from 'node:fs'
-    import { fileURLToPath } from 'node:url'
-    const resolved = new URL('../../../', import.meta.resolve('./desktop-build-commit.mjs'))
-    if (checkout.href !== resolved.href) throw Error('inconsistent checkout')
-    export function deployStaged(...args) { writeFileSync(${JSON.stringify(call)}, JSON.stringify({ checkout: fileURLToPath(checkout), args })) }`)
+  const manual = join(root, 'scripts/manual-local.mjs')
+  put(manual, `import { writeFileSync } from 'node:fs'
+    export async function deployLocal({ check, source, target, product, databases, directories, inspectBundle }) {
+      if (!check) writeFileSync(${JSON.stringify(call)}, JSON.stringify({ source, target, product, databases, directories, inspected: inspectBundle(source) }))
+    }`)
   const check = () => run('deploy', '--check', '--from', packaged)
+  assert.match(run('deploy', '--from', packaged).stderr, /--approve/)
   const result = check()
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Verified .*olumi\.app/)
+  assert.match(run('deploy', '--approve', 'c'.repeat(64), '--from', packaged).stderr, /Approved package changed/)
+  put(join(packaged, 'unreviewed'), 'change')
+  assert.match(check().stderr, /checkout/)
+  rmSync(join(packaged, 'unreviewed'))
   assert.equal(existsSync(call), false)
-  const record = join(dir, 'record')
-  put(join(record, 'target.sha256'), mac.digest)
   const db = join(dir, 'extra db.sqlite')
-  execFileSync(process.execPath, ['--import', 'tsx/esm', join(root, 'scripts/deploy.mjs'), record, db], { cwd: engine, env })
-  assert.deepEqual(json(call), { checkout: `${engine}/`, args: [record, [db], mac.digest] })
-  put(current, `throw Error('current continuation unavailable')`)
+  const request = run('deploy', '--from', packaged, '--approve', mac.digest, '--data-dir', dir, db)
+  assert.equal(request.status, 0, request.stderr)
+  assert.deepEqual(json(call), { source: join(engine, path), target: { commit, version: mac.version, digest: mac.digest },
+    product: productCommit, databases: [db], directories: [dir], inspected: mac })
+  assert.equal(existsSync(join(packaged, '.olumi/prepare.lock')), false)
+  put(manual, `throw Error('current continuation unavailable')`)
   assert.match(check().stderr, /current continuation unavailable/)
 })
 

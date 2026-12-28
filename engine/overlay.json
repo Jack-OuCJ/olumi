@@ -6,9 +6,13 @@
     "scripts/cli.mjs",
     "scripts/deploy.mjs",
     "scripts/engine.mjs",
+    "scripts/manual-local.mjs",
+    "scripts/manual-macos.mjs",
+    "scripts/manual-upgrade.mjs",
     "scripts/upgrade.mjs",
     "tests/build.test.mjs",
     "tests/engine.test.mjs",
+    "tests/manual-upgrade.test.mjs",
     "tests/upgrade.test.mjs"
   ],
   "files": [

@@ -61,6 +61,11 @@ function fixture(t) {
       return record
     }`)
   put(join(upstream, 'apps/desktop/package.json'), { version: '1.0.0', main: 'lib/main.js' })
+  put(join(upstream, 'apps/desktop/scripts/macos-deployment-bundle.ts'), `
+    import { readFileSync } from 'node:fs'
+    export function inspectBundle(path) {
+      return { commit: readFileSync(path + '/commit', 'utf8'), version: '1.0.0', digest: 'a'.repeat(64) }
+    }`)
   put(join(upstream, 'apps/desktop-host/package.json'), { version: '1.0.0', main: 'lib/index.js' })
   put(join(upstream, 'apps/desktop/scripts/desktop-package-environment.mjs'),
     `export function localUnsignedPackageEnvironment() { return { DSH_DESKTOP_APP_ID: 'com.deepseek.harness' } }`)
@@ -109,6 +114,18 @@ function fixture(t) {
     if (args[1] === 'build:desktop' && !fs.existsSync('../skip-desktop')) {
       put('apps/desktop/lib/main.js', 'export const main = true')
       put('apps/desktop/lib/preload-app.cjs', 'module.exports = {}')
+    }
+    if (args[1] === 'package:desktop:mac:local' && fs.existsSync('../stage')) {
+      const app = 'apps/desktop/.desktop-build/targets/mac-' + process.arch + '/local-install/olumi.app'
+      put(app + '/commit', require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim())
+      put(app + '/Contents/Info.plist', '<plist version="1.0"><dict><key>CFBundleDisplayName</key><string>olumi</string></dict></plist>')
+      put(app + '/Contents/Resources/icon.png', 'icon')
+      put('node_modules/tsx/package.json', JSON.stringify({exports:{'./esm':'./esm.mjs'}}))
+      put('node_modules/tsx/esm.mjs', '') // Node can load the fixture inspector without a TS loader.
+      const { CLIENT_BUILD_RECORD_PATH } = require(process.cwd() + '/scripts/client-build-environment.ts')
+      const record = JSON.parse(fs.readFileSync(CLIENT_BUILD_RECORD_PATH))
+      if (!fs.existsSync('../keep-ordinary')) record.environment.DSH_CLIENT_BUILD_PROFILE = 'local'
+      put(CLIENT_BUILD_RECORD_PATH, JSON.stringify(record))
     }
   `, { mode: 0o755 })
   function run(command, ...args) {
@@ -442,6 +459,48 @@ test('deploy:mac checks the current continuation against a separate packaging ch
   assert.deepEqual(json(call), { checkout: `${engine}/`, args: [record, [db], mac.digest] })
   put(current, `throw Error('current continuation unavailable')`)
   assert.match(check().stderr, /current continuation unavailable/)
+})
+
+function changeClientProfile(engine, profile) {
+  const path = join(engine, '.dsh-build/client-build-environment.json')
+  const record = json(path)
+  if (profile === undefined) delete record.environment.DSH_CLIENT_BUILD_PROFILE
+  else record.environment.DSH_CLIENT_BUILD_PROFILE = profile
+  put(path, record)
+}
+
+test('ordinary desktop trace rejects a local package client record', t => {
+  const { engine, run } = fixture(t)
+  const built = run('desktop')
+  assert.equal(built.status, 0, built.stderr)
+  changeClientProfile(engine, 'local')
+  assert.match(run('trace').stderr, /client build environment differs/)
+})
+
+test('a fresh mac app with the ordinary client cannot earn a receipt', { skip: process.platform !== 'darwin' }, t => {
+  const { root, run } = fixture(t)
+  put(join(root, '.olumi/stage'), '')
+  put(join(root, '.olumi/keep-ordinary'), '')
+  const built = run('mac')
+  assert.notEqual(built.status, 0)
+  assert.match(built.stderr, /client build environment differs/)
+  assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+})
+
+test('mac packaging and trace require the local client profile', { skip: process.platform !== 'darwin' }, t => {
+  const { root, engine, run, calls } = fixture(t)
+  put(join(root, '.olumi/stage'), '')
+  const built = run('mac')
+  assert.equal(built.status, 0, built.stderr)
+  const count = calls().length
+  const receipt = json(join(root, '.olumi/build.json'))
+  assert.equal(receipt.artifacts.client.environment.DSH_CLIENT_BUILD_PROFILE, 'local')
+  assert.equal(receipt.artifacts.mac.commit, receipt.commit)
+  const verified = run('trace')
+  assert.equal(verified.status, 0, verified.stderr)
+  changeClientProfile(engine, undefined)
+  assert.match(run('trace').stderr, /client build environment differs/)
+  assert.equal(calls().length, count)
 })
 
 test('unsigned packaging cannot succeed without a fresh staged app and never installs it', t => {

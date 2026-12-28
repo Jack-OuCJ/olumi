@@ -119,25 +119,28 @@ export function quarantinePlugin(dir, previous) {
   }
 }
 
-export function quarantineArtifacts(command, previous, plan) {
-  const generated = checkWorkspace()
-  const dirs = needsDesktop(command) ? [web, shell, host] : [web]
-  if (git(['ls-files', '--', ...dirs, clientRecord, packageCache])) throw Error('Tracked files in build output')
+export function retainPackage() {
   // Start every packaging run with an empty cache. Preserve previous apps and nested
   // links as one opaque directory; no tool may write through a previous package tree.
   const cache = join(engine, packageCache)
-  let retained
-  if (isMac(command) && lstatSync(cache, { throwIfNoEntry: false })) {
+  if (lstatSync(cache, { throwIfNoEntry: false })) {
+    if (git(['ls-files', '--', packageCache])) throw Error('Tracked files in package cache')
     if (realpathSync(cache) !== cache || !lstatSync(cache).isDirectory()) throw Error(`Invalid packaging path: ${cache}`)
     const backup = mkdtempSync(join(state, 'previous-package-'))
-    retained = join(backup, 'cache')
+    const retained = join(backup, 'cache')
     renameSync(cache, retained)
     console.log(`Previous desktop package retained in ${backup}`)
+    return retained
   }
+}
+
+export function quarantineArtifacts(command, previous) {
+  const generated = checkWorkspace()
+  const dirs = needsDesktop(command) ? [web, shell, host] : [web]
+  if (git(['ls-files', '--', ...dirs, clientRecord])) throw Error('Tracked files in build output')
   const record = join(engine, clientRecord)
-  const paths = plan === 'same' ? [] : [record, ...dirs.map(dir => join(engine, dir))]
   // Bundlers with clean:false can otherwise leave old shared-[hash].js files in npm pack.
-  if (plan !== 'same') paths.push(...generated)
+  const paths = [record, ...dirs.map(dir => join(engine, dir)), ...generated]
   for (const [index, path] of [...new Set(paths)].entries()) {
     const stat = lstatSync(path, { throwIfNoEntry: false })
     if (!stat) continue
@@ -147,13 +150,16 @@ export function quarantineArtifacts(command, previous, plan) {
     }
     renameSync(path, join(previous, String(index)))
   }
-  return retained
 }
+
+export class StaleArtifact extends Error {}
 
 function artifact(path) {
   const file = join(engine, path)
   const stat = lstatSync(file, { throwIfNoEntry: false })
-  if (!stat?.isFile() || !stat.size || stat.nlink !== 1 || realpathSync(file) !== file) throw Error(`Invalid or missing artifact: ${path}`)
+  if (!stat) throw new StaleArtifact(`Invalid or missing artifact: ${path}`)
+  if (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== file) throw Error(`Unexpected artifact link or special file: ${path}`)
+  if (!stat.size) throw new StaleArtifact(`Invalid or missing artifact: ${path}`)
   return readFileSync(file)
 }
 
@@ -208,17 +214,16 @@ function macArtifact(commit, env) {
     console.log(JSON.stringify(inspectBundle(process.argv[1])))
   `, bundle], { cwd: engine, env, encoding: 'utf8' }))
   if (result.commit !== commit || result.version !== lock.version || !/^[0-9a-f]{64}$/.test(result.digest)) {
-    throw Error('Staged olumi.app does not match the integration commit')
+    throw new StaleArtifact('Staged olumi.app does not match the integration commit')
   }
   const name = execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleDisplayName', 'raw', '-o', '-', join(bundle, 'Contents/Info.plist')],
     { env, encoding: 'utf8' }).trim()
   if (name !== product.name || !artifact(`${macStage}/olumi.app/Contents/Resources/icon.png`)
-    .equals(artifact(`${icon}.png`))) throw Error('Staged olumi.app identity mismatch')
+    .equals(artifact(`${icon}.png`))) throw new StaleArtifact('Staged olumi.app identity mismatch')
   return { ...result, path: `${macStage}/olumi.app` }
 }
 
 export function inspectArtifacts(command, commit, env) {
-  checkWorkspace()
   const html = artifact(`${web}/index.html`).toString()
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="\.\/(assets\/[\w.-]+\.js)"/g)]
   if (!scripts.length) throw Error('Missing Web entry script')

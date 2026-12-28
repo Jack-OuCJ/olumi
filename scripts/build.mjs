@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtins, dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
-import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, quarantineArtifacts, quarantinePlugin, stagedApp, trace } from './artifacts.mjs'
+import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
+import { compileDelta } from './compile-delta.mjs'
 import { fingerprint, nativeToolchain, planBuild, restorePackages, seedRuntimeDownloads, takePreviousBuild } from './incremental.mjs'
 import { seedElectron } from './electron-cache.mjs'
 
@@ -64,11 +65,37 @@ function productSource() {
   return { kind: dirtyCheckout(run) ? 'development' : 'clean', commit, sha256, ...paired }
 }
 
-function inspect(command, record, source, pnpm, env) {
+function inspect(command, record, source, pnpm, env, { priorCache, store = priorCache?.store } = {}) {
   const integration = requireIntegration(record.commit)
   if (!commands.includes(command) || !isDeepStrictEqual(source, productSource())) throw Error('Build inputs changed')
+  // The fingerprint checks output paths before any inspector can follow a link.
+  const cache = fingerprint(command, undefined, store)
+  if (priorCache && !isDeepStrictEqual(priorCache, cache)) return
   const artifacts = inspectArtifacts(command, record.commit, env)
-  return { command, source, ...integration, node: process.version, pnpm, artifacts, cache: fingerprint(command) }
+  return { command, source, ...integration, node: process.version, pnpm, artifacts, cache }
+}
+
+function publish(result, previous) {
+  const output = join(previous, 'build.json')
+  writeFileSync(output, JSON.stringify(result, null, 2) + '\n', { flag: 'wx' })
+  renameSync(output, trace)
+  console.log(`Verified ${product.name} ${product.version} (${result.source.kind}), DSH ${lock.version}, ${result.tree} | ${trace}`)
+}
+
+// A product-only commit may leave the entire integration unchanged. Compare all
+// other fields (including the bundle digest and toolchain) before rebinding it.
+function cachedApp(saved, command, record, source, version, env) {
+  if (!saved?.cache?.native || !/^[a-f0-9]{64}$/.test(saved.cache.store) || saved.command !== command || saved.commit !== record.commit ||
+      saved.tree !== record.tree || saved.source?.split !== source.split || !stagedApp()) return
+  let actual
+  try {
+    actual = inspect(command, record, source, version, env, { priorCache: saved.cache })
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof StaleArtifact)) throw error
+    console.log('rebuild: staged app missing or invalid')
+    return
+  }
+  if (isDeepStrictEqual({ ...saved, source }, actual)) return actual
 }
 
 function readRecord(path) {
@@ -80,7 +107,11 @@ function readRecord(path) {
 function checkTrace(env) {
   const saved = readRecord(trace)
   const pnpm = JSON.parse(readFileSync(join(root, 'package.json'))).packageManager.slice(5)
-  if (!isDeepStrictEqual(saved, inspect(saved.command, saved, saved.source, pnpm, env))) throw Error('Stale build record')
+  // Like an app hit, trace checks the delivered artifacts, not the unused
+  // installer's store. Its original digest is only consumed by restore().
+  const store = saved.cache?.store
+  if (isMac(saved.command) && !/^[a-f0-9]{64}$/.test(store)) throw Error('Invalid installer store digest')
+  if (!isDeepStrictEqual(saved, inspect(saved.command, saved, saved.source, pnpm, env, { store }))) throw Error('Stale build record')
   console.log(JSON.stringify(saved, null, 2))
 }
 
@@ -117,9 +148,12 @@ function install(env) {
 }
 
 export function build(command, args) {
+  const start = performance.now()
   const patch = []
   const development = ['verify', 'mac'].includes(command) && args.includes('--development')
-  const incremental = ['build', 'web', 'desktop', 'mac'].includes(command) && args.includes('--incremental')
+  const requested = ['build', 'web', 'desktop', 'mac'].includes(command) && args.includes('--incremental')
+  const full = command === 'mac' && args.includes('--full')
+  const incremental = command === 'mac' ? !full : requested
   if (command === 'mac' && development) command = 'mac-development'
   if (command === 'plugin') {
     if (args.length !== 1 || !builtins.includes(args[0])) throw Error(`Expected one built-in plugin: ${builtins.join(', ')}`)
@@ -127,7 +161,7 @@ export function build(command, args) {
     const path = resolve(args[1])
     if (realpathSync(path) !== path || !lstatSync(path).isFile()) throw Error('Expected a regular dev patch file')
     patch.push('--patch', path)
-  } else if (args.length !== Number(incremental) + Number(development)) throw Error(`Unexpected arguments for ${command}`)
+  } else if (args.length !== Number(requested || full) + Number(development)) throw Error(`Unexpected arguments for ${command}`)
   const profile = mkdtempDisposableSync(join(tmpdir(), 'olumi-profile-'))
   try {
     const env = isolatedEnvironment(realpathSync(profile.path))
@@ -162,32 +196,50 @@ export function build(command, args) {
         }
         checkWorkspace()
         const saved = takePreviousBuild(previous.path)
-        const native = nativeToolchain()
         const tool = install(env)
-        const plan = incremental ? planBuild(saved, command, record, tool.version, native) : 'full'
+        if (command === 'verify') execFileSync(process.execPath, ['--test', 'tests/runtime-reuse.integration.mjs'], {
+          cwd: root, stdio: 'inherit', env: { ...env, OLUMI_DSH_SOURCE: process.env.OLUMI_DSH_SOURCE },
+        })
+        if (incremental && isMac(command)) {
+          const hit = cachedApp(saved, command, record, source, tool.version, env)
+          if (hit) {
+            console.log('reuse: staged app (verified); skipping compilation and packaging')
+            return publish(hit, previous.path)
+          }
+        }
+        const native = nativeToolchain()
+        const changed = []
+        const plan = incremental ? planBuild(saved, command, record, tool.version, native, changed) : 'full'
         console.log(plan === 'same' ? 'reuse: artifacts' : 'rebuild: artifacts')
-        const retained = quarantineArtifacts(command, previous.path, plan)
+        const retained = isMac(command) ? retainPackage() : undefined
         if (isMac(command)) {
           const checksums = seedElectron(engine, retained)
           if (checksums) env.OLUMI_ELECTRON_CHECKSUMS = JSON.stringify(checksums)
           seedRuntimeDownloads(retained)
         }
         pnpm = tool.run
-        if (plan === 'sources') {
-          console.log('reuse: native build; rebuild: libraries, desktop bundle, client and web')
-          env.OLUMI_REUSE_NATIVE = '1'
-        }
         if (isMac(command)) env.DSH_SKIP_CUA_HELPER_BUILD = '1'
         const profileArgs = isMac(command) ? ['--profile', 'local', '--stage-dsh-docs'] : []
-        if (plan !== 'same') pnpm('run', 'build:artifacts', ...profileArgs)
+        const delta = isMac(command) && plan === 'sources' && compileDelta({ changed, env, run: pnpm, profileArgs })
+        const rebuild = plan !== 'same' && !delta
+        if (rebuild) {
+          quarantineArtifacts(command, previous.path)
+          if (plan === 'sources') {
+            console.log('reuse: native build; rebuild: libraries, desktop bundle, client and web')
+            env.OLUMI_REUSE_NATIVE = '1'
+          }
+          pnpm('run', 'build:artifacts', ...profileArgs)
+        }
         pnpm('run', 'build:check')
-        if (needsDesktop(command) && plan !== 'same') pnpm('run', 'build:desktop')
+        if (needsDesktop(command) && rebuild) pnpm('run', 'build:desktop')
         if (isMac(command)) {
-          if (plan !== 'full' && restorePackages(retained, saved.cache.packages)) env.OLUMI_REUSE_PACKAGES = '1'
+          if (!rebuild) env.OLUMI_REUSE_SHELL = '1'
+          let releaseBase
+          if (plan !== 'full') releaseBase = restorePackages(retained, saved.cache, previous.path, env)
           else console.log('rebuild: primary-runtime, vendor, native tarballs')
           env.OLUMI_LOCAL_BUILD = record.commit
           const prior = stagedApp()
-          pnpm('run', 'package:desktop:mac:local')
+          try { pnpm('run', 'package:desktop:mac:local') } finally { if (releaseBase) releaseBase() }
           if (stagedApp() === prior) throw Error('No new staged olumi.app')
         }
         if (command === 'verify') {
@@ -197,14 +249,12 @@ export function build(command, args) {
         }
         const result = inspect(command, record, source, tool.version, env)
         if (result.cache.native !== native) throw Error('Native toolchain changed during build')
-        const output = join(previous.path, 'build.json')
-        writeFileSync(output, JSON.stringify(result, null, 2) + '\n', { flag: 'wx' })
-        renameSync(output, trace)
-        console.log(`Verified ${product.name} ${product.version} (${source.kind}), DSH ${lock.version}, ${record.tree} | ${trace}`)
+        publish(result, previous.path)
       } finally {
         previous.remove()
       }
     } })
+    if (isMac(command)) console.log(`package:mac ${((performance.now() - start) / 1000).toFixed(2)}s`)
     if (command === 'dev') pnpm('run', 'dsh', 'web', ...patch, '--no-open', '--port', '0')
   } finally {
     profile.remove()

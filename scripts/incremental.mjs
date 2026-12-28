@@ -5,13 +5,18 @@ import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkOutput, checkWorkspace, digest, isMac, macTarget, packageCache, trace } from './artifacts.mjs'
 import { engine, git, root } from './engine.mjs'
+import { sourcePackage } from './compile-delta.mjs'
 
 const cache = join(engine, packageCache)
 const primary = join(macTarget, 'runtime/primary-runtime')
+const copyOptions = {
+  recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true, mode: constants.COPYFILE_FICLONE,
+}
 // Only pnpm's content-addressed files and registry index. In particular, never
 // restore project links or file+*.tgz records keyed by a local package's old name.
-function reusable(base) {
-  const paths = [primary, join(macTarget, 'packed/vendor'), join(macTarget, 'packed/landlock')]
+const packages = [primary, join(macTarget, 'packed/vendor'), join(macTarget, 'packed/landlock')]
+function storeInputs(base) {
+  const paths = []
   const store = join(base, 'pnpm-store')
   if (!lstatSync(store, { throwIfNoEntry: false })) return paths
   if (realpathSync(store) !== store) throw Error('Redirected package store')
@@ -46,14 +51,14 @@ export function seedRuntimeDownloads(previous) {
 
 // Never follow links from an old application. Only the two relative Python aliases
 // created by the primary-runtime builder may accompany their real interpreter.
-function packageDigest(base) {
+function packageDigest(base, inputs) {
   const hash = createHash('sha256')
   function pythonAlias(path) {
     if (dirname(path) !== join(base, primary, 'dependencies/python/bin') || !/\/python3?$/.test(path)) return false
     const link = readlinkSync(path)
     return /^python3\.\d+$/.test(link) && lstatSync(join(dirname(path), link)).isFile()
   }
-  for (const name of reusable(base)) {
+  for (const name of inputs) {
     const parent = dirname(join(base, name))
     if (realpathSync(parent) !== parent) throw Error(`Redirected package input: ${name}`)
     checkOutput(join(base, name), hash, base, pythonAlias)
@@ -61,27 +66,73 @@ function packageDigest(base) {
   return hash.digest('hex')
 }
 
-export function restorePackages(previous, expected) {
-  if (!previous || !expected) return false
+function matchesLayer(expected, measure) {
+  if (!expected) return false
   try {
-    if (packageDigest(previous) !== expected) return false
+    return measure() === expected
   } catch (error) {
     if (error.code === 'ENOENT') return false
     throw error
   }
-  for (const name of reusable(previous)) {
-    cpSync(join(previous, name), join(cache, name), {
-      recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true, mode: constants.COPYFILE_FICLONE,
-    })
+}
+
+function restore(previous, expected, inputs) {
+  if (!previous || !inputs.length || !matchesLayer(expected, () => packageDigest(previous, inputs))) return false
+  for (const name of inputs) {
+    cpSync(join(previous, name), join(cache, name), copyOptions)
   }
-  if (packageDigest(cache) !== expected) throw Error('Package inputs changed while copying')
-  console.log('reuse: primary-runtime, vendor, native tarballs, pnpm store')
+  if (packageDigest(cache, inputs) !== expected) throw Error('Package inputs changed while copying')
   return true
+}
+
+export function restorePackages(previous, expected, scratch, env) {
+  if (!restore(previous, expected.packages, packages)) {
+    console.log('rebuild: primary-runtime, vendor, native tarballs')
+    return
+  }
+  console.log('reuse: primary-runtime, vendor, native tarballs')
+  env.OLUMI_REUSE_PACKAGES = '1'
+  const release = restoreDsh(previous, expected.dsh, scratch)
+  if (release) {
+    env.OLUMI_REUSE_DSH = '1'
+    return release
+  }
+  // The installed tree supersedes tens of thousands of store files. Only
+  // seed the installer when we know the materialized layer is unavailable.
+  console.log('rebuild: DSH archives and production dependencies')
+  if (restore(previous, expected.store, storeInputs(previous))) console.log('reuse: pnpm store')
+}
+
+// Materialized modules are already dereferenced by prepare:dsh. Never restore
+// the installer project, its links, the old app or a previous scratch directory.
+const dshInputs = { 'dsh': 'dsh', 'packed/dsh': 'archives', 'olumi-archives.json': 'index.json' }
+
+function dshDigest(target, staging = false) {
+  const hash = createHash('sha256')
+  for (const [name, dest] of Object.entries(dshInputs)) {
+    const path = join(target, staging ? dest : name)
+    if (realpathSync(dirname(path)) !== dirname(path)) throw Error(`Redirected DSH input: ${name}`)
+    hash.update(name)
+    checkOutput(path, hash, path, () => false)
+  }
+  return hash.digest('hex')
+}
+
+function restoreDsh(previous, expected, scratch) {
+  const source = join(previous, macTarget)
+  if (!matchesLayer(expected, () => dshDigest(source))) return false
+  const base = join(scratch, 'olumi-base')
+  mkdirSync(base, { mode: 0o700 })
+  for (const [name, dest] of Object.entries(dshInputs)) cpSync(join(source, name), join(base, dest), copyOptions)
+  if (dshDigest(base, true) !== expected) throw Error('DSH inputs changed while copying')
+  const staged = join(cache, macTarget, 'olumi-base')
+  renameSync(base, staged)
+  return () => renameSync(staged, base)
 }
 
 export function nativeToolchain() {
   const probes = process.platform === 'win32' ? [['dotnet', '--version']] : [['cc', '--version']]
-  if (process.platform === 'darwin') probes.push(['/usr/bin/xcode-select', '-p'],
+  if (process.platform === 'darwin') probes.push(['clang++', '--version'], ['/usr/bin/xcode-select', '-p'],
     ['/usr/bin/xcrun', '--sdk', 'macosx', '--show-sdk-path'], ['/usr/bin/xcrun', '--sdk', 'macosx', '--show-sdk-version'],
     ['/usr/bin/xcrun', 'swift', '--version'])
   const hash = createHash('sha256')
@@ -95,14 +146,21 @@ export function nativeToolchain() {
 
 // The integration tree owns the workspace manifests, lockfile, tool configuration and sources.
 // Bind the product driver separately: it is not part of that tree.
-export function fingerprint(command, native) {
+export function fingerprint(command, native, priorStore) {
   const hash = createHash('sha256')
   checkWorkspace(hash)
   return {
     target: `${process.platform}-${process.arch}`,
     driver: digest(root, ['package.json', 'scripts']),
+    checkout: createHash('sha256').update(engine).digest('hex'),
     outputs: hash.digest('hex'),
-    ...(isMac(command) && { packages: packageDigest(cache) }),
+    ...(isMac(command) && {
+      packages: packageDigest(cache, packages),
+      // A staged app never reads the installer store. Preserve its original
+      // digest, not a new one; restore() must verify it before any later use.
+      store: priorStore ?? packageDigest(cache, storeInputs(cache)),
+      dsh: dshDigest(join(cache, macTarget)),
+    }),
     native: native === undefined ? nativeToolchain() : native,
   }
 }
@@ -119,11 +177,11 @@ export function takePreviousBuild(previous) {
   }
 }
 
-export function planBuild(saved, command, record, version, native) {
+export function planBuild(saved, command, record, version, native, changed) {
   if (saved?.command !== command || saved.engine !== record.engine || saved.node !== process.version ||
       saved.pnpm !== version || !isDeepStrictEqual(saved.product, record.product) ||
       !/^[0-9a-f]{40}$/.test(saved.commit) || !/^[0-9a-f]{40}$/.test(saved.tree)) return 'full'
-  const { packages, ...built } = saved.cache ?? {}
+  const { packages, dsh, store, ...built } = saved.cache ?? {}
   if (!native || !isDeepStrictEqual(built, fingerprint(undefined, native))) return 'full'
   if (saved.commit === record.commit && saved.tree === record.tree) return 'same'
   // An earlier integration commit can disappear after GC. Unknown changes, additions,
@@ -137,6 +195,13 @@ export function planBuild(saved, command, record, version, native) {
     throw error
   }
   // Other workspaces can be dependencies of the runtime generator itself.
-  const source = /^:100644 100644 [a-f0-9]+ [a-f0-9]+ M\tpackages\/(?:client\/olumi-[a-z-]+|fs\/olumi-search)\/src\/.+\.tsx?$/
-  return changes.every(line => source.test(line)) ? 'sources' : 'full'
+  const paths = changes.map(line => /^:100644 100644 [a-f0-9]+ [a-f0-9]+ M\t(.+)$/.exec(line)?.[1])
+  // Keep the original Web/Desktop native-only policy (including .d.ts).
+  if (!isMac(command)) {
+    const plugin = /^packages\/(?:client\/olumi-[a-z-]+|fs\/olumi-search)\/src\/.+\.tsx?$/
+    return paths.every(path => path && plugin.test(path)) ? 'sources' : 'full'
+  }
+  if (!paths.every(path => path && sourcePackage(path))) return 'full'
+  changed.push(...paths)
+  return 'sources'
 }

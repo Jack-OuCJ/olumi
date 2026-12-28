@@ -1,0 +1,27 @@
+diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
+index ab38e47aa3a2e14709bea71eafed9937d80b7c9d..cbd32694a729753d400f8159c81ef5a163ed2f20 100644
+--- a/apps/desktop/scripts/prepare-dsh.ts
++++ b/apps/desktop/scripts/prepare-dsh.ts
+@@ -35,6 +35,7 @@ import {
+ } from './macos-runtime.ts'
+ import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+ import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
++import { reuseDshRuntime } from './runtime-reuse.ts'
+ import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
+ import { buildCuaAnimator } from './build-cua-animator.ts'
+ import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
+@@ -135,6 +136,14 @@ async function main(): Promise<void> {
+       mkdirSync(STORE_ROOT, { recursive: true })
+     })
+     const release = desktopRelease()
++    if (process.env.OLUMI_REUSE_DSH === '1' && process.env.DSH_DESKTOP_UNSIGNED === '1'
++      && process.platform === 'darwin' && TARGET.platform === 'darwin' && TARGET.arch === process.arch
++      && process.env.OLUMI_LOCAL_BUILD && process.env.OLUMI_LOCAL_BUILD === process.env.DSH_DESKTOP_BUILD_COMMIT) {
++      const reused = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:reuse',
++        () => reuseDshRuntime(BUILD_PATHS, release, TARGET))
++      if (reused) return // The local packager verifies the final packaged runtime.
++      console.log('rebuild: incompatible DSH runtime; preparing full production install')
++    }
+     const patches = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:stage-packages', async () => {
+       copyFileSync(join(PACKAGE_SET_ROOT, DESKTOP_PACKAGE_SET_FILE), join(BUILD_ROOT, DESKTOP_PACKAGE_SET_FILE))
+       cpSync(join(PACKAGE_SET_ROOT, DESKTOP_PACKAGES_DIR), join(BUILD_ROOT, DESKTOP_PACKAGES_DIR), { recursive: true })

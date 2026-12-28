@@ -1,0 +1,73 @@
+diff --git a/apps/desktop/scripts/pack-local-packages.ts b/apps/desktop/scripts/pack-local-packages.ts
+--- a/apps/desktop/scripts/pack-local-packages.ts
++++ b/apps/desktop/scripts/pack-local-packages.ts
+@@ -10,4 +10,5 @@
+ import { releaseFamily } from '../../../scripts/release/families.ts'
+ import { packFamilyMembers, parsePackConcurrency } from '../../../scripts/release/pack.ts'
++import { localArchives } from './archive-reuse.ts'
+
+ async function main(): Promise<void> {
+@@ -21,6 +22,8 @@
+   const environment = resolveClientBuildEnvironment(repositoryClientBuildEnvironment(root), 'local')
+   readClientBuildRecord(root, environment)
+   const destination = resolve(root, values.out)
+-  const packed = await packFamilyMembers(root, releaseFamily('dsh'), destination, concurrency)
++  const archives = process.platform === 'darwin' ? localArchives(root, destination, process.env) : undefined
++  const packed = await packFamilyMembers(root, releaseFamily('dsh'), destination, concurrency, archives?.restore)
++  archives?.finish()
+   console.log(`desktop local pack: ${String(packed.length)} tarball(s) in ${destination}`)
+ }
+diff --git a/scripts/release/pack.ts b/scripts/release/pack.ts
+--- a/scripts/release/pack.ts
++++ b/scripts/release/pack.ts
+@@ -74,17 +74,12 @@
+ /**
+- * Pack every member with one pnpm invocation and validate the result.
+- * @param family - Release family whose payload checks apply to every tarball.
++ * Pack the selected members with at most one pnpm invocation.
+  * @param members - Exact public members in the recorded publish order.
+  * @param destination - Absolute output directory.
+  * @param concurrency - Maximum active package packs.
+- * @returns Validated tarball filenames in publish order.
+- * @throws When a member has no tarball, or its tarball fails the family's payload rules.
+  */
+-async function packMembers(
+-  family: ReleaseFamily, members: readonly ReleaseMember[], destination: string, concurrency: number,
+-): Promise<string[]> {
+-  if (members.length === 0) return []
++async function packMembers(members: readonly ReleaseMember[], destination: string, concurrency: number): Promise<void> {
++  if (members.length === 0) return
+   const invocation = pnpmInvocation([
+     'pack',
+     '--recursive',
+     `--workspace-concurrency=${String(concurrency)}`,
+@@ -92,6 +87,4 @@
+     '--pack-destination', destination,
+   ])
+   await runConcurrent(invocation.command, invocation.args)
+-  requirePackedSet(family, members, destination)
+-  return members.map(member => validatePackedMember(family, member, destination))
+ }
+@@ -142,9 +135,11 @@
+  * @param family - Package selection, version, and payload policy.
+  * @param destination - Absolute staging directory owned by this packing invocation.
+  * @param concurrency - Validated maximum number of concurrent package packs.
++ * @param restore - Return true only after staging a previously validated, byte-identical archive. Omit to pack all.
+  * @returns Tarball filenames in publish order, after every package passes validation.
+  */
+ export async function packFamilyMembers(
+   root: string, family: ReleaseFamily, destination: string, concurrency: number,
++  restore?: (member: ReleaseMember, filename: string) => boolean,
+ ): Promise<string[]> {
+   const members = family.publishOrder(family.members(root)).order
+@@ -152,5 +147,9 @@
+   requireBuildProducts(family, root, stagedDocsMember(family, members))
+   rmSync(destination, { recursive: true, force: true })
+   mkdirSync(destination, { recursive: true })
+-  return packMembers(family, members, destination, concurrency)
++  const pending = restore === undefined ? members : members.filter(member => !restore(member, tarballName(member)))
++  await packMembers(pending, destination, concurrency)
++  requirePackedSet(family, members, destination)
++  for (const member of pending) validatePackedMember(family, member, destination)
++  return members.map(tarballName)
+ }

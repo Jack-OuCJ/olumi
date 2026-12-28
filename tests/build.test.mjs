@@ -82,6 +82,10 @@ function fixture(t) {
   const { tree, commit } = snapshot(upstream)
   put(join(root, 'engine/overlay.json'), { patches: [], files: [] })
   put(join(root, 'tests/sample.test.mjs'), `import { test } from 'node:test'; test('product', () => {})`)
+  put(join(root, 'tests/runtime-reuse.integration.mjs'), `
+    import { existsSync, writeFileSync } from 'node:fs'
+    if (!existsSync('.olumi/prepare.lock') || !existsSync('.olumi/installed')) throw Error('unprepared integration')
+    writeFileSync('.olumi/runtime-tested', 'passed')`)
   put(join(root, 'engine/engine.lock.json'), { version: '1.0.0', repository: upstream, baseTree: tree, tree, commit })
   const product = snapshot(root)
   mkdirSync(store)
@@ -95,6 +99,7 @@ function fixture(t) {
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, env: process.env })+'\\n')
     if (args[0] === '--version') console.log('11.28.5')
     if (args[0] === 'install' && fs.existsSync('../fail-install')) process.exit(2)
+    if (args[0] === 'install') put('../installed', 'ok')
     if (args[1] === 'build:check' && fs.existsSync('../switch-cc')) {
       fs.writeFileSync(${JSON.stringify(join(dir, 'cc'))}, '#!/bin/sh\\necho two\\n')
     }
@@ -127,10 +132,19 @@ function fixture(t) {
     if (args[1] === 'package:desktop:mac:local' && fs.existsSync('../stage')) {
       const target = 'apps/desktop/.desktop-build/targets/mac-' + process.arch
       const store = 'apps/desktop/.desktop-build/pnpm-store/v11/'
+      if (process.env.OLUMI_REUSE_DSH) {
+        for (const name of ['dsh/node_modules/a/main.js', 'archives/a.tgz', 'index.json']) {
+          if (fs.readFileSync(target + '/olumi-base/' + name, 'utf8') !== 'pristine') process.exit(24)
+        }
+      }
+      for (const name of ['dsh/node_modules/a/main.js', 'packed/dsh/a.tgz', 'olumi-archives.json']) {
+        put(target + '/' + name, 'pristine')
+      }
       if (process.env.OLUMI_REUSE_PACKAGES) {
         if (fs.readFileSync(target + '/packed/vendor/member.tgz', 'utf8') !== 'vendor') process.exit(20)
         if (fs.readFileSync(target + '/runtime/primary-runtime/runtime.json', 'utf8') !== 'primary') process.exit(21)
-        if (fs.readFileSync(store + 'files/entry', 'utf8') !== 'verified') process.exit(22)
+        if (process.env.OLUMI_REUSE_DSH && fs.existsSync(store + 'files/entry')) process.exit(25)
+        if (!process.env.OLUMI_REUSE_DSH && fs.existsSync(store + 'files/entry') && fs.readFileSync(store + 'files/entry', 'utf8') !== 'verified') process.exit(22)
         if (fs.existsSync(store + 'file+local.tgz')) process.exit(23)
       } else {
         put(target + '/packed/vendor/member.tgz', 'vendor')
@@ -363,6 +377,24 @@ test('a new Web build cannot reuse the previous client record even for identical
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /client-build-environment\.json/)
   assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+})
+
+test('verify runs runtime checks under lock after install and rejects stale or modified engines first', t => {
+  const { root, engine, run } = fixture(t)
+  const checked = join(root, '.olumi/runtime-tested')
+  const first = run('verify')
+  assert.equal(first.status, 0, first.stderr)
+  assert.ok(existsSync(checked))
+  rmSync(checked)
+  const candidate = join(root, '.olumi/candidate.json')
+  const original = json(candidate)
+  put(candidate, { ...original, commit: 'wrong' })
+  assert.match(run('verify').stderr, /Stale candidate/)
+  assert.ok(!existsSync(checked))
+  put(candidate, original)
+  put(join(engine, 'package.json'), '{}')
+  assert.match(run('verify').stderr, /Local engine changes/)
+  assert.ok(!existsSync(checked))
 })
 
 test('verification distinguishes explicit development from a clean product and an exported snapshot', t => {
@@ -603,6 +635,24 @@ test('changing the native compiler invalidates identical source inputs', { skip:
   assert.equal(calls().filter(c => c.args[1] === 'build:artifacts').length, 2)
 })
 
+test('mac app is bound to its own checkout and the compiler used for desktop addons', { skip: process.platform !== 'darwin' }, t => {
+  const { dir, root, env, run } = fixture(t)
+  const compiler = join(dir, 'clang++')
+  put(join(root, '.olumi/stage'), '')
+  writeFileSync(compiler, '#!/bin/sh\necho one\n', { mode: 0o755 })
+  const first = run('mac')
+  assert.equal(first.status, 0, first.stderr)
+  const copy = join(dir, 'relocated')
+  cpSync(root, copy, { recursive: true, verbatimSymlinks: true })
+  const moved = spawnSync(process.execPath, ['scripts/cli.mjs', 'mac'], { cwd: copy, env, encoding: 'utf8' })
+  assert.equal(moved.status, 0, moved.stderr)
+  assert.match(moved.stdout, /rebuild: artifacts/)
+  writeFileSync(compiler, '#!/bin/sh\necho two\n')
+  const changed = run('mac')
+  assert.equal(changed.status, 0, changed.stderr)
+  assert.match(changed.stdout, /rebuild: artifacts/)
+})
+
 test('a compiler switch during checks cannot relabel reused output', { skip: process.platform === 'win32' }, t => {
   const { root, dir, run, calls } = fixture(t)
   writeFileSync(join(dir, 'cc'), '#!/bin/sh\necho one\n', { mode: 0o755 })
@@ -631,6 +681,122 @@ test('changes to runtime builder sources cannot reuse native or packaged outputs
   assert.equal(calls().at(-1).env.OLUMI_REUSE_NATIVE, undefined)
 })
 
+test('mac defaults to a verified staged app, refuses a mixed mode and supports a forced rebuild',
+  { skip: process.platform !== 'darwin' }, t => {
+    const { root, engine, calls, run } = fixture(t)
+    put(join(root, '.olumi/stage'), '')
+    const pack = (...args) => {
+      const result = run('mac', ...args)
+      assert.equal(result.status, 0, result.stderr)
+      return result.stdout
+    }
+    const count = name => calls().filter(c => c.args[1] === name).length
+    pack()
+    assert.match(pack(), /reuse: staged app/)
+    assert.match(pack('--incremental'), /reuse: staged app/)
+    assert.equal(count('package:desktop:mac:local'), 1)
+    assert.equal(count('build:check'), 1)
+    assert.match(run('mac', '--full', '--incremental').stderr, /Unexpected arguments/)
+    assert.match(run('mac', '--full', '--full').stderr, /Unexpected arguments/)
+    const app = join(engine, json(join(root, '.olumi/build.json')).artifacts.mac.path)
+    put(join(app, 'Contents/Resources/icon.png'), 'changed')
+    assert.doesNotMatch(pack(), /reuse: staged app/)
+    assert.equal(count('package:desktop:mac:local'), 2)
+    assert.match(pack('--full'), /rebuild: artifacts/)
+    assert.equal(count('build:artifacts'), 2)
+    assert.equal(count('package:desktop:mac:local'), 3)
+    assert.equal(run('trace').status, 0)
+    assert.doesNotMatch(pack('--development'), /reuse: staged app/)
+    assert.equal(count('package:desktop:mac:local'), 4)
+    put(join(engine, 'apps/web/dist/index.html'), 'broken')
+    assert.match(pack('--development'), /rebuild: artifacts/)
+    assert.equal(count('package:desktop:mac:local'), 5)
+  })
+
+test('unused installer store changes neither invalidate the app nor become trusted cache inputs',
+  { skip: process.platform !== 'darwin' }, t => {
+    const { root, engine, run } = fixture(t)
+    put(join(root, '.olumi/stage'), '')
+    const cache = join(engine, 'apps/desktop/.desktop-build')
+    const store = join(cache, 'pnpm-store/v11')
+    const receipt = join(root, '.olumi/build.json')
+    const first = run('mac')
+    assert.equal(first.status, 0, first.stderr)
+    const prior = json(receipt).cache.store
+    put(join(store, 'files/entry'), 'bad')
+    for (const remove of [false, true]) {
+      if (remove) rmSync(join(store, 'index.db'))
+      assert.match(run('mac').stdout, /reuse: staged app/)
+      assert.equal(json(receipt).cache.store, prior)
+      const trace = run('trace')
+      assert.equal(trace.status, 0, trace.stderr)
+    }
+    put(join(store, 'index.db'), 'index')
+    put(join(cache, `targets/mac-${process.arch}/packed/dsh/a.tgz`), 'changed')
+    const rebuilt = run('mac')
+    assert.equal(rebuilt.status, 0, rebuilt.stderr)
+    assert.doesNotMatch(rebuilt.stdout, /reuse: pnpm store/)
+  })
+
+test('non-packaging plugin declarations retain the existing native reuse policy', t => {
+  const { root, run, calls } = fixture(t)
+  const from = 'plugins/models/src/css-modules.d.ts'
+  put(join(root, 'engine/overlay.json'), { patches: [], files: [{ from, to: 'packages/client/olumi-models/src/css-modules.d.ts' }] })
+  for (const value of [1, 2]) {
+    put(join(root, from), `export declare const n: ${value}`)
+    assert.equal(run('refresh').status, 0)
+    assert.equal(run('web', '--incremental').status, 0)
+  }
+  assert.equal(calls().at(-1).env.OLUMI_REUSE_NATIVE, '1')
+})
+
+test('new module reuse does not change Web native build policy', t => {
+  const { root, run, calls } = fixture(t)
+  const from = 'modules/conversation/client/input/editor/line-breaks.ts'
+  put(join(root, 'engine/overlay.json'), { patches: [], files: [{ from, to: 'packages/client/ui-conversation/src/client/input/editor/line-breaks.ts' }] })
+  for (const value of [1, 2]) {
+    put(join(root, from), `export const n = ${value}`)
+    assert.equal(run('refresh').status, 0)
+    assert.equal(run('web', '--incremental').status, 0)
+  }
+  assert.equal(calls().at(-1).env.OLUMI_REUSE_NATIVE, undefined)
+})
+
+test('module commits reuse materialized DSH only while both its files and package archives match',
+  { skip: process.platform !== 'darwin' }, t => {
+    const { root, engine, run, calls } = fixture(t)
+    const target = join(engine, `apps/desktop/.desktop-build/targets/mac-${process.arch}`)
+    put(join(root, '.olumi/stage'), '')
+    const from = 'modules/workspace/client/section-order.ts'
+    const files = [{ from, to: 'packages/client/ui-workspace/src/client/section-order.ts' }]
+    put(join(root, 'engine/overlay.json'), { patches: [], files })
+    const pack = version => {
+      put(join(root, from), `export const version = ${version}`)
+      const refreshed = run('refresh')
+      assert.equal(refreshed.status, 0, refreshed.stderr)
+      const result = run('mac', '--development')
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(calls().at(-1).args[1], 'package:desktop:mac:local')
+      return calls().at(-1).env
+    }
+    assert.equal(pack(1).OLUMI_REUSE_DSH, undefined)
+    const hit = pack(2)
+    assert.equal(hit.OLUMI_REUSE_PACKAGES, '1')
+    assert.equal(hit.OLUMI_REUSE_DSH, '1')
+    assert.equal(existsSync(join(target, 'olumi-base')), false)
+    for (const [i, name] of ['dsh/node_modules/a/main.js', 'packed/dsh/a.tgz', 'olumi-archives.json'].entries()) {
+      put(join(target, name), 'corrupt')
+      const partial = pack(3 + i)
+      assert.equal(partial.OLUMI_REUSE_DSH, undefined)
+      assert.equal(partial.OLUMI_REUSE_PACKAGES, '1')
+    }
+    const entry = join(target, 'dsh/node_modules/a/main.js')
+    rmSync(entry)
+    symlinkSync(join(root, 'package.json'), entry)
+    assert.match(run('mac', '--development').stderr, /link|redirect/i)
+    assert.equal(existsSync(join(root, '.olumi/build.json')), false)
+  })
+
 test('local source edits reuse native and package inputs but refresh the client and never authorize deployment',
   { skip: process.platform !== 'darwin' }, t => {
     const { root, engine, calls, run } = fixture(t)
@@ -651,7 +817,9 @@ test('local source edits reuse native and package inputs but refresh the client 
     put(join(root, '.olumi/stage'), '')
     change('export const version = 1')
     assert.equal(pack().OLUMI_REUSE_PACKAGES, undefined)
-    assert.equal(pack().OLUMI_REUSE_PACKAGES, '1')
+    const prior = calls().filter(c => c.args[1] === 'package:desktop:mac:local').length
+    pack()
+    assert.equal(calls().filter(c => c.args[1] === 'package:desktop:mac:local').length, prior)
     put(join(root, '.olumi/edited'), '')
     change('export const version = 2')
     const reused = pack()

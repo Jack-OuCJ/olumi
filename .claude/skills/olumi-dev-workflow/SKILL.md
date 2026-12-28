@@ -19,20 +19,25 @@ description: 在 olumi 开发验证、增量构建或打包、排查缓存、升
 按改动选一个入口，连续迭代沿用同一工作区和命令。每次修改组装输入后都先完成上面的刷新与复核。
 
 - Web 或桌面构建：`pnpm run build:web --incremental` 或 `pnpm run build:desktop --incremental`。只试一个客户端插件可用 `pnpm run build:plugin models`（换成实际目录名），这会使完整构建记录失效；宿主搜索插件不走单包命令。
-- 需要验证 macOS 归档时，运行 `pnpm run package:mac --development --incremental`。成功后运行 `pnpm run build:trace`，核对 `command` 为 `mac-development`、集成树和提交与候选一致。再用 `node tests/packaged-search.mjs` 从新包加载搜索插件，检查入口、依赖及摘要。验证包不能部署。
+- 需要 macOS 验证包时，直接运行 `pnpm run package:mac --development`。核对 `Verified` 和 `.olumi/build.json` 中的 `mac-development`、集成树与提交。验证包不能部署。
 - 复查 `git status -sb`、`git diff --check` 和待提交差异，包含必要的引擎锁变更，不带生成物。附定向检查结果和未验证项，从工单分支提交 PR。无需为提 PR 在原仓打包。
 
 ### 缓存判断与恢复
 
-`--incremental` 只使用本检出上次成功的同类构建。`reuse: artifacts` 表示复用相同集成提交的构建产物。只修改 olumi 内置客户端插件或搜索插件 `src` 下已有的 `.ts`、`.tsx` 文件时，`reuse: native build` 表示沿用根构建的原生插件和辅助程序，重新生成库、客户端和 Web。
+macOS 打包默认增量，旧参数 `--incremental` 仍有效。连续提交沿用同一检出、同一入口和 `.olumi/`。直接打包即可，脚本已组装引擎、判断缓存、核验成品并写回执。不要预跑 `build:desktop`、`verify` 或单包命令来预热，它们会替换或使上轮回执失效。
 
-打包另看 `reuse: primary-runtime`，表示复用主运行时、vendor 和原生依赖归档、pnpm 内容存储。桌面目标的 `build:native` 仍执行，DSH 和私有包重新归档，重新解析生产依赖、生成应用并运行冒烟验证。
+按日志报告实际命中和 `package:mac` 用时：
 
-首次、切换入口、依赖或工具变化、产物失效时看 `rebuild:`。要强制全量就去掉 `--incremental`，工单打包保留 `--development`。全量也可出现 `Reusing verified`：只说明目标 Electron 压缩包通过官方摘要校验，不代表应用命中缓存。
+- `reuse: staged app`：同一集成提交的成品通过核验，跳过编译和打包。
+- `rebuild: client` 或 `rebuild: typert, host`：脚本按映射选择包。修改 `modules/` 下已有的 TS/TSX 文件时，还会更新嵌入版本号的包和 Web。
+- `reuse: primary-runtime`：沿用主运行时、vendor 和原生依赖归档。`desktop local pack` 分别报告公开包和私有包的复用、重打数。
+- `reuse: dsh runtime`：生产依赖未变，只刷新变化包和运行时清单。新生成的应用仍做成品冒烟验证。
+
+首次、切换入口、增删文件、依赖或工具变化时，按脚本判定重建。仅在排错或需要对照时加 `--full`，工单保留 `--development`。`Reusing verified` 仅说明 Electron 下载通过校验，全量也能命中。
 
 首次需要从 npm 获取锁定的 Electron 元数据包，之后在 `.olumi/electron-cache/` 复核。ZIP 缺失或损坏会重新下载。元数据包摘要不符时先检查锁和依赖来源，确认没有任务占用后单独移出损坏的 `.tgz` 留查，让工具重新获取。
 
-失败时保留日志和 `.olumi/previous-package-*`。先确认没有构建或部署占用；锁、链接或来源异常时停下查明原因。用独立于引擎 `node_modules` 的匹配版本 pnpm，必要时按[本地开发](../../../README.md#本地开发)设置 `OLUMI_PNPM_BIN`。修复后重跑全量和记录核验；不要手改回执或把旧包放回暂存目录。
+失败时保留日志和 `.olumi/previous-package-*`。先确认没有构建或部署占用；锁、链接或来源异常时停下查明原因。用独立于引擎 `node_modules` 的匹配版本 pnpm，必要时按[本地开发](../../../README.md#本地开发)设置 `OLUMI_PNPM_BIN`。修复后重跑原命令，不手改回执或把旧包放回暂存目录。
 
 ### Web 验证
 
@@ -62,9 +67,9 @@ pnpm run dev --patch "$PWD/.olumi/engine/apps/web/tests/pin-browse-picker.overla
 
 ## 固定原仓：正式构建与安装
 
-**构建**。仅从上述固定原仓的干净目标提交构建。排除历史 Fork 或拆分分支覆盖，核对 `OLUMI_DSH_SOURCE` 与 `OLUMI_DSH_SPLIT`。重新执行 `pnpm run engine:prepare` 并按前述方法核验，不直接信任缓存。引擎有本地改动、锁被占用或来源不符就停下保留现场。
+**构建**。仅从上述固定原仓的干净目标提交构建。排除历史 Fork 或拆分分支覆盖，核对 `OLUMI_DSH_SOURCE` 与 `OLUMI_DSH_SPLIT`。引擎有本地改动、锁被占用或来源不符就停下保留现场。
 
-在 macOS 运行 `pnpm run package:mac --incremental`，全量用 `pnpm run package:mac`。成功后用 `pnpm run build:trace` 复核 `.olumi/build.json`：`command` 为 `mac`，`source.kind` 为 `clean`，`source.commit` 是获准产品 SHA。核对集成提交和树，记录 `artifacts.mac` 的路径、版本和摘要，再运行 `node tests/packaged-search.mjs`。全部通过才接受新包。仅构建到此为止，旧版保持运行；从打包到安装结束不并行组装或打包。
+运行 `pnpm run package:mac`。看到 `Verified` 后核对 `.olumi/build.json`：`command` 为 `mac`，`source.kind` 为 `clean`，`source.commit` 是获准产品 SHA。核对集成提交和树，记录 `artifacts.mac` 的路径、版本和摘要。首次验收该摘要时运行 `node tests/packaged-search.mjs`，它包含 `build:trace` 和搜索依赖加载检查，同一摘要已通过就沿用结果。仅构建到此为止，旧版保持运行；从打包到安装结束不并行组装或打包。
 
 **安装**。只用固定原仓暂存包替换 `~/Applications/olumi.app`。在独立于 olumi 的 macOS 终端进入同一原仓，不用 `--from` 指向工单或其他检出。按[本机部署说明](../../../README.md#本机-macos-部署)核对备份参数和恢复条件。
 

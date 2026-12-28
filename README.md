@@ -100,7 +100,7 @@ pnpm run build:plugin models
 
 成功时输出包名和入口摘要。产物在 `.olumi/engine/packages/client/olumi-models/lib/`。单包重建只适用于本地开发，原完整构建记录随之失效。未改宿主接口时可单独更新开发目录中的包，再由开发服务加载。`build:plugin` 本身不启动监听器。
 
-修改宿主接口或组合依赖后要重新构建。发布桌面版始终需要重新打包，不能用单包产物替换已安装应用。升级引擎时，核对每个内置包的版本和项目引用，并在候选目录中暂存必要的调整后再导出。
+修改宿主接口或组合依赖后要重新构建。发布桌面版请使用打包入口，不能用单包产物替换已安装应用。升级引擎时，核对每个内置包的版本和项目引用，并在候选目录中暂存必要的调整后再导出。
 
 ## 验证与构建
 
@@ -113,8 +113,12 @@ pnpm run build:plugin models
 | `pnpm run verify` | 在干净的产品提交或导出快照上运行脚本测试。随后构建并执行专项回归。 |
 | `pnpm run build:web` 或 `pnpm run build` | 构建并检查引擎产物。Web 入口为 `.olumi/engine/apps/web/dist/index.html`。 |
 | `pnpm run build:desktop` | 另行构建桌面端，检查入口和应用身份。 |
-| `pnpm run package:mac` | 仅在 macOS 的干净产品提交上暂存未签名的 `olumi.app`，不安装或替换应用。旧打包目录移至 `.olumi/previous-package-*` 保留，确认无需旧产物后可自行清理。 |
+| `pnpm run package:mac` | 在 macOS 的干净产品提交上默认增量打包，暂存 `olumi.app`，不安装。工单验证加 `--development`，验证包不可部署。 |
 | `pnpm run build:trace` | 只复核并输出 `.olumi/build.json` 中的构建记录。输入或产物不匹配时，须手动重新构建。 |
+
+连续打包请沿用同一检出和入口。脚本核对上次成功回执，输出 `reuse: staged app` 时直接返回已验证的成品。只改现有模块的 TS/TSX 源码时，脚本按包更新受影响的产物，生产依赖兼容时沿用已安装的依赖目录。
+
+旧参数 `--incremental` 仍有效。需要全量对照时改用 `--full`，已校验的下载仍可使用。重新打包时，脚本将旧打包目录移至 `.olumi/previous-package-*`。确认不再需要旧产物后可自行清理。
 
 ## 本机 macOS 部署
 

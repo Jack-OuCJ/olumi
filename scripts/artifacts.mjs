@@ -125,12 +125,14 @@ function artifact(path) {
 
 // DSH owns the complete list of dynamic client entry points, split chunks, maps and assets.
 // Pin the verified native digest in our receipt, not just a path to a replaceable record.
-function clientArtifacts(commit, env) {
+function clientArtifacts(command, commit, env) {
+  const expected = { DSH_CLIENT_COMMIT_HASH: commit.slice(0, 7), DSH_CLIENT_VERSION: lock.version }
+  // The unsigned macOS packager rebuilds the client after the ordinary desktop build.
+  if (command === 'mac') expected.DSH_CLIENT_BUILD_PROFILE = 'local'
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { readClientBuildRecord } from './scripts/client-build-environment.ts'
-    const expected = { DSH_CLIENT_COMMIT_HASH: process.argv[1], DSH_CLIENT_VERSION: process.argv[2] }
-    console.log(JSON.stringify(readClientBuildRecord(process.cwd(), expected)))
-  `, commit.slice(0, 7), lock.version], { cwd: engine, env, encoding: 'utf8' }))
+    console.log(JSON.stringify(readClientBuildRecord(process.cwd(), JSON.parse(process.argv[1]))))
+  `, JSON.stringify(expected)], { cwd: engine, env, encoding: 'utf8' }))
 }
 
 // Evaluate the same unsigned local configuration as the packager, outside the caller's profile.
@@ -187,7 +189,7 @@ export function inspectArtifacts(command, commit, env) {
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="\.\/(assets\/[\w.-]+\.js)"/g)]
   if (!scripts.length) throw Error('Missing Web entry script')
   for (const [, script] of scripts) artifact(`${web}/${script}`)
-  const artifacts = { [web]: digest(engine, [web]), client: clientArtifacts(commit, env) }
+  const artifacts = { [web]: digest(engine, [web]), client: clientArtifacts(command, commit, env) }
   if (needsDesktop(command)) artifacts.desktop = desktopArtifacts(env)
   if (command === 'mac') artifacts.mac = macArtifact(commit, env)
   return artifacts

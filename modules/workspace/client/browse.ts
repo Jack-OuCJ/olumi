@@ -6,7 +6,7 @@ import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { ContextMenuTarget } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { WorkspaceBrowserProps, WorkspaceViewStoreHandle, RowToast } from './contract/slots.ts'
-import type { SessionGroupBy, SidebarSection } from './stores.ts'
+import type { OrderScope, SessionGroupBy, SidebarSection } from './stores.ts'
 import { FLAT_SESSION_ORDER_KEY, TASK_FLAT_ORDER_KEY } from './stores.ts'
 import { pinOrderSource, type WorkspaceSection } from './pin-order.ts'
 import { sectionOrders } from './section-order.ts'
@@ -61,6 +61,7 @@ export interface BrowseSection {
 export interface BrowseInput {
   list: SessionListState
   workspaces: readonly WorkspaceView[]
+  orders: ReturnType<typeof browseOrders>
   statuses: SessionStatusSnapshot
   preferences: ReturnType<ReturnType<WorkspaceViewStoreHandle['create']>['getSnapshot']>
   actions: WorkspaceBrowserProps['actions']
@@ -130,29 +131,55 @@ declare module '@deepseek-ai/cordis' {
   interface Context { workspaceBrowser: WorkspaceBrowserService }
 }
 
-/** Reconcile complete memberships before a view hides or distributes any of the rows. */
-function accounts(input: BrowseInput) {
-  const { workspaces, list, preferences, actions, pinnedSessionIds, archivedSessionIds } = input
+type SortInput = {
+  orderBy: SessionOrderBy
+  sessionOrderByAccount: BrowseInput['preferences']['sessionOrderByAccount'] | undefined
+}
+
+/**
+ * Reconcile complete memberships independently of folds, search, and running status.
+ * @param catalog - Current Session and Workspace memberships, including pins and archives.
+ * @param primary - Sort mode and positions for the single menu or Projects.
+ * @param tasks - Independent sort settings, or null when all Workspaces share the primary menu.
+ * @returns Complete orders and membership for the active presentation.
+ */
+export function browseOrders(
+  catalog: Pick<BrowseInput, 'workspaces' | 'list' | 'pinnedSessionIds' | 'archivedSessionIds'>,
+  primary: SortInput, tasks: SortInput | null,
+) {
+  const { workspaces, list, pinnedSessionIds, archivedSessionIds } = catalog
   const source = pinOrderSource(workspaces, list, { pinnedSessionIds, archivedSessionIds })
   const current = currentRowSessionId(list)
   const blank = current !== undefined && list.byId[current]?.blank ? current : undefined
+  const sort = (scope: OrderScope, { orderBy, sessionOrderByAccount }: SortInput) => ({
+    scope, orderBy, orders: sectionOrders(source, scope, orderBy, sessionOrderByAccount, blank),
+  })
+  const projects = sort(tasks === null ? 'combined' : 'projects', primary)
+  return {
+    projects, tasks: tasks === null ? projects : sort('tasks', tasks),
+    taskIds: source.taskIds, taskAccounts: source.taskAccounts,
+  }
+}
+
+function accounts(input: BrowseInput) {
+  const { preferences, actions, pinnedSessionIds, archivedSessionIds, orders: catalog } = input
   const view = (section: WorkspaceSection): BrowseView => {
     const settings = section === 'tasks' ? preferences.tasks : preferences
+    const { scope, orderBy, orders } = catalog[section]
     const groupBy = settings?.groupBy ?? 'workspace'
-    const orderBy = settings?.orderBy ?? 'updated'
     const archivedFilter = settings?.archivedFilter ?? 'default'
-    const orders = sectionOrders(source, section, orderBy, settings?.sessionOrderByAccount, blank)
     const flatKey = section === 'tasks' ? TASK_FLAT_ORDER_KEY : FLAT_SESSION_ORDER_KEY
     return {
-      groupBy, orderBy, archivedFilter, orders, flatKey, flat: orders[flatKey] ?? [], rowState: { ...source.rowState, archivedFilter },
-      saveSessionOrder: (key, order) => { actions.setSessionOrder(key, order, orders, section) },
-      pickOrder: mode => { actions.setOrderBy(mode, orders, section) },
-      pickGroup: mode => { actions.setGroupBy(mode, section) },
-      pickFilter: filter => { actions.setArchivedFilter(filter, section) },
+      groupBy, orderBy, archivedFilter, orders, flatKey, flat: orders[flatKey] ?? [],
+      rowState: { pinnedSessionIds, archivedSessionIds, archivedFilter },
+      saveSessionOrder: (key, order) => { actions.setSessionOrder(key, order, orders, scope) },
+      pickOrder: (mode) => { actions.setOrderBy(mode, orders, scope) },
+      pickGroup: (mode) => { actions.setGroupBy(mode, section) },
+      pickFilter: (filter) => { actions.setArchivedFilter(filter, section) },
       leaveArchivedOnly: () => { actions.setArchivedFilter('default', section) },
     }
   }
-  return { view, taskIds: source.taskIds, taskAccounts: source.taskAccounts }
+  return { view, taskIds: catalog.taskIds, taskAccounts: catalog.taskAccounts }
 }
 
 /** Row and ordering operations shared by the built-in and registered projections. */
@@ -165,22 +192,17 @@ export const browseTools = { accounts, deriveGroups, owningGroupKey, owningParen
  */
 export function defaultBrowse(input: BrowseInput): BrowseLayout {
   const { workspaces, list, preferences, statuses, revealSessionId, t } = input
-  const { view, taskAccounts } = accounts(input)
-  const primary = view('projects')
-  const secondary = view('tasks')
+  const primary = accounts(input).view('projects')
   const flat = primary.groupBy === 'flat'
   const section: BrowseSection = {
     id: 'projects', label: t(flat ? 'section.sessions' : 'section.workspaces'), revealSessionId,
     controls: { section: 'projects', primary: true, optionsLabel: t('viewOptions.label'), addLabel: t('workspace.add') },
-    view: { ...primary, saveSessionOrder: (key, order) => {
-      const owner = taskAccounts.has(key) ? secondary : primary
-      owner.saveSessionOrder(key, order)
-    } },
+    view: primary,
   }
   if (flat) section.flat = { ids: primary.flat, pinned: false, hideWhenEmpty: false }
   else if (input.browsing) {
     const ordered = workspaces.map(item => ({ ...item,
-      sessionIds: primary.orders[item.workspaceId] ?? secondary.orders[item.workspaceId] ?? item.sessionIds }))
+      sessionIds: primary.orders[item.workspaceId] ?? item.sessionIds }))
     const parents = new Map<string, WorkspaceId>()
     if (primary.groupBy === 'workspace-tree') {
       const paths = new Map<string, WorkspaceId | undefined>()
@@ -203,5 +225,6 @@ export function defaultBrowse(input: BrowseInput): BrowseLayout {
     section.trees = [{ key: 'workspaces', label: t('section.sessions'), workspaces: ordered, groups, parents,
       revealGroup: revealSessionId === undefined ? undefined : owningGroupKey(workspaces, revealSessionId) }]
   }
-  return { sections: [section], pinnedIds: new Set(), animationResetKey: JSON.stringify([primary.groupBy, primary.orderBy, primary.archivedFilter]) }
+  const animationResetKey = JSON.stringify([primary.groupBy, primary.orderBy, primary.archivedFilter])
+  return { sections: [section], pinnedIds: new Set(), animationResetKey }
 }

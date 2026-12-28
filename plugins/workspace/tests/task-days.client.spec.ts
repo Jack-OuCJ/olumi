@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { sectionForWorkspace } from '@deepseek-ai/dsh-client-ui-workspace/src/client/pin-order.ts'
 import { sectionCopy } from '../src/client/section-locales.ts'
-import { taskDay, taskDayLabel, todayKey } from '../src/client/task-days.ts'
+import { taskDay as classifyDay, taskDayLabel, todayKey } from '../src/client/task-days.ts'
 
+const taskDay = classifyDay.bind(null, sectionForWorkspace)
 const at = (day: number): number => new Date(2026, 11, day, 12).getTime()
 const workspace = (overrides: Partial<WorkspaceView> = {}): WorkspaceView => ({
   workspaceId: 'task' as WorkspaceView['workspaceId'],

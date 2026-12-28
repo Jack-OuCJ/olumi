@@ -1,33 +1,28 @@
 /** Calendar grouping and labels for task Workspaces in the sidebar. */
 
 import type { WorkspaceArchiveTarget, WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type { WorkspaceSection } from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { UiWorkspace, WorkspaceSection } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Sidebar copy independent of the default Workspace browser's dictionary. */
 export type SectionTranslate = PropsLocale<'olumiWorkspace'>['t']
 
-const TASK_PREFIX = '[Agent]'
-
-/**
- * Classify a Workspace independently of Session visibility or calendar grouping.
- * @param workspace - Current Workspace from the registry snapshot.
- * @returns The section that owns its Sessions.
- */
-export function sectionForWorkspace(workspace: Pick<WorkspaceView, 'title'>): WorkspaceSection {
-  return workspace.title.startsWith(TASK_PREFIX) ? 'tasks' : 'projects'
-}
+/** The sidebar and its order store must agree on the owner of each Workspace. */
+export type SectionForWorkspace = UiWorkspace['sectionForWorkspace']
 
 /**
  * Use the selected directory name even if its canonical target belongs to another section.
+ * @param sectionForWorkspace - Classifier from the Workspace service.
  * @param title - Chosen directory's display name.
  * @param section - Requested sidebar section. Omit for the unscoped picker.
  * @returns A title override, or undefined to use the Host's directory name.
  */
-export function initialWorkspaceTitle(title: string, section?: WorkspaceSection): string | undefined {
+export function initialWorkspaceTitle(
+  sectionForWorkspace: SectionForWorkspace, title: string, section?: WorkspaceSection,
+): string | undefined {
   if (section === undefined) return undefined
   if (sectionForWorkspace({ title }) === section) return title
-  const prefix = section === 'tasks' ? TASK_PREFIX : '[Project]'
+  const prefix = section === 'tasks' ? '[Agent]' : '[Project]'
   return `${prefix} ${title}`
 }
 
@@ -64,12 +59,13 @@ export function todayKey(today: number): string {
 
 /**
  * Date a task Workspace by its immediate parent folder, or by its local creation date for older layouts.
+ * @param sectionForWorkspace - Classifier from the Workspace service.
  * @param workspace - Workspace whose title and path identify the task.
  * @param today - current Unix time in milliseconds.
  * @returns undefined for titles without the `[Agent]` prefix, `earlier` before the last seven local
  * calendar days, or the actual YYYYMMDD key (including dates ahead of the browser's calendar).
  */
-export function taskDay(workspace: WorkspaceView, today: number): string | undefined {
+export function taskDay(sectionForWorkspace: SectionForWorkspace, workspace: WorkspaceView, today: number): string | undefined {
   if (sectionForWorkspace(workspace) !== 'tasks') return undefined
   const day = parentDay(workspace.path) ?? localDayKey(Date.parse(workspace.createdAt), 0)
   return day < localDayKey(today, -6) ? 'earlier' : day
@@ -77,6 +73,7 @@ export function taskDay(workspace: WorkspaceView, today: number): string | undef
 
 /**
  * Capture unarchived members before applying any sidebar projection.
+ * @param sectionForWorkspace - Classifier from the Workspace service.
  * @param key - Calendar group of the clicked heading.
  * @param today - Current local calendar reference in milliseconds.
  * @param snapshot - Latest Host inventory, including Sessions without loaded summaries.
@@ -84,6 +81,7 @@ export function taskDay(workspace: WorkspaceView, today: number): string | undef
  * @returns The titles, main directories and unarchived members the Host checks against the preview.
  */
 export function taskDayTargets(
+  sectionForWorkspace: SectionForWorkspace,
   key: string, today: number, snapshot: WorkspaceSnapshot, archivedEmptyTasks: readonly WorkspaceId[] | undefined,
 ): WorkspaceArchiveTarget[] {
   if (snapshot.phase !== 'ready' || snapshot.state === 'loading') return []
@@ -91,7 +89,7 @@ export function taskDayTargets(
   const archived = new Set(snapshot.archivedSessionIds)
   const targets: WorkspaceArchiveTarget[] = []
   for (const workspace of snapshot.items) {
-    if (taskDay(workspace, today) !== key) continue
+    if (taskDay(sectionForWorkspace, workspace, today) !== key) continue
     const { workspaceId, title, sessionIds } = workspace
     const ids = sessionIds.filter(id => !archived.has(id))
     if (!ids.length && (sessionIds.length || archivedEmptyIds.has(workspaceId))) continue

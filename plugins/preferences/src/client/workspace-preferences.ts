@@ -6,6 +6,8 @@ import type { DirectoryPreferences } from '@deepseek-ai/dsh-client-ui-open-in-ap
 export class WorkspacePreferences implements DirectoryPreferences {
   private readonly stores = new Map<string, SnapshotStore<string>>()
 
+  constructor(readonly workspaceActions?: DirectoryPreferences['workspaceActions']) {}
+
   private forDirectory(path: string): SnapshotStore<string> {
     let store = this.stores.get(path)
     if (!store) {

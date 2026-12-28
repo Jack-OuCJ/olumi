@@ -46,7 +46,7 @@ index 023a622fdb319274a72b3ed1aabe464e5ab5401a..c695b61480c5f29e6a94c1689e8d4f1c
    )
  }
 diff --git a/packages/client/ui-settings-subagent/src/client/index.ts b/packages/client/ui-settings-subagent/src/client/index.ts
-index 94e9644221752a884079f2029140d98c05ee6eac..f511da91364c81a8b8afb62ec98ce1bbe55e12ef 100644
+index 94e9644221752a884079f2029140d98c05ee6eac..275b871d0c9caddc2d6025957918ee3890056712 100644
 --- a/packages/client/ui-settings-subagent/src/client/index.ts
 +++ b/packages/client/ui-settings-subagent/src/client/index.ts
 @@ -21,7 +21,7 @@ import { SubagentCard } from './SubagentCard.tsx'
@@ -58,7 +58,7 @@ index 94e9644221752a884079f2029140d98c05ee6eac..f511da91364c81a8b8afb62ec98ce1bb
  } from './subagent-model-selection-card-controller.ts'
  import { en, ja, es, fr, de, ru, pt, zh, type SubagentSettingsLocaleKey } from './locales.ts'
  
-@@ -29,11 +29,30 @@ export type { SubagentCardProps } from './SubagentCard.tsx'
+@@ -29,11 +29,31 @@ export type { SubagentCardProps } from './SubagentCard.tsx'
  export type { SubagentCardFace } from './subagent-card-controller.ts'
  export type { SubagentLimitsCardFace, SubagentLimitsCardState, SubagentLimitsSettings } from './subagent-limits-card-controller.ts'
  export type {
@@ -78,7 +78,8 @@ index 94e9644221752a884079f2029140d98c05ee6eac..f511da91364c81a8b8afb62ec98ce1bb
 +  interface SlotMap {
 +    /** Extra settings staged in the model namespace, inside the same save footer. */
 +    'settings.subagent.model-fields': {
-+      kind: 'single'; scope: 'root'
++      kind: 'single'
++      scope: 'root'
 +      owner: {
 +        disabled: boolean
 +        inheritLabel: string
@@ -90,7 +91,7 @@ index 94e9644221752a884079f2029140d98c05ee6eac..f511da91364c81a8b8afb62ec98ce1bb
    interface LocaleNamespaceMap {
      /** Subagent settings page copy. */
      'settings.subagent': SubagentSettingsLocaleKey
-@@ -82,8 +101,10 @@ export function apply(ctx: ClientContext): void {
+@@ -82,8 +102,10 @@ export function apply(ctx: ClientContext): void {
      'ui-settings-subagent: connection generation',
    )
    ctx.effect(() => () => { models.dispose() }, 'ui-settings-subagent: model preference')
@@ -102,7 +103,7 @@ index 94e9644221752a884079f2029140d98c05ee6eac..f511da91364c81a8b8afb62ec98ce1bb
      order: 10,
      label: () => t('subagentTitle'),
 diff --git a/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts b/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts
-index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f0176a4105e 100644
+index 933eb0c27b27f195666d1852585dbcac5b2a845c..cdf2c0fccc8eafa67bee46d187df7a4ca35f7f7b 100644
 --- a/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts
 +++ b/packages/client/ui-settings-subagent/src/client/subagent-model-selection-card-controller.ts
 @@ -3,7 +3,7 @@
@@ -291,16 +292,18 @@ index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f01
      if (this.draftRoutes !== undefined && snapshot.revision !== this.draftRevision) {
        this.conflicted = true
        this.publish()
-@@ -334,23 +415,22 @@ export class SubagentModelSelectionCardController {
+@@ -333,24 +414,24 @@ export class SubagentModelSelectionCardController {
+     this.failed = false
      this.conflicted = false
      this.publish()
-     await this.scope.mutate([
+-    await this.scope.mutate([
 -      { op: 'set', path: ['enabled'], value: desiredEnabled },
 -      {
 -        op: 'set',
 -        path: ['allowedModels'],
 -        value: desired.map(route => ({ provider: route.provider, model: route.model })),
 -      },
++    const accepted = await this.scope.mutate([
 +      ...modelsChanged ? [
 +        { op: 'set' as const, path: ['enabled'], value: desiredEnabled },
 +        { op: 'set' as const, path: ['allowedModels'], value: desired.map(route => ({ ...route })) },
@@ -313,15 +316,18 @@ index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f01
 +      ...fields.operations,
      ], this.draftRevision)
      if (generation !== this.saveGeneration) return
-     const landed = this.matchesHost()
+-    const landed = this.matchesHost()
++    // A rejected write can refresh the mirror to an identical edit from another client.
++    const synchronized = this.matchesHost()
      this.saving = false
-     this.failed = !landed
+-    this.failed = !landed
 -    if (landed) this.clearDraft()
-+    if (landed) this.clearDraft(true)
++    if (synchronized) this.clearDraft(true)
++    this.failed = !accepted || !synchronized
      this.publish()
    }
  
-@@ -359,7 +439,7 @@ export class SubagentModelSelectionCardController {
+@@ -359,7 +440,7 @@ export class SubagentModelSelectionCardController {
      if (this.disposed) return
      this.catalogGeneration += 1
      this.catalogStatus = 'idle'
@@ -330,7 +336,7 @@ index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f01
      if (this.catalogWanted()) void this.loadCatalog()
      else this.publish()
    }
-@@ -370,6 +450,7 @@ export class SubagentModelSelectionCardController {
+@@ -370,6 +451,7 @@ export class SubagentModelSelectionCardController {
      this.saveGeneration += 1
      this.saving = false
      this.clearDraft()
@@ -338,7 +344,7 @@ index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f01
      this.catalogGroups = []
      this.refreshCatalog()
    }
-@@ -378,13 +459,13 @@ export class SubagentModelSelectionCardController {
+@@ -378,13 +460,13 @@ export class SubagentModelSelectionCardController {
      if (this.disposed || this.catalogStatus === 'loading') return
      const generation = this.catalogGeneration
      this.catalogStatus = 'loading'
@@ -354,7 +360,7 @@ index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f01
        this.catalogStatus = 'ready'
      } else {
        this.catalogStatus = 'error'
-@@ -392,16 +473,16 @@ export class SubagentModelSelectionCardController {
+@@ -392,16 +474,16 @@ export class SubagentModelSelectionCardController {
      this.publish()
    }
  
@@ -374,7 +380,7 @@ index 933eb0c27b27f195666d1852585dbcac5b2a845c..410b6f9d3b368cbb03239725dda62f01
        saving: this.saving,
        failed: this.failed,
        enabled,
-@@ -409,12 +490,13 @@ export class SubagentModelSelectionCardController {
+@@ -409,12 +491,13 @@ export class SubagentModelSelectionCardController {
        defaultCandidates: this.defaultCandidates(),
        defaultKey: desiredDefault === undefined ? undefined : subagentModelKey(desiredDefault),
        catalogStatus: this.catalogStatus,

@@ -4,7 +4,7 @@ import type { SessionSearchArchived } from '@deepseek-ai/dsh-api-session-control
 import type {
   BrowseInput, BrowseLayout, BrowseSection, BrowseTree, BrowseView, WorkspaceBrowsePolicy, WorkspaceSection,
 } from '@deepseek-ai/dsh-client-ui-workspace/client'
-import { initialWorkspaceTitle, sectionForWorkspace, taskDay, taskDayLabel, todayKey, type SectionTranslate } from '../task-days.ts'
+import { initialWorkspaceTitle, taskDay, taskDayLabel, todayKey, type SectionForWorkspace, type SectionTranslate } from '../task-days.ts'
 import { createSectionDrag } from './section-drag.ts'
 import css from './Sections.module.css'
 
@@ -13,6 +13,7 @@ type GroupNode = BrowseTree['groups'][number]
 
 /**
  * Only workspaces in the same section and date can be ancestors or drag siblings.
+ * @param sectionForWorkspace - Classifier from the Workspace service.
  * @param workspaces - Full inventory, including rows hidden by the archive filter.
  * @param orderedWorkspaces - Visible rows with the Session order used for dragging.
  * @param nest - Which sections honor folder ancestry within each tree.
@@ -21,6 +22,7 @@ type GroupNode = BrowseTree['groups'][number]
  */
 function workspaceTrees(
   { owningParentFolder, ungroupedKey }: Tools,
+  sectionForWorkspace: SectionForWorkspace,
   workspaces: readonly WorkspaceView[], orderedWorkspaces: readonly WorkspaceView[],
   nest: Record<WorkspaceSection, boolean>, today: number,
 ): {
@@ -32,7 +34,7 @@ function workspaceTrees(
   const treeKey = (id: string) => keys.get(id) ?? 'projects'
   const folders = new Map<string, Map<string, WorkspaceId | undefined>>()
   for (const workspace of workspaces) {
-    const day = taskDay(workspace, today)
+    const day = taskDay(sectionForWorkspace, workspace, today)
     if (day !== undefined) keys.set(workspace.workspaceId, day)
     if (!nest[day === undefined ? 'projects' : 'tasks']) continue
     // Hiding an archived Workspace cannot make a shared main folder unambiguous.
@@ -89,13 +91,6 @@ function sectionGroups(groups: readonly GroupNode[], treeKey: (id: string) => st
 
 const archived: Record<BrowseView['archivedFilter'], SessionSearchArchived> = { default: 'exclude', show: 'include', only: 'only' }
 
-/** One stream spans both sections. Only a shared filter can exclude hits before ranking. */
-const search: WorkspaceBrowsePolicy['search'] = (workspaces, projects, tasks) => {
-  if (projects === tasks) return { searchFilter: projects, archivedSearch: archived[projects] }
-  const taskIds = new Set(workspaces.filter(item => sectionForWorkspace(item) === 'tasks').flatMap(item => item.sessionIds))
-  return { searchFilter: id => taskIds.has(id) ? tasks : projects, archivedSearch: 'include' }
-}
-
 function sectionView(section: WorkspaceSection, input: BrowseInput, tools: Tools, accounts: ReturnType<Tools['accounts']>) {
   const { list, workspaces, preferences } = input
   const view = accounts.view(section)
@@ -115,7 +110,7 @@ function sectionView(section: WorkspaceSection, input: BrowseInput, tools: Tools
   return { ...view, ordered, catalog, pinned, ordinary }
 }
 
-function project(input: BrowseInput, tools: Tools, translate: SectionTranslate): BrowseLayout {
+function project(input: BrowseInput, tools: Tools, translate: SectionTranslate, sectionForWorkspace: SectionForWorkspace): BrowseLayout {
   const { browsing, workspaces, preferences, wide, revealSessionId, now, statuses, actions, t } = input
   const { groupExpansion, sectionExpansion: expansion } = preferences
   const { ungroupedKey } = tools
@@ -125,7 +120,7 @@ function project(input: BrowseInput, tools: Tools, translate: SectionTranslate):
   const pinnedIds = new Set([...projects.pinned, ...tasks.pinned])
   const pinnedRows = projects.flat.filter(id => pinnedIds.has(id))
   const ordered = [...projects.ordered, ...tasks.ordered]
-  const { buckets, treeKey, parents } = workspaceTrees(tools, workspaces, ordered, {
+  const { buckets, treeKey, parents } = workspaceTrees(tools, sectionForWorkspace, workspaces, ordered, {
     projects: projects.groupBy === 'workspace-tree', tasks: tasks.groupBy === 'workspace-tree',
   }, now)
   const ancestors = new Set(parents.values())
@@ -217,9 +212,10 @@ function project(input: BrowseInput, tools: Tools, translate: SectionTranslate):
 
 /**
  * @param t - Live section dictionary for this plugin instance.
+ * @param sectionForWorkspace - Classifier shared with Session ordering and archive actions.
  * @returns Section projection, gesture, search and directory adoption policy.
  */
-export function createSections(t: SectionTranslate): WorkspaceBrowsePolicy {
+export function createSections(t: SectionTranslate, sectionForWorkspace: SectionForWorkspace): WorkspaceBrowsePolicy {
   return {
     // The browser freezes its snapshots. Keep the CSS module's loader proxy outside the store.
     classes: {
@@ -227,13 +223,20 @@ export function createSections(t: SectionTranslate): WorkspaceBrowsePolicy {
       sectionToggle: css.sectionToggle, groupToggle: css.groupToggle, twist: css.twist,
       fold: css.fold, foldBody: css.foldBody, list: css.list, overflow: css.overflow,
     },
-    project: (input, tools) => project(input, tools, t), search, createGesture: createSectionDrag,
+    project: (input, tools) => project(input, tools, t, sectionForWorkspace),
+    createGesture: createSectionDrag,
+    // One stream spans both sections. Only a shared filter can exclude hits before ranking.
+    search: (workspaces, projects, tasks) => {
+      if (projects === tasks) return { searchFilter: projects, archivedSearch: archived[projects] }
+      const taskIds = new Set(workspaces.filter(item => sectionForWorkspace(item) === 'tasks').flatMap(item => item.sessionIds))
+      return { searchFilter: id => taskIds.has(id) ? tasks : projects, archivedSearch: 'include' }
+    },
     translate: base => (key, params) => {
       if (key === 'delete.desc' || key === 'group.ungrouped' || key === 'section.workspaces') return t(key, params)
       return base(key, params)
     },
     picker: (title, section) => ({
-      title: initialWorkspaceTitle(title, section) ?? title,
+      title: initialWorkspaceTitle(sectionForWorkspace, title, section) ?? title,
       error: (workspace) => {
         const owner = sectionForWorkspace(workspace)
         if (owner === section) return undefined

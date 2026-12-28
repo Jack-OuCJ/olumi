@@ -46,5 +46,5 @@ export function apply(ctx: Context): void {
       resolve: resolveModelMenuShortcut,
     }), 'olumi-models: model.open')
   })
-  ctx.inject(['slots', 'modelDirectories'], scope => registerModelSpeed(scope, ns))
+  ctx.inject(['slots', 'modelDirectories'], (scope) => { registerModelSpeed(scope, ns) })
 }

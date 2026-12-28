@@ -4,13 +4,13 @@ import { workspaceMenu } from './workspace-menu.ts'
 import { WorkspacePreferences } from './workspace-preferences.ts'
 
 /** The native opener owns the Host launch, application icons and localized labels. */
-export const inject = ['contextMenus', 'directoryOpeners', 'locale']
+export const inject = ['directoryOpeners', 'locale']
 
 /**
  * Add directory overrides and the workspace command for this plugin lifetime.
  * @param ctx - Browser plugin context.
  */
 export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.directoryOpeners.registerPreferences(new WorkspacePreferences()), 'preferences: directory choices')
-  ctx.effect(() => ctx.contextMenus.register(workspaceMenu(ctx)), 'preferences: workspace editor')
+  const preferences = new WorkspacePreferences(workspaceMenu(ctx))
+  ctx.effect(() => ctx.directoryOpeners.registerPreferences(preferences), 'preferences: directory choices and actions')
 }

@@ -167,6 +167,23 @@ index 56247a9cd9bac0839e52185a1805df85c794f2ea..539745e75c28ec2e55cfc13465051d0d
      {
        "path": "../../credentials/credentials"
      },
+diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+index 520c8d911ffade739e5ff5352f4216d4229fbdc4..31acbd999ca1e5dfc50ee543456df40efbb60686 100644
+--- a/packages/client/ui-model-selection/src/client/ModelSelect.tsx
++++ b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+@@ -692,7 +692,11 @@ export function ModelSelect(
+           )}
+           {pane.kind === 'detail' && (
+             <div className={clsx(css.groups, 'scrollable')}>
+-              {renderSlot('conversation.input.model.pane', controls, { entryKey: pane.pane.key })}
++              {renderSlot('conversation.input.model.pane', controls, {
++                entryKey: pane.pane.key,
++                // Only a missing registration mounts the fallback; a live pane may render null.
++                fallback: <span hidden ref={(node) => { if (node !== null) controls.dismiss() }} />,
++              })}
+             </div>
+           )}
+         </MenuSurface>
 diff --git a/packages/client/ui-model-selection/src/client/directory.ts b/packages/client/ui-model-selection/src/client/directory.ts
 index 859ba6b4a0ef6878db7812dec2163052934c8373..f55d75a461483b763136ec749f08e867f0ff71e6 100644
 --- a/packages/client/ui-model-selection/src/client/directory.ts

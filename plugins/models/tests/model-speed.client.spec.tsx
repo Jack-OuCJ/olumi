@@ -115,6 +115,28 @@ it('releases all speed slots and translations independently of the model picker 
   expect(screen.getByRole('group', { name: 'Speed' })).toBeDefined()
 })
 
+it('restores keyboard access when the focused Speed pane unloads and opens it once after remount', async () => {
+  const { runtime, plugin, trigger } = await renderSelectablePicker()
+  const openSpeed = (): void => {
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Speed: Standard' }))
+    const pane = screen.getByRole('group', { name: 'Speed' })
+    expect(document.activeElement).toBe(within(pane).getByRole('button', { name: 'Standard', pressed: true }))
+  }
+  fireEvent.click(trigger)
+  openSpeed()
+  await plugin.dispose()
+  expect(screen.queryByRole('group', { name: 'Speed' })).toBeNull()
+  if (trigger.getAttribute('aria-expanded') === 'false') {
+    expect(document.activeElement).toBe(trigger)
+    fireEvent.click(trigger)
+  }
+  const model = screen.getByRole('menuitem', { name: /^Model/ })
+  expect([trigger, model]).toContain(document.activeElement)
+  expect(screen.queryByRole('menuitem', { name: /^Speed:/ })).toBeNull()
+  await runtime.mount(models)
+  openSpeed()
+})
+
 it.each(['one-shot', 'unknown'] as const)('hides speed and model controls from %s children', async (child) => {
   const { right, childSelections, runtime } = await renderSpeedPicker({ child })
   await runtime.flush()

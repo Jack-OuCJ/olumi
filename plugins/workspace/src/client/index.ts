@@ -16,7 +16,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** The browser retains its own lifetime and all row extension positions. */
-export const inject = ['workspaceBrowser', 'workspaces', 'locale', 'slots', 'contextMenus', 'remoteAccess']
+export const inject = ['workspaceBrowser', 'uiWorkspace', 'workspaces', 'locale', 'slots', 'contextMenus', 'remoteAccess']
 
 /**
  * Install one projection, menu and confirmation for this client.
@@ -25,9 +25,11 @@ export const inject = ['workspaceBrowser', 'workspaces', 'locale', 'slots', 'con
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register('olumiWorkspace', sectionCopy), 'workspace: section dictionaries')
   registerReceipts(ctx)
-  const confirmation = registerTaskDayMenu(ctx, ctx.workspaces, ctx.workspaceBrowser)
+  const sectionForWorkspace = ctx.uiWorkspace.sectionForWorkspace.bind(ctx.uiWorkspace)
+  const confirmation = registerTaskDayMenu(ctx, ctx.workspaces, ctx.workspaceBrowser, sectionForWorkspace)
   ctx.slots.inject('sidebar.workspaces.dialog', () => ctx.slots.register({
     name: 'sidebar.workspaces.dialog', id: 'workspace.archiveTaskDay', locale: 'olumiWorkspace', inject: () => confirmation,
   }, TaskDayArchive))
-  ctx.effect(() => ctx.workspaceBrowser.register(createSections(ctx.locale.bind('olumiWorkspace'))), 'workspace: section projection')
+  const sections = createSections(ctx.locale.bind('olumiWorkspace'), sectionForWorkspace)
+  ctx.effect(() => ctx.workspaceBrowser.register(sections), 'workspace: section projection')
 }

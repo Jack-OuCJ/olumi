@@ -176,7 +176,7 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..9cd2aa51ff8d6b63f074475896d14610
        </div>
        <>
 diff --git a/packages/client/ui-layout/src/client/index.ts b/packages/client/ui-layout/src/client/index.ts
-index 827b351d7962e568f8380715a76f1da86c22c7a0..e515f847935afbcaa55416b0d3e5eae05e3349dd 100644
+index 827b351d7962e568f8380715a76f1da86c22c7a0..c9448d5b6a57982893850e23db53aeb4d9002019 100644
 --- a/packages/client/ui-layout/src/client/index.ts
 +++ b/packages/client/ui-layout/src/client/index.ts
 @@ -30,10 +30,20 @@ export type { ILayout, MainPanelId, PanelInfo } from './service.ts'
@@ -229,7 +229,7 @@ index 827b351d7962e568f8380715a76f1da86c22c7a0..e515f847935afbcaa55416b0d3e5eae0
    const t = ctx.locale.bind('shortcuts.layout')
  
 +  const panelTransitions = createSnapshotStore<PanelTransitions | undefined>(undefined)
-+  ctx.inject(['panelTransitions'], scope => {
++  ctx.inject(['panelTransitions'], (scope) => {
 +    scope.effect(() => {
 +      panelTransitions.set(scope.panelTransitions)
 +      return () => { panelTransitions.set(undefined) }

@@ -15,10 +15,13 @@ describe('custom role drafts', () => {
     { id: 'beta', name: 'Beta', models: [{ id: 'deep', name: 'Deep' }] },
   ]
 
-  function ready(settings: Partial<SubagentRoleSettings> = {}, catalog = vi.fn().mockResolvedValue({ ok: true, value: { groups, failures: [] } })) {
+  function ready(
+    settings: Partial<SubagentRoleSettings> = {},
+    catalog = vi.fn().mockResolvedValue({ ok: true, value: { groups, failures: [] } }),
+  ) {
     const host = stubConfigForm<SubagentRoleSettings>()
     host.publish({ status: 'ready', writable: true, revision: 3, value: { enabled: false, allowedModels: [fast], ...settings }, user: {} })
-    host.mutate.mockImplementation(ops => {
+    host.mutate.mockImplementation((ops) => {
       const value = { ...host.scope.getSnapshot().value! }
       for (const op of ops) {
         if (op.op !== 'set') throw new Error('Unexpected removal')
@@ -149,6 +152,39 @@ describe('custom role drafts', () => {
     expect(host.mutate).toHaveBeenCalledTimes(2)
     expect(next.draft.store.getSnapshot().roles[0]?.role.permission).toBe('read-only')
     next.dispose()
+  })
+
+  it.each([false, true])('reports a rejected role save across editor unload (remount: %s)', async (remount) => {
+    const pending = Promise.withResolvers<boolean>()
+    const { host, controller, face, actions, state, dispose } = ready({ roles: [role] })
+    host.mutate.mockReturnValueOnce(pending.promise)
+    actions.edit(state().roles[0]!.key, { permission: 'read-only' })
+    face.save()
+    expect(state().saving).toBe(true)
+    dispose()
+    const next = remount ? controller.register(form => new SubagentRoleEditor(form)) : undefined
+    pending.resolve(false)
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, failed: true }) })
+    expect(host.scope.getSnapshot().value?.roles).toEqual([role])
+    if (next) expect(next.draft.store.getSnapshot().roles[0]?.role).toEqual(role)
+    next?.dispose()
+  })
+
+  it('uses the refreshed revision after a rejected save reads back matching roles', async () => {
+    const { host, state, actions, face } = ready({ roles: [role] })
+    const updated = { ...role, description: 'Updated by another client' }
+    host.mutate.mockImplementationOnce(async () => {
+      host.publish({ revision: 4, value: { enabled: false, allowedModels: [fast], roles: [updated] } })
+      return false
+    })
+    actions.edit(state().roles[0]!.key, { description: updated.description })
+    face.save()
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, failed: true, dirty: false }) })
+    face.toggleEnabled()
+    face.save()
+    expect(host.mutate).toHaveBeenCalledTimes(2)
+    expect(host.mutate.mock.lastCall?.[1]).toBe(4)
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, failed: false, dirty: false }) })
   })
 
   it('drops a pending draft and stale row keys on a connection reset', async () => {

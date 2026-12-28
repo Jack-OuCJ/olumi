@@ -613,6 +613,10 @@
       "to": "packages/client/olumi-conversation/src/client/index.ts"
     },
     {
+      "from": "plugins/conversation/src/client/panel-transitions.ts",
+      "to": "packages/client/olumi-conversation/src/client/panel-transitions.ts"
+    },
+    {
       "from": "plugins/conversation/src/css-modules.d.ts",
       "to": "packages/client/olumi-conversation/src/css-modules.d.ts"
     },
@@ -841,6 +845,10 @@
       "to": "packages/client/olumi-workspace/tests/section-drag.client.spec.tsx"
     },
     {
+      "from": "plugins/workspace/tests/section-styles.client.spec.ts",
+      "to": "packages/client/olumi-workspace/tests/section-styles.client.spec.ts"
+    },
+    {
       "from": "plugins/workspace/tests/task-days.client.spec.ts",
       "to": "packages/client/olumi-workspace/tests/task-days.client.spec.ts"
     },
@@ -883,7 +891,7 @@
       "purpose": "模型授权、速度与草稿",
       "test": "ui-settings-models",
       "retire": "官方机主授权和速度选择等效",
-      "files": 11,
+      "files": 12,
       "dependsOn": [
         "inference"
       ]

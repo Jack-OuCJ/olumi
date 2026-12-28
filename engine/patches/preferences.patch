@@ -33,10 +33,10 @@ index 9fd66c50642e1bc5ff1dbc49036eab3cc40c2ce8..e3bcd6741099d8714b7c1bbad4f47d79
    }, [absolutePath, choose, launch, preferred])
    if (hostId !== undefined || preferred === undefined) return null
 diff --git a/packages/client/ui-open-in-app/src/client/context-menus.tsx b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..64ccf1f321837b1f6671fd3a03b3913c174fe832 100644
+index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..e0e41e2f0d9b647984194b11d870544f292ef177 100644
 --- a/packages/client/ui-open-in-app/src/client/context-menus.tsx
 +++ b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-@@ -85,18 +85,25 @@ export function registerContextMenus(
+@@ -85,18 +85,28 @@ export function registerContextMenus(
        return undefined
      }
    }
@@ -48,7 +48,7 @@ index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..64ccf1f321837b1f6671fd3a03b3913c
 +      ...manager === undefined ? {} : { run: async () => {
 +        const outcome = await directories.launch(manager, path)
 +        report(outcome.kind === 'failed' ? { kind: 'failed', failure: 'revealError' } : outcome)
-+      } } }]
++      } } }, ...directories.preferences.getSnapshot()?.provider.workspaceActions?.(path) ?? []]
 +  }
    ctx.effect(() => ctx.contextMenus.register({
      id: 'open-in-app.workspace', target: 'workspace', order: 200,
@@ -62,7 +62,10 @@ index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..64ccf1f321837b1f6671fd3a03b3913c
 -          const outcome = await directories.launch(manager, path)
 -          report(outcome.kind === 'failed' ? { kind: 'failed', failure: 'revealError' } : outcome)
 -        } } }]
-+    observe: () => [directories.operation],
++    observe: () => {
++      const locale = ctx.get('locale')
++      return [directories.operation, directories.preferences, directories.apps, ...locale ? [locale] : []]
++    },
 +    resolve: ({ path }, signal) => {
 +      if (directories.apps.getSnapshot() !== null) return revealWorkspace(path)
 +      return directories.load().then(() => {
@@ -73,26 +76,29 @@ index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..64ccf1f321837b1f6671fd3a03b3913c
    }), 'open-in-app: Workspace context menu')
    ctx.effect(() => ctx.contextMenus.register({
 diff --git a/packages/client/ui-open-in-app/src/client/controller.ts b/packages/client/ui-open-in-app/src/client/controller.ts
-index 9d2eba76cebae8d174a42e0027aded7fa312769b..beab738bbf0287e58d4710f66d2cfb70fbcb95f2 100644
+index 9d2eba76cebae8d174a42e0027aded7fa312769b..e05dd298b6ff84d6287412a66d85796f1362f025 100644
 --- a/packages/client/ui-open-in-app/src/client/controller.ts
 +++ b/packages/client/ui-open-in-app/src/client/controller.ts
-@@ -1,8 +1,8 @@
+@@ -1,8 +1,9 @@
  /** Shared directory application catalog, preference, and launch carrier for controls and menus. */
  
 -import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 +import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
++import type { MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client'
  import {
 -  OPEN_IN_APP_APPS_ROUTE, OPEN_IN_APP_OPEN_ROUTE,
 +  OPEN_IN_APP_APPS_ROUTE, OPEN_IN_APP_ICON_PREFIX_ROUTE, OPEN_IN_APP_OPEN_ROUTE,
    type OpenInAppAppsPayload, type OpenInAppOpenPayload,
  } from '@deepseek-ai/dsh-host-open-in-app/shared'
  
-@@ -17,6 +17,31 @@ export interface OpenInAppLaunchState {
+@@ -17,6 +18,33 @@ export interface OpenInAppLaunchState {
  
  type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>
  
 +/** Optional directory overrides; the launcher owns the shared default. */
 +export interface DirectoryPreferences {
++  /** Direct launches keep the workspace menu's published action ids. */
++  readonly workspaceActions?: ((path: string) => readonly MenuAction[]) | undefined
 +  /** @param path - Captured local directory. @returns The override or an empty string for the shared default. */
 +  read(path: string): string
 +  /** @param path - Captured local directory. @param appId - Application selected by a successful launch. */
@@ -119,11 +125,12 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..beab738bbf0287e58d4710f66d2cfb70
  /**
   * Owns the once-per-page availability read, the persisted last choice, and
   * the launch POST. Availability and choice publish through uSES-safe sources
-@@ -29,17 +54,48 @@ export class OpenInAppController {
+@@ -29,17 +57,49 @@ export class OpenInAppController {
    readonly choice: SnapshotStore<string> = createSnapshotStore<string>('', {
      persist: { name: 'dsh.open-in-app.choice' },
    })
 +  private readonly directoryChoices = createSnapshotStore<{ readonly provider: DirectoryPreferences } | null>(null)
++  readonly preferences: ObservableSnapshot<{ readonly provider: DirectoryPreferences } | null> = this.directoryChoices
 +  private readonly sources = new Map<string, ObservableSnapshot<string>>()
 +
 +  /**
@@ -135,7 +142,7 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..beab738bbf0287e58d4710f66d2cfb70
 +    if (!source) {
 +      source = {
 +        getSnapshot: () => this.directoryChoices.getSnapshot()?.provider.read(path) ?? '',
-+        subscribe: this.directoryChoices.subscribe,
++        subscribe: listener => this.directoryChoices.subscribe(listener),
 +      }
 +      this.sources.set(path, source)
 +    }
@@ -170,7 +177,7 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..beab738bbf0287e58d4710f66d2cfb70
      return apps.includes(choice) ? choice : apps[0]
    }
  
-@@ -50,6 +106,19 @@ export class OpenInAppController {
+@@ -50,6 +110,19 @@ export class OpenInAppController {
     */
    constructor(private readonly fetcher: Fetch = (input, init) => fetch(input, init)) {}
  
@@ -190,7 +197,7 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..beab738bbf0287e58d4710f66d2cfb70
    /**
     * Read availability once per controller life; concurrent calls share the read.
     * A failed read publishes an empty list, which renders no button at all.
-@@ -63,9 +132,16 @@ export class OpenInAppController {
+@@ -63,9 +136,16 @@ export class OpenInAppController {
    /**
     * Remember one picked app id.
     * @param appId - catalog id from the availability list.
@@ -210,7 +217,7 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..beab738bbf0287e58d4710f66d2cfb70
  
    /**
 diff --git a/packages/client/ui-open-in-app/src/client/index.ts b/packages/client/ui-open-in-app/src/client/index.ts
-index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..fa95ccfcffeeae281d3329b0bdd8c7f3692d4805 100644
+index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..ec22e96db98aa9acbc038cb4ecd23e99427ad570 100644
 --- a/packages/client/ui-open-in-app/src/client/index.ts
 +++ b/packages/client/ui-open-in-app/src/client/index.ts
 @@ -20,8 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
@@ -273,7 +280,7 @@ index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..fa95ccfcffeeae281d3329b0bdd8c7f3
 -    choose: (appId) => { controller.choose(appId) },
 -    iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`,
 +    choose: (appId, path) => { controller.choose(appId, path) },
-+    iconUrl: openers.iconUrl,
++    iconUrl: appId => openers.iconUrl(appId),
    })
    ctx.slots.inject('sidebar.right.tab.files.actions', () => ctx.slots.register({
      name: 'sidebar.right.tab.files.actions',

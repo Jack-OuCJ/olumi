@@ -4,7 +4,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { IWorkspaces, WorkspaceArchiveError, WorkspaceArchiveTarget } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { RowToast } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { taskDayLabel, taskDayTargets } from './task-days.ts'
+import { taskDayLabel, taskDayTargets, type SectionForWorkspace } from './task-days.ts'
 
 /** Calendar date or Earlier, resolved again when the menu action is selected. */
 export interface TaskDayTarget { readonly key: string }
@@ -43,18 +43,20 @@ function failureReason(error: unknown): Extract<RowToast, { kind: 'taskDayArchiv
  * @param ctx - Workspace plugin context that owns the registration.
  * @param workspaces - Host Workspace mirror.
  * @param view - Shared sidebar preferences.
+ * @param sectionForWorkspace - Classifier used by the rendered date headings.
  * @returns The confirmation source and its cancel and submit actions.
  */
 export function registerTaskDayMenu(
   ctx: Context, workspaces: Pick<IWorkspaces, 'list' | 'archiveIdleSessions'>,
   view: Pick<Context['workspaceBrowser'], 'archivedEmptyTasks' | 'archiveEmptyTasks' | 'notify'>,
+  sectionForWorkspace: SectionForWorkspace,
 ): TaskDayActions {
   let active = true
   let dismiss: (() => void) | undefined
   const notify = (notice: RowToast): void => { dismiss = view.notify(notice) }
   const taskDayRequest = createSnapshotStore<TaskDayRequest | null>(null)
   const members = (target: TaskDayTarget, today: number) =>
-    taskDayTargets(target.key, today, workspaces.list.getSnapshot(), view.archivedEmptyTasks())
+    taskDayTargets(sectionForWorkspace, target.key, today, workspaces.list.getSnapshot(), view.archivedEmptyTasks())
   const permitted = (targets: TaskDayRequest['workspaces']) => targets.every(({ workspaceId }) =>
     ctx.remoteAccess.source('workspace', workspaceId, 'workspace/archiveIdleSessions').getSnapshot())
   ctx.effect(() => ctx.contextMenus.register({

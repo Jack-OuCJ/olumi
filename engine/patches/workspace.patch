@@ -267,7 +267,7 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
      | 'sidebar.workspaces.session.row.action'
      | 'sidebar.session.row.trailing'
 diff --git a/packages/client/ui-workspace/src/client/index.ts b/packages/client/ui-workspace/src/client/index.ts
-index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..7116f294002a35dcebb94d8e9a2a031fc39adddc 100644
+index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aad1d459e4 100644
 --- a/packages/client/ui-workspace/src/client/index.ts
 +++ b/packages/client/ui-workspace/src/client/index.ts
 @@ -40,7 +40,10 @@ import {
@@ -380,7 +380,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..7116f294002a35dcebb94d8e9a2a031f
 +    },
 +    archivedEmptyTasks: () => viewInstance.getSnapshot().archivedEmptyTasks,
 +    archiveEmptyTasks: viewInstance.actions.archiveEmptyTasks,
-+    attachDock: uiWorkspace.dock.attach,
++    attachDock: publisher => uiWorkspace.dock.attach(publisher),
 +    notify,
 +  } satisfies WorkspaceBrowserService)
    const browserInjected = (): WorkspaceBrowserInjected => ({
@@ -592,7 +592,7 @@ index 34ce9a1516efa35f34e70751d8686651d85353cd..d1bc2a66b10ebd962665ae3178da93f9
      // A root path (`/`, `C:\`) ends in an empty segment; grow past it.
      while (2 * count - 1 < row.parts.length && (suffix(row.parts, count) === '' || peers.some(peer => suffix(peer.parts, count) === suffix(row.parts, count)))) count++
 diff --git a/packages/client/ui-workspace/src/client/pin-order.ts b/packages/client/ui-workspace/src/client/pin-order.ts
-index 87f7cb02861c1427656f9803e7a3e822c046eefb..8fc6b57a70762b0b0f184a55b522ac9c217bc2cb 100644
+index 87f7cb02861c1427656f9803e7a3e822c046eefb..c1bc5499fa41ea462dde52a6cbb0a6b8a3a67f58 100644
 --- a/packages/client/ui-workspace/src/client/pin-order.ts
 +++ b/packages/client/ui-workspace/src/client/pin-order.ts
 @@ -4,13 +4,30 @@
@@ -604,7 +604,7 @@ index 87f7cb02861c1427656f9803e7a3e822c046eefb..8fc6b57a70762b0b0f184a55b522ac9c
  import type { SessionId } from '@deepseek-ai/dsh-session/types'
 -import { FLAT_SESSION_ORDER_KEY } from './stores.ts'
 -import { owningGroupKey, sessionMemberIds, type SessionRowState, UNGROUPED_KEY } from './tree.ts'
-+import { sectionOrders } from './section-order.ts'
++import { ownsOrder, sectionOrders } from './section-order.ts'
 +import { FLAT_SESSION_ORDER_KEY, TASK_FLAT_ORDER_KEY, type createWorkspaceViewStore } from './stores.ts'
 +import {
 +  currentRowSessionId, owningGroupKey,
@@ -679,17 +679,17 @@ index 87f7cb02861c1427656f9803e7a3e822c046eefb..8fc6b57a70762b0b0f184a55b522ac9c
 +        ...items.map(item => item.workspaceId)])
 +    }
 +    const state = store.getSnapshot()
-+    if (list.phase !== 'ready' || (state.orderBy !== 'manual' && state.tasks?.orderBy !== 'manual')) return
++    if (list.phase !== 'ready' || ![state, state.tasks, state.combined].some(view => view?.orderBy === 'manual')) return
 +    const blank = currentRowSessionId(list)
 +    if (blank === undefined || !list.byId[blank]?.blank) return
 +    const source = pinOrderSource(items, list, { archivedSessionIds, pinnedSessionIds })
 +    const accounts = pinOrderAccounts(items, blank)
-+    for (const section of ['projects', 'tasks'] as const) {
-+      const view = section === 'tasks' ? state.tasks : state
++    for (const section of ['projects', 'tasks', 'combined'] as const) {
++      const view = section === 'projects' ? state : state[section]
 +      if (view?.orderBy !== 'manual') continue
 +      const changed: Record<string, readonly string[]> = {}
 +      for (const key of accounts) {
-+        if (source.taskAccounts.has(key) !== (section === 'tasks')) continue
++        if (!ownsOrder(source, section, key)) continue
 +        if (!hasBaseline && key !== FLAT_SESSION_ORDER_KEY) continue
 +        const previous = view.sessionOrderByAccount[key] ?? []
 +        if (previous[0] === blank || !source.members[key]?.includes(blank)) continue
@@ -1183,10 +1183,10 @@ index bfb75febd8b65648b4b040235fd3f7216f65d67d..3c980e8031b2614d2bfe9841275498d9
    .searchInput,
    .headerActions {
 diff --git a/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx b/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
-index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35deca24a721 100644
+index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffacec390e3 100644
 --- a/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
 +++ b/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
-@@ -4,34 +4,37 @@
+@@ -4,34 +4,39 @@
   * @see [Header actions](../../../README.md#header-actions)
   */
  import {
@@ -1227,11 +1227,13 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
 +import { BrowseSectionsFocus } from './BrowseSections.tsx'
 +import type { SessionGroupBy } from '../stores.ts'
 +import type { WorkspaceSection } from '../pin-order.ts'
-+import { browseTools, defaultBrowse, type BrowseSection, type BrowseTree, type SectionPreview, type WorkspaceBrowsePolicy } from '../browse.ts'
++import {
++  browseOrders, browseTools, defaultBrowse, type BrowseSection, type BrowseTree, type SectionPreview, type WorkspaceBrowsePolicy,
++} from '../browse.ts'
  import { WorkspacePickFlow, type WorkspacePickFlowHandle } from '../WorkspacePicker.tsx'
  import css from './WorkspaceBrowser.module.css'
  
-@@ -126,8 +129,38 @@ function useNativeDragAcceptance(active: boolean): void {
+@@ -126,8 +131,38 @@ function useNativeDragAcceptance(active: boolean): void {
    }, [active])
  }
  
@@ -1272,7 +1274,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    groupBy: SessionGroupBy
    orderBy: SessionOrderBy
    archivedFilter: ArchivedFilter
-@@ -178,18 +211,20 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
+@@ -178,18 +213,20 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
        // be cut off at the header's bounds.
        portal
        anchor={(
@@ -1296,7 +1298,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    )
  }
  
-@@ -198,8 +233,6 @@ interface DragState {
+@@ -198,8 +235,6 @@ interface DragState {
    /** Workspace id, or {@link UNGROUPED_KEY} for the browser-local loose-session account. */
    accountKey: string
    sessionId: SessionNode['id']
@@ -1305,7 +1307,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    /** Row the marker sits on and which half (insert above/below it). */
    over: { id: SessionNode['id']; half: 'before' | 'after' } | null
  }
-@@ -214,11 +247,9 @@ function sessionDragOrder(
+@@ -214,11 +249,9 @@ function sessionDragOrder(
    const source = rows.find(row => row.id === drag.sessionId)
    const target = rows.find(row => row.id === over.id)
    if (source === undefined || target === undefined || source.blank
@@ -1319,7 +1321,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const insertAt = withoutSource.findIndex(row => row.id === target.id) + (over.half === 'after' ? 1 : 0)
    if (insertAt === sourceIndex) return
    const next = order.filter(id => id !== source.id)
-@@ -242,11 +273,12 @@ function workspaceGroupHalf(e: { clientY: number; currentTarget: HTMLElement }):
+@@ -242,11 +275,12 @@ function workspaceGroupHalf(e: { clientY: number; currentTarget: HTMLElement }):
  
  type SessionTreeProps = Pick<
    WorkspaceBrowserProps,
@@ -1333,7 +1335,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    | 'sidebar.session.row.trailing'
    | 'sidebar.session.row.leading'
    | 'sidebar.session.row.hover'
-@@ -264,8 +296,13 @@ type SessionTreeProps = Pick<
+@@ -264,8 +298,13 @@ type SessionTreeProps = Pick<
    workspaceReady: boolean
    /** Grouping, ordering, and filter changes replace the view without row motion. */
    animationResetKey: string
@@ -1349,7 +1351,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    /** Explicit persisted group expansion, including descendants in tree mode. */
    groupExpansion: Readonly<Record<string, boolean>>
    /** Persist one Workspace group's expansion. */
-@@ -334,26 +371,20 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
+@@ -334,26 +373,20 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
    return <ProjectRowItem {...rest} group={group} onToggle={toggle} onCreate={create} />
  }
  
@@ -1381,7 +1383,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const revealSession = useCallback((node: SessionNode): void => { onSessionRevealed(node.id) }, [onSessionRevealed])
    // Per-group raised watermarks; an absent key means the base watermark.
    const [storedWatermarks, setStoredWatermarks] = useState<Readonly<Record<string, number>>>({})
-@@ -366,22 +397,11 @@ function SessionTree({
+@@ -366,22 +399,11 @@ function SessionTree({
    const workspaceDropCommitted = useRef(false)
    const nativeDragActive = drag !== null || workspaceDrag !== null
    useNativeDragAcceptance(nativeDragActive)
@@ -1405,7 +1407,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const currentAncestors = useMemo(() => {
      const keys = new Set<string>()
      for (let key = currentGroup === undefined ? undefined : parents.get(currentGroup); key !== undefined; key = parents.get(key)) {
-@@ -389,18 +409,6 @@ function SessionTree({
+@@ -389,18 +411,6 @@ function SessionTree({
      }
      return keys
    }, [currentGroup, parents])
@@ -1424,7 +1426,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    useEffect(() => {
      for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
        if (groupExpansion[key] === false || (key === revealGroup && groupExpansion[key] !== true)) {
-@@ -423,6 +431,14 @@ function SessionTree({
+@@ -423,6 +433,14 @@ function SessionTree({
    // A group hidden by a folded ancestor keeps its own expansion and rows but must not raise its watermark.
    const requiredWatermarks = new Map([...baselines].filter(([key]) => !underFoldedAncestor(key)))
    const sessionWatermarks = raiseWatermarks(storedWatermarks, requiredWatermarks)
@@ -1439,7 +1441,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    // Raising during render keeps the watermark monotonic without committing a lower frame first.
    if (sessionWatermarks !== storedWatermarks) setStoredWatermarks(marks => raiseWatermarks(marks, requiredWatermarks))
    const dropWatermarks = useCallback((drop: (key: string) => boolean): void => {
-@@ -482,6 +498,7 @@ function SessionTree({
+@@ -482,6 +500,7 @@ function SessionTree({
      }
      return children
    }, [groups, parents])
@@ -1447,7 +1449,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const rootGroups = childrenByParent.get(undefined) ?? []
    const workspaceDropAtListStart = rootGroups[0]?.workspaceId !== undefined
      && workspaceDrag?.over?.id === rootGroups[0].workspaceId
-@@ -496,7 +513,8 @@ function SessionTree({
+@@ -496,7 +515,8 @@ function SessionTree({
      const collapsed = watermarkRows(group.sessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE)
      const visible = watermarkRows(group.sessions, watermark)
      const sessionsExpanded = visible.hiddenCount === 0
@@ -1457,7 +1459,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
      const childRows = group.expanded ? children.map(child => renderGroup(child, depth + 1)) : []
      const sessions = visible.rows
      for (const node of sessions) rowKeys.push(`session:${node.id}`)
-@@ -570,12 +588,14 @@ function SessionTree({
+@@ -570,12 +590,14 @@ function SessionTree({
              }
            }}
        >
@@ -1473,7 +1475,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
            home={home}
            t={t}
            parents={parents}
-@@ -583,25 +603,23 @@ function SessionTree({
+@@ -583,25 +605,23 @@ function SessionTree({
            setGroupExpanded={setGroupExpanded}
            startSession={startSession}
            drag={workspaceDragProps}
@@ -1503,7 +1505,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
              marker: sameGroupDrag && drag.over?.id === node.id ? drag.over.half : null,
              hover: (half: 'before' | 'after') => {
              /* v8 ignore next -- narrowing guard: Rows gates hover on `active`, which is false while the drag state is null. */
-@@ -627,6 +645,7 @@ function SessionTree({
+@@ -627,6 +647,7 @@ function SessionTree({
                currentId={current}
                now={now}
                onOpen={open}
@@ -1511,7 +1513,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
                onRenameRequest={onSessionRenameRequest}
                renderSlot={renderSlot}
                renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-@@ -642,7 +661,7 @@ function SessionTree({
+@@ -642,7 +663,7 @@ function SessionTree({
          {collapsed.hiddenCount > 0 && (
            <button
              type="button"
@@ -1520,7 +1522,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
              data-row-key={`overflow:${group.key}`}
              aria-expanded={sessionsExpanded}
              onClick={() => {
-@@ -657,9 +676,8 @@ function SessionTree({
+@@ -657,9 +678,8 @@ function SessionTree({
                setWatermarkMotionKey(key => key + 1)
              }}
            >
@@ -1532,7 +1534,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
            </button>
          )}
        </div>
-@@ -668,12 +686,12 @@ function SessionTree({
+@@ -668,12 +688,12 @@ function SessionTree({
  
    const groupRows = rootGroups.map(group => renderGroup(group, 0))
    return (
@@ -1549,7 +1551,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
          rowKeys={rowKeys}
          ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
          resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
-@@ -683,20 +701,22 @@ function SessionTree({
+@@ -683,20 +703,22 @@ function SessionTree({
          )}
          {groupRows}
        </AnimatedRows>
@@ -1577,7 +1579,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    | 'onSessionRenameRequest'
    | 'renderSlot'
    | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
-@@ -712,16 +732,24 @@ function FlatList({
+@@ -712,16 +734,24 @@ function FlatList({
    | 't'
  > & {
    list: SessionListState
@@ -1604,7 +1606,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const dropCommitted = useRef(false)
    useNativeDragAcceptance(drag !== null)
    const currentId = panelActive
-@@ -732,15 +760,16 @@ function FlatList({
+@@ -732,15 +762,16 @@ function FlatList({
      dropCommitted.current = true
      setDrag(null)
      const nextOrder = sessionDragOrder(sessionIds, rows, activeDrag, over)
@@ -1625,7 +1627,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
          rowKeys={rows.length === 0 ? ['empty'] : rows.map(row => `session:${row.id}`)}
          ready={list.phase === 'ready' && workspaceReady && drag === null}
          resetKey={animationResetKey}
-@@ -749,7 +778,7 @@ function FlatList({
+@@ -749,7 +780,7 @@ function FlatList({
            <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
          )}
          {rows.map((node) => {
@@ -1634,7 +1636,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
            const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
              node.blank ? 'after' : half
            return (
-@@ -759,6 +788,7 @@ function FlatList({
+@@ -759,6 +790,7 @@ function FlatList({
                currentId={currentId}
                now={now}
                onOpen={open}
@@ -1642,7 +1644,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
                onRenameRequest={onSessionRenameRequest}
                renderSlot={renderSlot}
                renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-@@ -768,7 +798,7 @@ function FlatList({
+@@ -768,7 +800,7 @@ function FlatList({
                drag={{
                  start: () => {
                    dropCommitted.current = false
@@ -1651,7 +1653,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
                  },
                  active,
                  marker: active && drag.over?.id === node.id ? drag.over.half : null,
-@@ -792,7 +822,7 @@ function FlatList({
+@@ -792,7 +824,7 @@ function FlatList({
            )
          })}
        </AnimatedRows>
@@ -1660,7 +1662,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    )
  }
  
-@@ -807,9 +837,6 @@ interface RemoteSearchState {
+@@ -807,9 +839,6 @@ interface RemoteSearchState {
    complete: boolean
  }
  
@@ -1670,7 +1672,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
  /** Flat search body: local metadata matches plus the current Host result page. */
  function SearchResults({
    useSessions,
-@@ -822,7 +849,7 @@ function SearchResults({
+@@ -822,7 +851,7 @@ function SearchResults({
    query,
    remote,
    resultLimit,
@@ -1679,7 +1681,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    usePanelInfo,
    useSessionAccess,
    renderSlot,
-@@ -834,14 +861,14 @@ function SearchResults({
+@@ -834,14 +863,14 @@ function SearchResults({
    workspaces: readonly WorkspaceView[]
    archivedSessionIds: readonly SessionNode['id'][]
    /** Search matches follow the archived filter selected for the list. */
@@ -1696,7 +1698,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
  }) {
    const panelActive = usePanelInfo(info => info.activePanelId !== null)
    const list = useSessions(s => s)
-@@ -883,6 +910,7 @@ function SearchResults({
+@@ -883,6 +912,7 @@ function SearchResults({
      : currentRowSessionId(list)
    const more = useRef<HTMLButtonElement>(null)
    const moreShown = !loading && results.hasMore
@@ -1704,7 +1706,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    // Scrolling the list area to its bottom reveals the next page. Only a scroll counts, so More that shows on a short
    // first page waits for an activation. Focusing More scrolls it just into view, which can reach the bottom, so no
    // scroll loads a page while More has focus; its activation does.
-@@ -960,10 +988,12 @@ export function WorkspaceBrowser({
+@@ -960,10 +990,12 @@ export function WorkspaceBrowser({
    actions,
    startSession,
    open,
@@ -1717,7 +1719,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    insertWorkspaceBefore,
    unarchiveSession,
    createWorkspace,
-@@ -981,8 +1011,11 @@ export function WorkspaceBrowser({
+@@ -981,8 +1013,11 @@ export function WorkspaceBrowser({
    closeAddWorkspace,
    setDirectoryBusy,
    renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
@@ -1730,7 +1732,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const home = useHostInfo(info => info.home)
    const searchRetryMs = useSearchRetryMs(ms => ms)
    const searchRetryMaxMs = useSearchRetryMaxMs(ms => ms)
-@@ -1007,19 +1040,9 @@ export function WorkspaceBrowser({
+@@ -1007,19 +1042,9 @@ export function WorkspaceBrowser({
    const workspaceStreamState = useWorkspaces(state => state.state)
    const archivedSessionIds = useWorkspaces(state => state.archivedSessionIds)
    const pinnedSessionIds = useWorkspaces(state => state.pinnedSessionIds)
@@ -1750,7 +1752,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    // Archived sessions are not openable: the row stays visible under the
    // filter but a click explains instead of navigating.
    const guardedOpen = useCallback((sessionId: SessionId): void => {
-@@ -1029,106 +1052,14 @@ export function WorkspaceBrowser({
+@@ -1029,106 +1054,23 @@ export function WorkspaceBrowser({
      }
      open(sessionId)
    }, [archivedSessionIds, notifyArchivedNotOpenable, open])
@@ -1855,6 +1857,15 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
 -    actions.setSessionOrder(accountKey, order, activeSessionOrders)
 -  }, [actions, activeSessionOrders])
 +  const preferences = useStore(state => state)
++  const combined = policy === null
++  const { orderBy, sessionOrderByAccount } = combined ? preferences.combined ?? preferences : preferences
++  const taskOrder = preferences.tasks?.orderBy ?? 'updated'
++  const taskPositions = preferences.tasks?.sessionOrderByAccount
++  const orders = useMemo(() => {
++    const tasks = { orderBy: taskOrder, sessionOrderByAccount: taskPositions }
++    const catalog = { list, workspaces, pinnedSessionIds, archivedSessionIds }
++    return browseOrders(catalog, { orderBy, sessionOrderByAccount }, combined ? null : tasks)
++  }, [list, workspaces, pinnedSessionIds, archivedSessionIds, orderBy, sessionOrderByAccount, combined, taskOrder, taskPositions])
 +  const primaryFilter = preferences.archivedFilter ?? 'default'
 +  const secondaryFilter = preferences.tasks?.archivedFilter ?? 'default'
 +  const { searchFilter, archivedSearch } = useMemo(() => policy?.search(workspaces, primaryFilter, secondaryFilter) ?? {
@@ -1864,7 +1875,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    // The query outlives the tree and the input (both wide-only) so collapsing
    // does not silently drop an in-progress filter.
    const [query, setQuery] = useState('')
-@@ -1151,6 +1082,22 @@ export function WorkspaceBrowser({
+@@ -1151,6 +1093,22 @@ export function WorkspaceBrowser({
    }, [wide])
    const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
    const normalizedQuery = sanitizeSearchQuery(query).trim()
@@ -1872,10 +1883,10 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
 +  const statuses = useSessionStatus(s => s)
 +  const [now, setNow] = useState(Date.now)
 +  const layout = useMemo(() => {
-+    const input = { list, workspaces, pinnedSessionIds, archivedSessionIds, statuses, preferences, actions, t,
++    const input = { list, workspaces, pinnedSessionIds, archivedSessionIds, orders, statuses, preferences, actions, t,
 +      now, browsing, wide, revealSessionId: workspaceReady && browsing ? revealSessionId : undefined }
 +    return policy === null ? defaultBrowse(input) : policy.project(input, browseTools)
-+  }, [list, workspaces, pinnedSessionIds, archivedSessionIds, statuses, preferences, actions, t,
++  }, [list, workspaces, pinnedSessionIds, archivedSessionIds, orders, statuses, preferences, actions, t,
 +    now, browsing, wide, workspaceReady, revealSessionId, policy])
 +  const { sections, pinnedIds, animationResetKey, refreshAt } = layout
 +  const hasPinnedRows = normalizedQuery === '' && pinnedIds.size > 0
@@ -1887,7 +1898,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
      query: '',
      status: 'idle',
-@@ -1163,8 +1110,16 @@ export function WorkspaceBrowser({
+@@ -1163,8 +1121,16 @@ export function WorkspaceBrowser({
    // The list area is this section's own vertical scroller; the sidebar hands wheel
    // scrolling over its viewport to it once the navigation has moved away.
    const { bindScrollerRef } = useSectionScroller()
@@ -1906,7 +1917,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    }, [])
    // Section-header ＋ opens the picker menu (same popover in wide and rail
    // states; the menu anchors on this button).
-@@ -1186,9 +1141,6 @@ export function WorkspaceBrowser({
+@@ -1186,9 +1152,6 @@ export function WorkspaceBrowser({
      changeSearchExpanded(false)
      open(sessionId)
    }, [archivedSessionIds, changeSearchExpanded, notifyArchivedNotOpenable, open])
@@ -1916,7 +1927,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    useEffect(() => {
      if (normalizedQuery !== '') setRevealSessionId(undefined)
    }, [normalizedQuery])
-@@ -1202,24 +1154,28 @@ export function WorkspaceBrowser({
+@@ -1202,24 +1165,28 @@ export function WorkspaceBrowser({
    useEffect(() => {
      if (shortcutState.searchRequest === 0) return
      closeAddWorkspace()
@@ -1950,7 +1961,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
        searchInput.current?.blur()
        if (normalizedQuery !== '') return
        changeSearchExpanded(false)
-@@ -1228,7 +1184,6 @@ export function WorkspaceBrowser({
+@@ -1228,7 +1195,6 @@ export function WorkspaceBrowser({
      return () => { document.removeEventListener('click', onClick, true) }
    }, [normalizedQuery, wide, searchExpanded, changeSearchExpanded])
  
@@ -1958,7 +1969,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    // The Host filters archived Sessions when the search starts, so a changed archive set searches again unless
    // archived Sessions are included either way.
    const searchedArchive = archivedSearch === 'include' ? undefined : archivedSessionIds
-@@ -1241,8 +1196,8 @@ export function WorkspaceBrowser({
+@@ -1241,8 +1207,8 @@ export function WorkspaceBrowser({
    }>({ scope, limit: searchResultLimit })
    if (page.scope !== scope) setPage({ scope, limit: searchResultLimit })
    const { before } = page
@@ -1969,7 +1980,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
      setPage({ scope, limit: page.limit + searchResultLimit, before: fetch ? remoteSearch.items : before })
    }, [scope, page.limit, searchResultLimit, before, remoteSearch])
    useEffect(() => {
-@@ -1325,9 +1280,6 @@ export function WorkspaceBrowser({
+@@ -1325,9 +1291,6 @@ export function WorkspaceBrowser({
        console.warn('session unarchive rejected:', reason)
      })
    }, [unarchiveSession])
@@ -1979,7 +1990,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..ebdee9d9b87ab447727f721edf5e35de
    const renderDirectoryFlow = useCallback(
      (owner: DirectoryFlowOwnerProps) => renderSlot('sidebar.workspaces.directoryFlow', owner),
      [renderSlot],
-@@ -1337,235 +1289,260 @@ export function WorkspaceBrowser({
+@@ -1337,235 +1300,260 @@ export function WorkspaceBrowser({
      startSession(workspaceId, { clearPreviousDraft: false })
    }, [closeAddWorkspace, startSession])
    const closePicker = useCallback((): void => { closeAddWorkspace() }, [closeAddWorkspace])
@@ -2509,10 +2520,10 @@ index 5fe67dd8c8f7f7fd2ffbf96f25c5fe30210f64f6..078372076415e9dbe956f30a9d0ea370
    register('session.rename', () => t('rename.session.title'), ['rename session'], 'KeyG', ['primary', 'alt'], ['primary', 'alt'], (context) => {
      const target = current()
 diff --git a/packages/client/ui-workspace/src/client/stores.ts b/packages/client/ui-workspace/src/client/stores.ts
-index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e297782bbf 100644
+index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..18d00a929078e4ab0526f240eb2379f02a25de18 100644
 --- a/packages/client/ui-workspace/src/client/stores.ts
 +++ b/packages/client/ui-workspace/src/client/stores.ts
-@@ -7,30 +7,50 @@
+@@ -7,30 +7,55 @@
   */
  import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
  import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -2550,9 +2561,14 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
    archivedFilter?: ArchivedFilter
  }
  
++/** The unsectioned browser starts with the Projects sort and saves subsequent choices separately. */
++export type OrderScope = WorkspaceSection | 'combined'
++type SortPreferences = Pick<SectionView, 'orderBy' | 'sessionOrderByAccount'>
++
 +/** Existing v5 preferences belong to Projects. Tasks start with the default grouped view. */
 +type WorkspaceViewState = SectionView & {
 +  tasks?: SectionView
++  combined?: SortPreferences
 +  /** Only empty task Workspaces lack a Session archive marker. Absent before the first such archive. */
 +  archivedEmptyTasks?: WorkspaceId[]
 +  groupExpansion: Record<string, boolean>
@@ -2566,7 +2582,7 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
    members: Readonly<Record<string, readonly SessionId[]>>
    summaries: SessionListState['byId']
    rowState: Pick<SessionRowState, 'pinnedSessionIds' | 'archivedSessionIds'>
-@@ -39,25 +59,32 @@ type SessionOrderSource = {
+@@ -39,25 +64,32 @@ type SessionOrderSource = {
  /**
   * Annotation twin of the actions literal below (the export needs a declared
   * return type); drift fails assignability at the defineStore call.
@@ -2581,7 +2597,7 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
      draft: WorkspaceViewState,
      mode: SessionOrderBy,
      initialOrders: Readonly<Record<string, readonly string[]>>,
-+    section?: WorkspaceSection,
++    section?: OrderScope,
    ) => void
    setGroupExpanded: (draft: WorkspaceViewState, key: string, expanded: boolean) => void
 +  archiveEmptyTasks: (draft: WorkspaceViewState, ids: readonly WorkspaceId[]) => void
@@ -2589,18 +2605,18 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
    syncSessionOrders: (
      draft: WorkspaceViewState,
      orders: Readonly<Record<string, readonly string[]>>,
-+    section?: WorkspaceSection,
++    section?: OrderScope,
    ) => void
    setSessionOrder: (
      draft: WorkspaceViewState,
      accountKey: string,
      order: readonly string[],
      initialOrders: Readonly<Record<string, readonly string[]>>,
-+    section?: WorkspaceSection,
++    section?: OrderScope,
    ) => void
    pinSessionOrder: (
      draft: WorkspaceViewState,
-@@ -72,7 +99,16 @@ type WorkspaceViewActions = {
+@@ -72,7 +104,21 @@ type WorkspaceViewActions = {
      accountKeys: readonly string[],
      source: SessionOrderSource,
    ) => void
@@ -2615,10 +2631,15 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
 +function writableSection(state: WorkspaceViewState, section: WorkspaceSection): SectionView {
 +  if (section === 'projects') return state
 +  return state.tasks ??= initialView()
++}
++
++function writableOrder(state: WorkspaceViewState, scope: OrderScope): SortPreferences {
++  if (scope !== 'combined') return writableSection(state, scope)
++  return state.combined ??= { orderBy: 'updated', sessionOrderByAccount: {} }
  }
  
  /** Copy read-only projections into the persisted mutable store representation. */
-@@ -89,36 +125,53 @@ function copySessionOrders(
+@@ -89,36 +135,53 @@ function copySessionOrders(
  export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState, WorkspaceViewActions> {
    return defineStore({
      init: (): WorkspaceViewState => ({
@@ -2645,7 +2666,7 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
 +        d.sectionOrder = order
 +      },
 +      setOrderBy: (state, mode, initialOrders, section = 'projects') => {
-+        const d = writableSection(state, section)
++        const d = writableOrder(state, section)
          if (mode === d.orderBy) return
          d.sessionOrderByAccount = mode === 'manual' ? copySessionOrders(initialOrders) : {}
          d.orderBy = mode
@@ -2663,7 +2684,7 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
 -        d.sessionOrderByAccount = Object.fromEntries(
 -          Object.entries(d.sessionOrderByAccount).filter(([key]) => retained.has(key)),
 -        )
-+        for (const view of [d, d.tasks]) {
++        for (const view of [d, d.tasks, d.combined]) {
 +          if (!view) continue
 +          view.sessionOrderByAccount = Object.fromEntries(
 +            Object.entries(view.sessionOrderByAccount).filter(([key]) => retained.has(key)),
@@ -2673,17 +2694,17 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
        },
 -      syncSessionOrders: (d, orders) => {
 +      syncSessionOrders: (state, orders, section = 'projects') => {
-+        const d = writableSection(state, section)
++        const d = writableOrder(state, section)
          if (d.orderBy !== 'manual') return
          Object.assign(d.sessionOrderByAccount, copySessionOrders(orders))
        },
 -      setSessionOrder: (d, accountKey, order, initialOrders) => {
 +      setSessionOrder: (state, accountKey, order, initialOrders, section = 'projects') => {
-+        const d = writableSection(state, section)
++        const d = writableOrder(state, section)
          if (d.orderBy === 'updated') d.sessionOrderByAccount = copySessionOrders(initialOrders)
          else Object.assign(d.sessionOrderByAccount, copySessionOrders(initialOrders))
          d.orderBy = 'manual'
-@@ -126,16 +179,21 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
+@@ -126,24 +189,36 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
        },
        pinSessionOrder: (d, sessionId, accountKeys, source) => {
          const selected = new Set(accountKeys)
@@ -2691,15 +2712,19 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
 -          const order = reconcileManualOrder(members, d.sessionOrderByAccount[key], source.summaries, source.rowState)
 -          return [key, selected.has(key) ? [sessionId, ...order.filter(id => id !== sessionId)] : order]
 -        }))
-+        const orders: Record<WorkspaceSection, Record<string, string[]>> = { projects: {}, tasks: {} }
++        const orders: Record<OrderScope, Record<string, string[]>> = { projects: {}, tasks: {}, combined: {} }
 +        for (const [key, members] of Object.entries(source.members)) {
 +          const section = source.taskAccounts?.has(key) ? 'tasks' : 'projects'
-+          const saved = writableSection(d, section).sessionOrderByAccount[key]
-+          const order = reconcileManualOrder(members, saved, source.summaries, source.rowState)
-+          orders[section][key] = selected.has(key) ? [sessionId, ...order.filter(id => id !== sessionId)] : order
++          const pin = (view: SortPreferences) => {
++            const order = reconcileManualOrder(members, view.sessionOrderByAccount[key], source.summaries, source.rowState)
++            return selected.has(key) ? [sessionId, ...order.filter(id => id !== sessionId)] : order
++          }
++          orders[section][key] = pin(writableSection(d, section))
++          if (d.combined?.orderBy === 'manual' && key !== TASK_FLAT_ORDER_KEY) orders.combined[key] = pin(d.combined)
 +        }
 +        d.sessionOrderByAccount = orders.projects
 +        if (d.tasks) d.tasks.sessionOrderByAccount = orders.tasks
++        if (d.combined?.orderBy === 'manual') d.combined.sessionOrderByAccount = orders.combined
        },
 -      placeForkOrder: (d, childId, sourceId, accountKeys, source) => {
 -        if (d.orderBy !== 'manual') return
@@ -2707,13 +2732,21 @@ index de6d41a178ffcf22f3059df9fe45079bbc4bc4a2..9a70412bfbacc173d6c799b05fdcb0e2
          const selected = new Set(accountKeys)
          for (const [key, members] of Object.entries(source.members)) {
 -          if (!selected.has(key) || d.sessionOrderByAccount[key]?.includes(childId)) continue
-+          const d = source.taskAccounts?.has(key) ? state.tasks : state
-+          if (d?.orderBy !== 'manual' || !selected.has(key) || d.sessionOrderByAccount[key]?.includes(childId)) continue
-           const order: string[] = reconcileManualOrder(members, d.sessionOrderByAccount[key], source.summaries, source.rowState)
-             .filter(id => id !== childId)
-           const at = order.indexOf(sourceId)
-@@ -143,7 +201,7 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
-           d.sessionOrderByAccount[key] = [...order.slice(0, at), childId, ...order.slice(at)]
+-          const order: string[] = reconcileManualOrder(members, d.sessionOrderByAccount[key], source.summaries, source.rowState)
+-            .filter(id => id !== childId)
+-          const at = order.indexOf(sourceId)
+-          if (at === -1) continue
+-          d.sessionOrderByAccount[key] = [...order.slice(0, at), childId, ...order.slice(at)]
++          if (!selected.has(key)) continue
++          const owner = source.taskAccounts?.has(key) ? state.tasks : state
++          for (const d of [owner, key === TASK_FLAT_ORDER_KEY ? undefined : state.combined]) {
++            if (d?.orderBy !== 'manual' || d.sessionOrderByAccount[key]?.includes(childId)) continue
++            const order: string[] = reconcileManualOrder(members, d.sessionOrderByAccount[key], source.summaries, source.rowState)
++              .filter(id => id !== childId)
++            const at = order.indexOf(sourceId)
++            if (at === -1) continue
++            d.sessionOrderByAccount[key] = [...order.slice(0, at), childId, ...order.slice(at)]
++          }
          }
        },
 -      setArchivedFilter: (d, filter: ArchivedFilter) => { d.archivedFilter = filter },

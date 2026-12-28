@@ -7,7 +7,7 @@ import * as input from '../src/client/index.ts'
 
 async function bench() {
   const ctx = new Context()
-  const sessions = new TestSessions(async action => { await action() }, ctx)
+  const sessions = new TestSessions(async (action) => { await action() }, ctx)
   onTestFinished(async () => {
     await sessions.disposeScopes()
     await ctx.fiber.dispose()

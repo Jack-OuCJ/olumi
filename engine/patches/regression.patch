@@ -5990,7 +5990,7 @@ index 5ba41182de901acfb032975ef2c7dd6082c81e53..9cb661894082a0a0d7e705ef537a70f5
      await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'baseline', value: { items: [], environments: [] } })
  
 diff --git a/packages/client/input-trigger/tests/service.client.spec.ts b/packages/client/input-trigger/tests/service.client.spec.ts
-index db62261348b0541ab4b34a19cf810989680ca03e..f7550fabfb359ff508d1aa52b4bb7fd474677606 100644
+index db62261348b0541ab4b34a19cf810989680ca03e..e4241206d06f6052ae1d15d5007a9d96dfb46518 100644
 --- a/packages/client/input-trigger/tests/service.client.spec.ts
 +++ b/packages/client/input-trigger/tests/service.client.spec.ts
 @@ -8,7 +8,7 @@
@@ -6006,7 +6006,7 @@ index db62261348b0541ab4b34a19cf810989680ca03e..f7550fabfb359ff508d1aa52b4bb7fd4
    ReferenceInsert, InputTriggerCandidate, InputTriggerPick, InputTriggerSource, SourceRoster, TriggerChar,
  } from '@deepseek-ai/dsh-client-input-trigger/client'
  import { apply as applyHost } from '../src/index.ts'
-+import * as inputPolicy from '../../olumi-input/src/client/index.ts'
++import * as inputPolicy from '@deepseek-ai/dsh-client-olumi-input/client'
  
  const sid = (k: string): SessionId => k as SessionId
  
@@ -6502,7 +6502,7 @@ index f382f633e8077ee3cbc1aa7ae30726fa62c7ade9..bcbc3005bcc1e44c6f726803c754b299
    return runtime.renderRoot()
  }
 diff --git a/packages/client/ui-chat/tests/quota-notice.client.spec.tsx b/packages/client/ui-chat/tests/quota-notice.client.spec.tsx
-index 91e4862dddd07178ab2a81cc2ff8586607c7a171..b4e427ea29a0d607a6a9a0764c51e7a8eb7a5dc6 100644
+index 91e4862dddd07178ab2a81cc2ff8586607c7a171..db8f5d5a22f7d58a29267d6d128fa626b7e56baf 100644
 --- a/packages/client/ui-chat/tests/quota-notice.client.spec.tsx
 +++ b/packages/client/ui-chat/tests/quota-notice.client.spec.tsx
 @@ -11,13 +11,15 @@ import { act, screen } from '@testing-library/react'
@@ -6518,7 +6518,7 @@ index 91e4862dddd07178ab2a81cc2ff8586607c7a171..b4e427ea29a0d607a6a9a0764c51e7a8
  } from '@deepseek-ai/dsh-client-ui-conversation/client'
  import { apply as applyChat, inject as injectChat } from '@deepseek-ai/dsh-client-ui-chat/client'
  import type { QuotaNoticeInjected } from '@deepseek-ai/dsh-client-ui-chat/client'
-+import * as views from '../../olumi-conversation/src/client/index.ts'
++import * as views from '@deepseek-ai/dsh-client-olumi-conversation/client'
  import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
  
  usePinnedBrowserLanguages('en')
@@ -6662,14 +6662,14 @@ index defca7e3ae2d0c674093c28537c801d4fa6e5a5c..7f2109a8af110f8f8bf65c39b147c80a
      await fiber.dispose()
    })
 diff --git a/packages/client/ui-conversation/tests/input-scenarios.client.spec.tsx b/packages/client/ui-conversation/tests/input-scenarios.client.spec.tsx
-index a0df61e789ec2d8fd2a33cc8692906c445d29402..1c5f743b2b7ba6b791ef230a0de7684ab8fabb19 100644
+index a0df61e789ec2d8fd2a33cc8692906c445d29402..6bc66a64e7f640b1bcd1f975027b1bbedfafad8a 100644
 --- a/packages/client/ui-conversation/tests/input-scenarios.client.spec.tsx
 +++ b/packages/client/ui-conversation/tests/input-scenarios.client.spec.tsx
 @@ -20,6 +20,7 @@ import {
  import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
  import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
  import { InputTriggerService } from '@deepseek-ai/dsh-client-input-trigger/client'
-+import * as inputPolicy from '../../olumi-input/src/client/index.ts'
++import * as inputPolicy from '@deepseek-ai/dsh-client-olumi-input/client'
  import type {
    ClientSessionContext, SubmitEnvelope,
  } from '@deepseek-ai/dsh-client-input-trigger/client'
@@ -6715,20 +6715,26 @@ index a0df61e789ec2d8fd2a33cc8692906c445d29402..1c5f743b2b7ba6b791ef230a0de7684a
    it('adjudicates on enter, claims and submits in one stroke', async () => {
      const b = await bench()
 diff --git a/packages/client/ui-layout/tests/app-frame.client.spec.tsx b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
-index 6133fafa13c21ae28a3df8cda4de95b0a1191d92..67a9237c0f3ec23b5522f5315a02ff732deb5237 100644
+index 6133fafa13c21ae28a3df8cda4de95b0a1191d92..84b64986643c2896aee7f74110c3d819242dffcf 100644
 --- a/packages/client/ui-layout/tests/app-frame.client.spec.tsx
 +++ b/packages/client/ui-layout/tests/app-frame.client.spec.tsx
-@@ -100,6 +100,9 @@ function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlo
+@@ -7,6 +7,7 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { act, cleanup, fireEvent, render } from '@testing-library/react'
+ import { AppFrame } from '../src/client/AppFrame.tsx'
++import { panelTransitions } from '@deepseek-ai/dsh-client-olumi-conversation/src/client/panel-transitions.ts'
+ import type { AppFrameProps } from '../src/client/AppFrame.tsx'
+ import type { MainPanelId, RightbarOwnerProps, SidebarOwnerProps } from '../src/client/index.ts'
+ import { createLayoutStore } from '../src/client/stores.ts'
+@@ -100,6 +101,7 @@ function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlo
        useSessions={useSessions}
        usePanelInfo={usePanelInfo}
        useFoldedLandscape={bindSnapshotSelector(foldedLandscape)}
-+      usePanelTransitions={select => select({ resolve: ({ darwin, drawer, rightChanged }) => ({
-+        instant: rightChanged || (darwin && !drawer), retainHidden: darwin,
-+      }) })}
++      usePanelTransitions={select => select(panelTransitions)}
        useSidebarOccupied={bindSnapshotSelector(sidebarOccupied)}
        useSessionStatus={useSessionStatus}
        useSessionRetainInfo={() => undefined}
-@@ -282,20 +285,29 @@ describe('AppFrame', () => {
+@@ -282,20 +284,29 @@ describe('AppFrame', () => {
      expect(frame.querySelector('[data-shell-leading-band]')).toBeNull()
    })
  
@@ -6761,7 +6767,7 @@ index 6133fafa13c21ae28a3df8cda4de95b0a1191d92..67a9237c0f3ec23b5522f5315a02ff73
    })
  
    it('switches only the keyed main outlet when the active panel changes', () => {
-@@ -390,6 +402,7 @@ describe('AppFrame normal width concessions', () => {
+@@ -390,6 +401,7 @@ describe('AppFrame normal width concessions', () => {
      expect(rightOwner()).toEqual({ width: 344, viewportWidth: 800, canShow: true })
      act(() => { instance.actions.openRightbar(true, false) })
      expect(tracks(frame)).toEqual([56, 360])
@@ -6769,7 +6775,7 @@ index 6133fafa13c21ae28a3df8cda4de95b0a1191d92..67a9237c0f3ec23b5522f5315a02ff73
      expect(instance.getSnapshot().layoutInfo).toMatchObject({ narrowExpanded: false, rightbar: 360 })
      expect(rightOwner().canShow).toBe(true)
    })
-@@ -563,11 +576,23 @@ describe('AppFrame right panel presentation', () => {
+@@ -563,11 +575,23 @@ describe('AppFrame right panel presentation', () => {
      expect(frame.dataset.sidebarInstant).toBeUndefined()
    })
  
@@ -6796,14 +6802,14 @@ index 6133fafa13c21ae28a3df8cda4de95b0a1191d92..67a9237c0f3ec23b5522f5315a02ff73
        // Covered or reduced-motion frames fire no transitionend; the timeout settles.
        act(() => { vi.advanceTimersByTime(600) })
 diff --git a/packages/client/ui-open-in-app/tests/browser-plugin.client.spec.ts b/packages/client/ui-open-in-app/tests/browser-plugin.client.spec.ts
-index 963d5318bc46d22e8f615376a26838ede2777adf..faa90e858ec66cac96d6bc687b13ae1f67942cc2 100644
+index 963d5318bc46d22e8f615376a26838ede2777adf..6e5c2ed172e7b29d5f65d97eb7bb7eec5dc5aa19 100644
 --- a/packages/client/ui-open-in-app/tests/browser-plugin.client.spec.ts
 +++ b/packages/client/ui-open-in-app/tests/browser-plugin.client.spec.ts
 @@ -21,6 +21,7 @@ import { LayoutController, type MainPanelId } from '@deepseek-ai/dsh-client-ui-l
  import { createLayoutStore } from '@deepseek-ai/dsh-client-ui-layout/src/client/stores.ts'
  import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
  import { apply, inject, type OpenInAppActionInjected, type OpenPathInjected } from '../src/client/index.ts'
-+import * as preferences from '../../olumi-preferences/src/client/index.ts'
++import * as preferences from '@deepseek-ai/dsh-client-olumi-preferences/client'
  import { apply as nodeApply } from '../src/index.ts'
  import { OpenInAppAction } from '../src/client/OpenInAppAction.tsx'
  import { OpenPathAction } from '../src/client/OpenPathAction.tsx'
@@ -6880,7 +6886,7 @@ index 963d5318bc46d22e8f615376a26838ede2777adf..faa90e858ec66cac96d6bc687b13ae1f
      ['mobile', true, 'open', { kind: 'opened' }, 'path.opened'],
      ['mobile', true, 'reveal', { kind: 'revealed' }, 'path.revealed'],
 diff --git a/packages/client/ui-open-in-app/tests/context-menu-actions.client.spec.ts b/packages/client/ui-open-in-app/tests/context-menu-actions.client.spec.ts
-index 009da8c76e805bc049e28f17b5eb02e85a3fc084..f0055d5e92415d7c8ffbe43cd51d230846d629cd 100644
+index 009da8c76e805bc049e28f17b5eb02e85a3fc084..839cd92933881d8d551d21e5ba7326f005c98f30 100644
 --- a/packages/client/ui-open-in-app/tests/context-menu-actions.client.spec.ts
 +++ b/packages/client/ui-open-in-app/tests/context-menu-actions.client.spec.ts
 @@ -6,9 +6,12 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -6888,7 +6894,7 @@ index 009da8c76e805bc049e28f17b5eb02e85a3fc084..f0055d5e92415d7c8ffbe43cd51d2308
  import type { SessionId } from '@deepseek-ai/dsh-session/types'
  import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client/registry.ts'
 +import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-+import * as preferences from '../../olumi-preferences/src/client/index.ts'
++import * as preferences from '@deepseek-ai/dsh-client-olumi-preferences/client'
  import type { ContextMenus, ContextMenuTarget } from '@deepseek-ai/dsh-client-ui-context-menu/client'
  import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
  import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
@@ -6955,7 +6961,7 @@ index 009da8c76e805bc049e28f17b5eb02e85a3fc084..f0055d5e92415d7c8ffbe43cd51d2308
 +  const target: ContextMenuTarget = { kind: 'workspace', value: { workspaceId: 'other' as never, path, displayTitle: 'Other' } }
 +  h.directories.choose('finder', path)
 +  const available = await h.resolve(target)
-+  const actionId = 'olumi-preferences.workspace/vscode'
++  const actionId = 'open-in-app.workspace/vscode'
 +  const vscode = (menu: typeof available) => menu.source.getSnapshot().find(action => action.id === actionId)
 +  expect(vscode(available)).toMatchObject({ label: 'open.title', disabled: false })
 +  const pending = Promise.withResolvers<Response>()
@@ -7017,14 +7023,14 @@ index 43952c44744f9d90046ce0535ceda7289503ad02..a9ecec8bedd300c43ca3491e888932bc
    })
  
 diff --git a/packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts b/packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts
-index a0271682c8679fd0829536aae6c74fafa2e39797..f1548b550292a186d889b6a11ba89a3d18df713c 100644
+index a0271682c8679fd0829536aae6c74fafa2e39797..d11d6255e4ccf2e1a44fb99732a8cf0f20a5460a 100644
 --- a/packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts
 +++ b/packages/client/ui-open-in-app/tests/session-open-with.client.spec.ts
 @@ -6,6 +6,7 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
  import type { SessionId } from '@deepseek-ai/dsh-session/types'
  import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
  import { OpenInAppController } from '../src/client/controller.ts'
-+import * as preferences from '../../olumi-preferences/src/client/index.ts'
++import * as preferences from '@deepseek-ai/dsh-client-olumi-preferences/client'
  import { registerSessionOpenWith } from '../src/client/session-open-with.ts'
  import { en, zh, NS } from '../src/client/locales.ts'
  import { brandString } from '@deepseek-ai/dsh-brand'
@@ -7531,14 +7537,14 @@ index 5e081721aeb1c4e6ddb4754f9dbfa51d4266256a..6a0203e17913a3fe363a0ed7163d8243
    document.documentElement.dataset.platform = 'darwin'
    const toggleSidebar = vi.fn()
 diff --git a/packages/client/ui-skill/tests/browser-plugin.client.spec.ts b/packages/client/ui-skill/tests/browser-plugin.client.spec.ts
-index 46489ae460072fdb6f87a069723d1ff1fa21375d..6991e8fff8282fd7a6b778cb0d4cab02dec2ca12 100644
+index 46489ae460072fdb6f87a069723d1ff1fa21375d..15f554eb8f8581a23346cbd5a665d8a7661e3a03 100644
 --- a/packages/client/ui-skill/tests/browser-plugin.client.spec.ts
 +++ b/packages/client/ui-skill/tests/browser-plugin.client.spec.ts
 @@ -20,6 +20,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { SessionId } from '@deepseek-ai/dsh-session/types'
  import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
  import { InputTriggerService } from '@deepseek-ai/dsh-client-input-trigger/client'
-+import * as inputPolicy from '../../olumi-input/src/client/index.ts'
++import * as inputPolicy from '@deepseek-ai/dsh-client-olumi-input/client'
  import { RemoteError, TestRemote, TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
  import type { SessionFixture } from '@deepseek-ai/dsh-client-test-runtime'
  import type { InjectParams } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -7653,14 +7659,14 @@ index 11d8714af328d0fbc26899b74828db9b65ca5a14..0dc09f02121de235370fe388fe1088cd
      await runtime.mount({ inject: [...injectTool], apply: applyTool })
      expect(runtime.slots.entries('tool.call.toolview').map(e => e.options.key))
 diff --git a/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx b/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx
-index 5247a8dce06f1ac3b6d7aa5069c8791e7eb527f3..480a1fe1d1cb8bbc7698ef1412c36a71d41c582c 100644
+index 5247a8dce06f1ac3b6d7aa5069c8791e7eb527f3..9312627e2217f5f3639f4ed6e40335a64d17e3a2 100644
 --- a/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx
 +++ b/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx
 @@ -23,6 +23,7 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
  import { allowAllAccessPlugin, SlotTestRuntime, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
  import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
  import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
-+import * as sections from '../../olumi-workspace/src/client/index.ts'
++import * as sections from '@deepseek-ai/dsh-client-olumi-workspace/client'
  import { SECTION_HOOK_CONTEXT, SECTION_INJECT } from './section-scroller.client.ts'
  
  usePinnedBrowserLanguages('zh-CN')
@@ -7733,7 +7739,7 @@ index 5247a8dce06f1ac3b6d7aa5069c8791e7eb527f3..480a1fe1d1cb8bbc7698ef1412c36a71
        await runtime.dispose()
      }
 diff --git a/packages/client/ui-workspace/tests/apply.client.spec.ts b/packages/client/ui-workspace/tests/apply.client.spec.ts
-index 776da4d970ee9dd9766e4775831b6744678877df..66ed3de2dd6e4b4f417b6a2cee61f9c26bcd4c83 100644
+index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2d3827b04 100644
 --- a/packages/client/ui-workspace/tests/apply.client.spec.ts
 +++ b/packages/client/ui-workspace/tests/apply.client.spec.ts
 @@ -6,6 +6,7 @@ import type {
@@ -7748,10 +7754,10 @@ index 776da4d970ee9dd9766e4775831b6744678877df..66ed3de2dd6e4b4f417b6a2cee61f9c2
  import type { ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
  import { RemoteError, StaticRemoteAccess, syncedConfig, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
  import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-+import * as desktop from '../../olumi-desktop-ui/src/client/index.ts'
-+import * as sections from '../../olumi-workspace/src/client/index.ts'
-+import type { TaskDayActions } from '../../olumi-workspace/src/client/task-day-menu.ts'
-+import type { SectionTranslate } from '../../olumi-workspace/src/client/task-days.ts'
++import * as desktop from '@deepseek-ai/dsh-client-olumi-desktop-ui/client'
++import * as sections from '@deepseek-ai/dsh-client-olumi-workspace/client'
++import type { TaskDayActions } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/task-day-menu.ts'
++import type { SectionTranslate } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/task-days.ts'
  import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
  import type { WorkspaceBrowserInjected, WorkspacePickerInjected } from '@deepseek-ai/dsh-client-ui-workspace/client'
  import {
@@ -8397,18 +8403,10 @@ index 776da4d970ee9dd9766e4775831b6744678877df..66ed3de2dd6e4b4f417b6a2cee61f9c2
    const b = await bench()
    b.setWorkspaces(workspaceState([workspace('alpha', ['one', 'two']), workspace('beta', ['old'])], [sid('old')]))
 diff --git a/packages/client/ui-workspace/tests/browser-styles.client.spec.ts b/packages/client/ui-workspace/tests/browser-styles.client.spec.ts
-index ee8721fbc188d925da24121226416a74001fa9b4..920a0b764214c3c8191ef10de461631253ac4b8b 100644
+index ee8721fbc188d925da24121226416a74001fa9b4..54f365354cb36d9ad8cbf620a24991cf7f4f337c 100644
 --- a/packages/client/ui-workspace/tests/browser-styles.client.spec.ts
 +++ b/packages/client/ui-workspace/tests/browser-styles.client.spec.ts
-@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
- 
- const css = readFileSync(fileURLToPath(new URL('../src/client/rows/WorkspaceBrowser.module.css', import.meta.url)), 'utf8')
- const rowsCss = readFileSync(fileURLToPath(new URL('../src/client/rows/Rows.module.css', import.meta.url)), 'utf8')
-+const sectionsCss = readFileSync(fileURLToPath(new URL('../../olumi-workspace/src/client/rows/Sections.module.css', import.meta.url)), 'utf8')
- 
- /**
-  * Declarations of one selector rule, keyed by property with whitespace collapsed.
-@@ -34,9 +35,8 @@ const declarations = (selector: string): Map<string, string> | undefined => decl
+@@ -34,9 +34,8 @@ const declarations = (selector: string): Map<string, string> | undefined => decl
  const rowDeclarations = (selector: string): Map<string, string> | undefined => declarationsFrom(rowsCss, selector)
  
  describe('WorkspaceBrowser.module.css list', () => {
@@ -8419,7 +8417,7 @@ index ee8721fbc188d925da24121226416a74001fa9b4..920a0b764214c3c8191ef10de4616312
      expect(touch).not.toMatch(/\.sessionRow(?:\.selected)? \.time[\s,{]/)
      expect(rowDeclarations('.sessionRow .pinnedAction')?.get('order')).toBe('-1')
    })
-@@ -65,7 +65,7 @@ describe('WorkspaceBrowser.module.css list', () => {
+@@ -65,7 +64,7 @@ describe('WorkspaceBrowser.module.css list', () => {
      expect(expandedListArea?.get('padding-right'))
        .toBe('calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px)')
      expect(root?.get('padding-right')).toBeUndefined()
@@ -8428,7 +8426,7 @@ index ee8721fbc188d925da24121226416a74001fa9b4..920a0b764214c3c8191ef10de4616312
      expect(declarations('.list::-webkit-scrollbar')).toBeUndefined()
    })
  
-@@ -183,7 +183,7 @@ describe('WorkspaceBrowser.module.css list', () => {
+@@ -183,7 +182,7 @@ describe('WorkspaceBrowser.module.css list', () => {
      expect(declarations('.searchExpanded')?.get('width')).toBe('100%')
      expect(declarations('.searchExpanded')?.get('margin-inline')).toBe('0')
      expect(declarations('.searchExpanded .searchButton')?.get('height')).toBe('32px')
@@ -8437,7 +8435,7 @@ index ee8721fbc188d925da24121226416a74001fa9b4..920a0b764214c3c8191ef10de4616312
      expect(declarations('.list')?.get('overflow')).toBe('visible')
      expect(declarations('.listArea')?.get('min-height')).toBe('0')
    })
-@@ -196,15 +196,12 @@ describe('WorkspaceBrowser.module.css list', () => {
+@@ -196,15 +195,12 @@ describe('WorkspaceBrowser.module.css list', () => {
    })
  
    it('sizes the registered header actions by their count and leaves the header\'s own cluster as it is', () => {
@@ -8455,7 +8453,7 @@ index ee8721fbc188d925da24121226416a74001fa9b4..920a0b764214c3c8191ef10de4616312
    })
  
    it('gives the action list a box, and the label\'s room to the actions, only while an entry renders content', () => {
-@@ -213,15 +210,10 @@ describe('WorkspaceBrowser.module.css list', () => {
+@@ -213,15 +209,9 @@ describe('WorkspaceBrowser.module.css list', () => {
      expect(declarations('.headerActionList')?.get('display')).toBe('none')
      expect(declarations(`.headerActionList:has(${shown})`)?.get('display')).toBe('flex')
      expect(css.indexOf('.headerActionList {')).toBeGreaterThan(css.indexOf('.headerActions {'))
@@ -8469,7 +8467,6 @@ index ee8721fbc188d925da24121226416a74001fa9b4..920a0b764214c3c8191ef10de4616312
 -    expect(label?.get('text-overflow')).toBe('ellipsis')
 -    expect(declarations(`.searchSlot:has(~ .headerActionList ${shown})`)?.get('min-width')).toBe('28px')
 +    // Search has its own row; the section label gives way to the header buttons.
-+    expect(declarationsFrom(sectionsCss, '.sectionToggle')?.get('flex')).toBe('1')
 +    expect(declarations('.sectionLabel')?.get('min-width')).toBe('0')
 +    expect(declarations('.sectionLabel')?.get('text-overflow')).toBe('ellipsis')
    })
@@ -8606,15 +8603,15 @@ index 432170f3a5a21629ce694fa3bbd9df5bc5f4b33b..15e187cbfb3c5198e80ba988390bc5b5
      assertPlacement()
      // Rerender through the same row: the seat stays leading without the flat
 diff --git a/packages/client/ui-workspace/tests/session-actions.client.spec.tsx b/packages/client/ui-workspace/tests/session-actions.client.spec.tsx
-index 9e67808659cdcf0322cc168d2cf8fd95aef181dd..9fff9e828f75f6384f3e1e54ea59c50ab5b5faea 100644
+index 9e67808659cdcf0322cc168d2cf8fd95aef181dd..3f8ee8786bdf24790637f3062c650435bd90d468 100644
 --- a/packages/client/ui-workspace/tests/session-actions.client.spec.tsx
 +++ b/packages/client/ui-workspace/tests/session-actions.client.spec.tsx
 @@ -18,6 +18,8 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
  import type { GlobalStandardProps, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
  import { allowAllAccess, bindSnapshotSelector, makeTranslate, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
  import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-+import { registerReceipts } from '../../olumi-workspace/src/client/receipts.ts'
-+import { sectionCopy } from '../../olumi-workspace/src/client/section-locales.ts'
++import { registerReceipts } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/receipts.ts'
++import { sectionCopy } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/section-locales.ts'
  import { registerToasts } from '../src/client/toast/register.ts'
  import { ArchiveToastEntry } from '../src/client/toast/Toast.tsx'
  import type { ArchiveToastEntryProps } from '../src/client/contract/toast.ts'
@@ -8839,7 +8836,7 @@ index fae2d87f433e9a8e3eddbe08b998d581e627bf86..5e1808044d6650c14cad18712f5fb3b7
  })
  
 diff --git a/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx b/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
-index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9ead30766d 100644
+index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270beef205f 100644
 --- a/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
 +++ b/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
 @@ -1,25 +1,33 @@
@@ -8847,10 +8844,10 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
 -import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 +import { Context } from '@deepseek-ai/cordis'
 +import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client/registry.ts'
-+import { registerTaskDayMenu, type TaskDayTarget } from '../../olumi-workspace/src/client/task-day-menu.ts'
-+import { TaskDayArchive } from '../../olumi-workspace/src/client/rows/TaskDayArchive.tsx'
-+import { createSections } from '../../olumi-workspace/src/client/rows/sections.ts'
-+import { sectionCopy } from '../../olumi-workspace/src/client/section-locales.ts'
++import { registerTaskDayMenu, type TaskDayTarget } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/task-day-menu.ts'
++import { TaskDayArchive } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/rows/TaskDayArchive.tsx'
++import { createSections } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/rows/sections.ts'
++import { sectionCopy } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/section-locales.ts'
 +import { StaticRemoteAccess, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
  import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
  import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -8875,7 +8872,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
  import type {
    DirectoryFlowOwnerProps, WorkspaceActionRequest, WorkspaceBrowserProps, WorkspaceHeaderActionOwnerProps,
  } from '../src/client/contract/slots.ts'
-+import { createViewOrderSync } from '../src/client/pin-order.ts'
++import { createViewOrderSync, sectionForWorkspace } from '../src/client/pin-order.ts'
  import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
  import { createWorkspaceViewStore, FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
  import { UNGROUPED_KEY } from '../src/client/tree.ts'
@@ -8918,7 +8915,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      useSectionScroller: () => SECTION_SCROLLER,
      notifyArchivedNotOpenable: vi.fn(),
      deleteWorkspace: vi.fn(async () => {}),
-+    useBrowsePolicy: hook(createSections(sectionT)),
++    useBrowsePolicy: hook(createSections(sectionT, sectionForWorkspace)),
      unarchiveSession: vi.fn(async () => {}),
      insertWorkspaceBefore: vi.fn(async () => {}),
      createWorkspace: vi.fn(async () => workspace('created', [])),
@@ -8936,7 +8933,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      act(() => { request.set({ action: 'delete', workspaceId, displayTitle }) })
    } }
  }
-@@ -196,10 +210,643 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
+@@ -196,10 +210,711 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
  /** Re-render with (possibly) changed props — WorkspaceBrowser has no side channel. */
  function rerender(b: ReturnType<typeof mount>, overrides: Partial<WorkspaceBrowserProps>) {
    Object.assign(b.props, overrides)
@@ -8959,7 +8956,10 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
 +  const getSnapshot = (): WorkspaceSnapshot => b.props.useWorkspaces(state => state)
 +  const { hooks, archiveTaskDay, settleTaskDay } = registerTaskDayMenu(ctx, {
 +    list: { getSnapshot, subscribe: () => () => {} }, archiveIdleSessions,
-+  }, { archiveEmptyTasks: store.actions.archiveEmptyTasks, archivedEmptyTasks: () => store.getSnapshot().archivedEmptyTasks, notify: () => () => {} })
++  }, {
++    archiveEmptyTasks: store.actions.archiveEmptyTasks, archivedEmptyTasks: () => store.getSnapshot().archivedEmptyTasks,
++    notify: () => () => {},
++  }, sectionForWorkspace)
 +  const useTaskDayRequest = bindSnapshotSelector(hooks.taskDayRequest)
 +  const b = mount({
 +    ...overrides,
@@ -9066,6 +9066,71 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
 +    expect(screen.getByText(ticket.title)).toBeTruthy()
 +    expect(screen.queryByText('alpha')).toBeNull()
 +    expect(screen.getByText('chat-old')).toBeTruthy()
++  })
++
++  it('uses one sort menu for task rows while sections are disabled and restores both preferences', () => {
++    const ticket = { ...task('ticket', 0), sessionIds: ['older', 'newer'].map(sid) }
++    const preferences = createWorkspaceViewStore().create()
++    preferences.actions.setOrderBy('updated', {})
++    preferences.actions.setSessionOrder('ticket', ['older', 'newer'], {}, 'tasks')
++    preferences.actions.setGroupExpanded('ticket', true)
++    const b = mount({
++      useWorkspaces: hook(workspaceState([ticket])),
++      useSessions: hook(sessionState([summary('older', 1), summary('newer', 2)])),
++    })
++    const { useBrowsePolicy } = b.props
++    const rows = () => screen.getAllByRole('treeitem').map(row => row.textContent)
++    const option = (name: string) => screen.getByRole('menuitem', { name })
++    const checkSort = (menu: string, selected: string) => {
++      fireEvent.click(button(menu))
++      expect(option(selected).querySelector(':scope > svg')).toBeTruthy()
++    }
++    expect(rows()).toEqual([ticket.title, 'older', 'newer'])
++
++    rerender(b, { useBrowsePolicy: hook(null) })
++    expect(screen.queryByRole('button', { name: '任务视图选项' })).toBeNull()
++    checkSort('视图选项', '最近更新')
++    fireEvent.click(option('最近更新'))
++    expect(rows()).toEqual([ticket.title, 'newer', 'older'])
++
++    const older = screen.getByText('older').closest<HTMLElement>('[role="treeitem"]')!
++    const newer = screen.getByText('newer').closest<HTMLElement>('[role="treeitem"]')!
++    fireEvent.dragStart(older, { dataTransfer: dragData() })
++    fireDrag(newer, 'drop', -1)
++    dragEnd(older)
++    expect(rows()).toEqual([ticket.title, 'older', 'newer'])
++    checkSort('视图选项', '手动排序')
++    fireEvent.click(option('最近更新'))
++    expect(rows()).toEqual([ticket.title, 'newer', 'older'])
++
++    rerender(b, { useBrowsePolicy })
++    expect(rows()).toEqual([ticket.title, 'older', 'newer'])
++    checkSort('视图选项', '最近更新')
++    fireEvent.keyDown(document, { key: 'Escape' })
++    checkSort('任务视图选项', '手动排序')
++  })
++
++  it('keeps manual project positions when the combined browser switches to recency', () => {
++    const ticket = { ...task('ticket', 0), sessionIds: ['job-a', 'job-b'].map(sid) }
++    const preferences = createWorkspaceViewStore().create()
++    preferences.actions.setSessionOrder('alpha', ['chat-a', 'chat-b'], {})
++    preferences.actions.setGroupExpanded('alpha', true)
++    preferences.actions.setGroupExpanded('ticket', true)
++    const props = {
++      useWorkspaces: hook(workspaceState([workspace('alpha', ['chat-a', 'chat-b']), ticket])),
++      useSessions: hook(sessionState([summary('chat-a', 1), summary('chat-b', 2), summary('job-a', 3), summary('job-b', 4)])),
++    }
++    const rows = () => screen.getAllByRole('treeitem').map(row => row.textContent)
++    const b = mount({ ...props, useBrowsePolicy: hook(null) })
++    expect(rows()).toEqual(['alpha', 'chat-a', 'chat-b', ticket.title, 'job-b', 'job-a'])
++    fireEvent.click(button('视图选项'))
++    fireEvent.click(screen.getByRole('menuitem', { name: '最近更新' }))
++    expect(rows()).toEqual(['alpha', 'chat-b', 'chat-a', ticket.title, 'job-b', 'job-a'])
++    b.view.unmount()
++    const restored = mount(props)
++    expect(rows()).toEqual(['alpha', 'chat-a', 'chat-b', ticket.title, 'job-b', 'job-a'])
++    rerender(restored, { useBrowsePolicy: hook(null) })
++    expect(rows()).toEqual(['alpha', 'chat-b', 'chat-a', ticket.title, 'job-b', 'job-a'])
 +  })
 +
 +  it('pages past a filtered batch when Tasks and Projects have different archive filters', async () => {
@@ -9580,7 +9645,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    it.each(['workspace', 'flat', 'ungrouped'] as const)('passes the standard menu factory through the %s list', (mode) => {
      const preferences = createWorkspaceViewStore().create()
      preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
-@@ -403,6 +1050,48 @@ describe('WorkspaceBrowser', () => {
+@@ -403,6 +1118,48 @@ describe('WorkspaceBrowser', () => {
      }
    })
  
@@ -9629,7 +9694,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    it('prunes deleted Workspace view state only after the Workspace baseline is ready', async () => {
      const pending = {
        ...workspaceState([]),
-@@ -546,7 +1235,7 @@ describe('WorkspaceBrowser', () => {
+@@ -546,7 +1303,7 @@ describe('WorkspaceBrowser', () => {
        useSessions: hook(sessions),
        useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])])),
      })
@@ -9638,7 +9703,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(screen.getByText('alpha')).toBeTruthy()
      // Sessions hidden while their group is folded.
      expect(screen.queryByText('alpha-s')).toBeNull()
-@@ -572,7 +1261,7 @@ describe('WorkspaceBrowser', () => {
+@@ -572,7 +1329,7 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByRole('menuitem', { name: '手动排序' }).hasAttribute('disabled')).toBe(false)
      fireEvent.click(screen.getByRole('menuitem', { name: '按工作区' }))
      expect(b.store.getSnapshot().groupBy).toBe('workspace')
@@ -9647,7 +9712,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
  
      // Escape closes the menu without picking.
      fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-@@ -870,7 +1559,7 @@ describe('WorkspaceBrowser', () => {
+@@ -870,7 +1627,7 @@ describe('WorkspaceBrowser', () => {
      expect(screen.queryByText('session-6')).toBeNull()
      expect(screen.queryByText('session-7')).toBeNull()
  
@@ -9656,7 +9721,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(screen.getByText('session-6')).toBeTruthy()
      expect(screen.getByText('session-7')).toBeTruthy()
      expect(screen.getByRole('button', { name: '收起' })).toBeTruthy()
-@@ -880,7 +1569,7 @@ describe('WorkspaceBrowser', () => {
+@@ -880,7 +1637,7 @@ describe('WorkspaceBrowser', () => {
      fireEvent.click(screen.getByText('alpha'))
      expect(b.store.getSnapshot().groupExpansion).toEqual({ alpha: true })
      expect(screen.queryByText('session-6')).toBeNull()
@@ -9665,7 +9730,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('raises the watermark to the last attention row and keeps it after the attention ends', () => {
-@@ -901,7 +1590,7 @@ describe('WorkspaceBrowser', () => {
+@@ -901,7 +1658,7 @@ describe('WorkspaceBrowser', () => {
      expectVisible(5)
      rerender(b, { useSessionStatus: status('session-9', { running: true }) })
      expectVisible(9)
@@ -9674,7 +9739,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      rerender(b, { useSessionStatus: status('session-9', {}) })
      expectVisible(9)
  
-@@ -914,7 +1603,7 @@ describe('WorkspaceBrowser', () => {
+@@ -914,7 +1671,7 @@ describe('WorkspaceBrowser', () => {
      expectVisible(7)
      rerender(b, { useSessionStatus: status('session-8', { completionUnread: true, completionFailed: false }) })
      expectVisible(8)
@@ -9683,7 +9748,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expectVisible(12)
      fireEvent.click(screen.getByRole('button', { name: '收起' }))
      expectVisible(8)
-@@ -940,7 +1629,7 @@ describe('WorkspaceBrowser', () => {
+@@ -940,7 +1697,7 @@ describe('WorkspaceBrowser', () => {
      })
      expect(screen.getByText('session-8')).toBeTruthy()
      expect(screen.queryByText('session-9')).toBeNull()
@@ -9692,7 +9757,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('stops automatic raises at 50 rows while Show more continues past them', () => {
-@@ -969,10 +1658,10 @@ describe('WorkspaceBrowser', () => {
+@@ -969,10 +1726,10 @@ describe('WorkspaceBrowser', () => {
      rerender(b, { useSessionStatus: running('session-50', 'session-55') })
      expect(screen.getByText('session-50')).toBeTruthy()
      expect(screen.queryByText('session-51')).toBeNull()
@@ -9705,7 +9770,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(screen.getByText('session-60')).toBeTruthy()
    })
  
-@@ -1009,7 +1698,33 @@ describe('WorkspaceBrowser', () => {
+@@ -1009,7 +1766,33 @@ describe('WorkspaceBrowser', () => {
      rerender(b, { useSessions: hook(sessionState(items, { main: sid('session-8') })) })
      expect(screen.getByText('session-8')).toBeTruthy()
      expect(screen.queryByText('session-9')).toBeNull()
@@ -9723,7 +9788,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
 +    const current = items[0]!
 +    mount({
 +      t: translate,
-+      useBrowsePolicy: hook(createSections(translate === t ? sectionT : makeTranslate(sectionCopy.en, commonEn))),
++      useBrowsePolicy: hook(createSections(translate === t ? sectionT : makeTranslate(sectionCopy.en, commonEn), sectionForWorkspace)),
 +      useSessions: hook(sessionState(items, { main: current.id })),
 +      useWorkspaces: hook(workspaceState([workspace('alpha', items.map(item => item.id))])),
 +    })
@@ -9740,7 +9805,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it.each([false, true])('expands 17 ordinary sessions five at a time and resets after the final partial batch (blank: %s)', (withBlank) => {
-@@ -1031,28 +1746,28 @@ describe('WorkspaceBrowser', () => {
+@@ -1031,28 +1814,28 @@ describe('WorkspaceBrowser', () => {
      expectVisible(5)
      const labels: string[] = []
      for (const [remaining, visible] of [[12, 10], [7, 15], [2, 17]] as const) {
@@ -9777,7 +9842,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('keeps each Workspace batch limit independent when another Workspace expands or collapses', () => {
-@@ -1067,24 +1782,24 @@ describe('WorkspaceBrowser', () => {
+@@ -1067,24 +1850,24 @@ describe('WorkspaceBrowser', () => {
      })
      fireEvent.click(screen.getByText('alpha'))
      fireEvent.click(screen.getByText('beta'))
@@ -9808,7 +9873,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('keeps the blank New Session outside the five-row folding quota', () => {
-@@ -1097,9 +1812,9 @@ describe('WorkspaceBrowser', () => {
+@@ -1097,9 +1880,9 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByText('新会话')).toBeTruthy()
      for (const item of ordinary.slice(0, 5)) expect(screen.getByText(item.displayTitle)).toBeTruthy()
      expect(screen.queryByText('session-6')).toBeNull()
@@ -9820,7 +9885,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(screen.getByText('session-6')).toBeTruthy()
      fireEvent.click(screen.getByRole('button', { name: '收起' }))
      expect(screen.queryByText('session-6')).toBeNull()
-@@ -1109,7 +1824,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1109,7 +1892,7 @@ describe('WorkspaceBrowser', () => {
      })
      expect(screen.getByText('blank')).toBeTruthy()
      expect(screen.queryByText('session-5')).toBeNull()
@@ -9829,7 +9894,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('pins the blank while collapsed drags keep an ordinary source visible', async () => {
-@@ -1151,7 +1866,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1151,7 +1934,7 @@ describe('WorkspaceBrowser', () => {
        useSessions: hook(sessionState([blank, ...ordinary], { main: blank.id })),
        useWorkspaces: hook(workspaceState([workspace('alpha', [blank.id, ...ordinary.map(item => item.id)])])),
      })
@@ -9838,7 +9903,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      const source = screen.getByText('session-10').closest('[role="treeitem"]') as HTMLElement
      const target = screen.getByText('session-6').closest('[role="treeitem"]') as HTMLElement
      target.getBoundingClientRect = () => ({
-@@ -1171,7 +1886,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1171,7 +1954,7 @@ describe('WorkspaceBrowser', () => {
      ])
      expect(screen.queryByText('session-11')).toBeNull()
      expect(screen.queryByText('session-12')).toBeNull()
@@ -9847,7 +9912,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('discards manual positions on recency selection and switches to Manual on drag', async () => {
-@@ -1258,7 +1973,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1258,7 +2041,7 @@ describe('WorkspaceBrowser', () => {
        const preferences = createWorkspaceViewStore().create()
        preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
        preferences.actions.setGroupExpanded(account, true)
@@ -9856,7 +9921,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
        const items = ['a', 'p', 'kept-archive', 'b', 'q', 'c', 'missing-archive']
          .map((id, index) => summary(id, 100 - index))
        const b = mount({
-@@ -1295,8 +2010,11 @@ describe('WorkspaceBrowser', () => {
+@@ -1295,8 +2078,11 @@ describe('WorkspaceBrowser', () => {
          .toEqual(['b', 'a', 'p', 'kept-archive', 'q', 'c', 'missing-archive'])
        await waitFor(() => { expect(names()).toEqual(['p', 'q', 'b', 'a', 'c']) })
        dragBefore('q', 'p')
@@ -9870,7 +9935,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
        await waitFor(() => { expect(names()).toEqual(['q', 'p', 'b', 'a', 'c']) })
        b.view.unmount()
  
-@@ -1362,12 +2080,14 @@ describe('WorkspaceBrowser', () => {
+@@ -1362,12 +2148,14 @@ describe('WorkspaceBrowser', () => {
      expect((input as HTMLInputElement).value).toBe('gone')
    })
  
@@ -9886,7 +9951,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      })
      fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
      fireEvent.click(screen.getByRole('menuitem', { name: '全部对话（显示已归档）' }))
-@@ -1375,8 +2095,10 @@ describe('WorkspaceBrowser', () => {
+@@ -1375,8 +2163,10 @@ describe('WorkspaceBrowser', () => {
      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'e' } })
      await act(async () => { await Promise.resolve() })
      const tree = screen.getByRole('tree', { name: '搜索结果' })
@@ -9899,7 +9964,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      const unarchive = within(tree).getAllByRole('button', { name: '取消归档' })
      expect(unarchive).toHaveLength(1)
      fireEvent.click(unarchive[0]!)
-@@ -1392,7 +2114,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1392,7 +2182,7 @@ describe('WorkspaceBrowser', () => {
      })
      fireEvent.click(screen.getByText('alpha'))
      expect(screen.getByText('child-s')).toBeTruthy()
@@ -9908,7 +9973,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(screen.getByText('child-s').closest('[role="treeitem"]')?.getAttribute('draggable')).toBe('true')
    })
  
-@@ -1420,8 +2142,8 @@ describe('WorkspaceBrowser', () => {
+@@ -1420,8 +2210,8 @@ describe('WorkspaceBrowser', () => {
      })
      // The loose session's group is UNGROUPED_KEY: expanded by the effect.
      expect(screen.getByText('loose')).toBeTruthy()
@@ -9919,7 +9984,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('keeps an already-expanded group when the selection moves within it', () => {
-@@ -1869,12 +2591,12 @@ describe('WorkspaceBrowser', () => {
+@@ -1869,12 +2659,12 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByText('session-11')).toBeTruthy()
      expect(screen.queryByText('session-12')).toBeNull()
      expect(scrollIntoView.mock.instances.at(-1)).toBe(screen.getByText('session-11').closest('[role="treeitem"]'))
@@ -9934,7 +9999,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('reveals a search result beyond the automatic 50-row limit', () => {
-@@ -1887,7 +2609,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1887,7 +2677,7 @@ describe('WorkspaceBrowser', () => {
      fireEvent.click(screen.getByRole('treeitem'))
      expect(screen.getByText('session-58')).toBeTruthy()
      expect(screen.queryByText('session-59')).toBeNull()
@@ -9943,7 +10008,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('keeps the bounded group projection when the revealed result is already within it', () => {
-@@ -1909,7 +2631,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1909,7 +2699,7 @@ describe('WorkspaceBrowser', () => {
  
      expect(screen.getByText('Needle session')).toBeTruthy()
      expect(screen.queryByText('hidden')).toBeNull()
@@ -9952,7 +10017,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(scrollIntoView).toHaveBeenCalledOnce()
    })
  
-@@ -2260,7 +2982,10 @@ describe('WorkspaceBrowser', () => {
+@@ -2260,7 +3050,10 @@ describe('WorkspaceBrowser', () => {
      try {
        const searchSessions = vi.fn(() => searchStream())
        const b = mount({ searchSessions })
@@ -9964,7 +10029,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
        fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
        await act(async () => { await vi.advanceTimersByTimeAsync(150) })
        expect(searchSessions).toHaveBeenCalledExactlyOnceWith({ query: 'needle', archived }, expect.any(AbortSignal))
-@@ -2346,7 +3071,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2346,7 +3139,7 @@ describe('WorkspaceBrowser', () => {
      try {
        const b = mount()
        const add = screen.getByRole('button', { name: '添加工作区' })
@@ -9973,7 +10038,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
        // jsdom observes the motion opt-in; the browser suite measures the resulting transitions.
        const motionEnabled = () => header.className.includes('searchSpacingMotion')
        expect(motionEnabled()).toBe(false)
-@@ -2368,7 +3093,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2368,7 +3161,7 @@ describe('WorkspaceBrowser', () => {
        expect(input.value).toBe('')
        expect(screen.getByRole('button', { name: '搜索会话' }).getAttribute('aria-expanded')).toBe('false')
        expect(screen.getByRole('button', { name: '添加工作区' })).toBe(add)
@@ -9982,7 +10047,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
        rerender(b, { wide: false })
        fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
        rerender(b, { wide: true })
-@@ -2418,6 +3143,37 @@ describe('WorkspaceBrowser', () => {
+@@ -2418,6 +3211,37 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByRole('button', { name: '搜索会话' }).getAttribute('aria-expanded')).toBe('true')
    })
  
@@ -10020,7 +10085,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    it('treats a new shortcut source with no request as idle', () => {
      const b = mount()
      fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
-@@ -2450,6 +3206,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2450,6 +3274,7 @@ describe('WorkspaceBrowser', () => {
        const expandSidebar = vi.fn()
        const b = mount({ wide: false, expandSidebar })
        // No wide chrome in rail state.
@@ -10028,7 +10093,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
        expect(screen.queryByText('工作区')).toBeNull()
        expect(screen.queryByPlaceholderText('搜索会话')).toBeNull()
        fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
-@@ -2611,21 +3368,23 @@ describe('WorkspaceBrowser', () => {
+@@ -2611,21 +3436,23 @@ describe('WorkspaceBrowser', () => {
      expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toEqual(['two', 'one', 'three'])
    })
  
@@ -10058,7 +10123,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      ])
      const one = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
      const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
-@@ -2636,10 +3395,11 @@ describe('WorkspaceBrowser', () => {
+@@ -2636,10 +3463,11 @@ describe('WorkspaceBrowser', () => {
      fireDrag(one, 'dragOver', 105)
      fireDrag(one, 'drop', 105)
      dragEnd(two)
@@ -10073,7 +10138,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      ])
  
      // Dropping the trailing pinned row after the leading one restates the
-@@ -2651,7 +3411,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2651,7 +3479,7 @@ describe('WorkspaceBrowser', () => {
      })
      fireEvent.dragStart(oneAgain, { dataTransfer: dragData() })
      fireDrag(twoAgain, 'drop', 130)
@@ -10082,7 +10147,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('keeps pinned and unpinned rows in separate drag domains', () => {
-@@ -2668,21 +3428,21 @@ describe('WorkspaceBrowser', () => {
+@@ -2668,21 +3496,21 @@ describe('WorkspaceBrowser', () => {
          top: 100, bottom: 134, left: 0, right: 200, width: 200, height: 34, x: 0, y: 100, toJSON: () => ({}),
        })
      }
@@ -10107,7 +10172,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('ignores a pinned drop whose pin state moved in flight', () => {
-@@ -2694,7 +3454,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2694,7 +3522,7 @@ describe('WorkspaceBrowser', () => {
        )),
      })
      fireEvent.click(screen.getByText('alpha'))
@@ -10116,7 +10181,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      const markTarget = (): HTMLElement => {
        const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
        two.getBoundingClientRect = () => ({
-@@ -2711,7 +3471,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2711,7 +3539,7 @@ describe('WorkspaceBrowser', () => {
        useWorkspaces: hook(workspaceState([workspace('alpha', ['one', 'two', 'three'])], [], [sid('one')])),
      })
      dragEnd(within(b.view.container).getByText('one').closest('[role="treeitem"]') as HTMLElement)
@@ -10125,7 +10190,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
  
      // The source unpins in flight.
      rerender(b, {
-@@ -2726,7 +3486,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2726,7 +3554,7 @@ describe('WorkspaceBrowser', () => {
        useWorkspaces: hook(workspaceState([workspace('alpha', ['one', 'two', 'three'])], [], [sid('two')])),
      })
      dragEnd(within(b.view.container).getByText('one').closest('[role="treeitem"]') as HTMLElement)
@@ -10134,7 +10199,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('drags pinned rows within the flat pinned block and keeps cross-block targets inert', () => {
-@@ -2767,7 +3527,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2767,7 +3595,7 @@ describe('WorkspaceBrowser', () => {
        useSessions: hook(sessions),
        useWorkspaces: hook(workspaceState([])),
      })
@@ -10143,7 +10208,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
  
      const dragAfter = (sourceTitle: string, targetTitle: string): void => {
        const source = screen.getByText(sourceTitle).closest('[role="treeitem"]') as HTMLElement
-@@ -2809,6 +3569,27 @@ describe('WorkspaceBrowser', () => {
+@@ -2809,6 +3637,27 @@ describe('WorkspaceBrowser', () => {
      ])
    })
  
@@ -10171,7 +10236,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    it('ignores a drag whose source left the group in flight', () => {
      const sessions = sessionState([summary('one', 2), summary('two', 1)])
      const b = mount({
-@@ -2926,9 +3707,9 @@ describe('WorkspaceBrowser', () => {
+@@ -2926,9 +3775,9 @@ describe('WorkspaceBrowser', () => {
      const dialog = screen.getByRole('dialog', { name: '删除工作区' })
      // The removal is a warning: its title carries the warning mark.
      expect(within(dialog).getByRole('heading', { name: '删除工作区' }).querySelector('svg')).not.toBeNull()
@@ -10183,7 +10248,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
  
      const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除' })
      fireEvent.click(confirm)
-@@ -3019,7 +3800,7 @@ describe('Workspace tree grouping', () => {
+@@ -3019,7 +3868,7 @@ describe('Workspace tree grouping', () => {
      fireEvent.click(screen.getByRole('button', { name: '添加工作区' }))
      fireEvent.click(screen.getByRole('button', { name: 'Pick directory' }))
      await waitFor(() => { expect(b.props.startSession).toHaveBeenCalledWith(wid('root'), { clearPreviousDraft: false }) })
@@ -10192,7 +10257,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      expect(screen.queryByRole('dialog')).toBeNull()
      rerender(b, { useWorkspaces: hook(workspaceState([child, root])) })
      expect(within(section('Projects')).getByText('Child')).toBeTruthy()
-@@ -3036,15 +3817,15 @@ describe('Workspace tree grouping', () => {
+@@ -3036,15 +3885,15 @@ describe('Workspace tree grouping', () => {
        ])),
      })
      fireEvent.click(screen.getByText('Child'))
@@ -10211,7 +10276,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      fireEvent.click(screen.getByText('Projects'))
      fireEvent.click(screen.getByText('Projects'))
      expect(screen.queryByText('root-6')).toBeNull()
-@@ -3074,6 +3855,18 @@ describe('Workspace tree grouping', () => {
+@@ -3074,6 +3923,18 @@ describe('Workspace tree grouping', () => {
      expect(screen.queryByText('child-8')).toBeNull()
    })
  
@@ -10230,7 +10295,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    it('nests newly registered ancestors and children while retaining each Workspace session', () => {
      const b = mount({
        useSessions: hook(sessionState([summary('root-session', 1), summary('team-session', 2), summary('child-session', 3)])),
-@@ -3208,7 +4001,6 @@ describe('Workspace tree grouping', () => {
+@@ -3208,7 +4069,6 @@ describe('Workspace tree grouping', () => {
  describe('Sidebar header actions', () => {
    const header = (): HTMLElement => document.querySelector<HTMLElement>('[data-sidebar-workspace-header]')!
    const cluster = (): HTMLElement => screen.getByRole('button', { name: '视图选项' }).closest<HTMLElement>('[class*="headerActions"]')!
@@ -10238,7 +10303,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    const buttons = (): string[] => [...header().querySelectorAll('button')].map(button => button.getAttribute('aria-label') ?? button.textContent)
    /** The header's markup without the ids React generates for each mount. */
    const markup = (): string => header().outerHTML.replace(/_r_[0-9a-z]+_/gu, '_r_')
-@@ -3252,16 +4044,14 @@ describe('Sidebar header actions', () => {
+@@ -3252,16 +4112,14 @@ describe('Sidebar header actions', () => {
      const slots = withAction()
      mount({ renderSlot: slots.renderSlot })
      expect(slots.rendered).not.toContain('sidebar.workspaces.header.action')
@@ -10258,7 +10323,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
      rerender(b, { useHeaderActionCount: counted(0) })
      expect(markup()).toBe(before)
    })
-@@ -3270,19 +4060,17 @@ describe('Sidebar header actions', () => {
+@@ -3270,19 +4128,17 @@ describe('Sidebar header actions', () => {
      const slots = withAction()
      mount({ renderSlot: slots.renderSlot, useHeaderActionCount: counted(2) })
      // The actions follow the add button in the layout and in the focus order.
@@ -10285,7 +10350,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('adds a workspace for the directory an action obtained, as for a picked one, and is busy meanwhile', async () => {
-@@ -3310,6 +4098,17 @@ describe('Sidebar header actions', () => {
+@@ -3310,6 +4166,17 @@ describe('Sidebar header actions', () => {
      expect(screen.queryByRole('dialog')).toBeNull()
    })
  
@@ -10303,7 +10368,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    it('disables an action while the directory flow is open', async () => {
      const slots = withAction()
      mount({ renderSlot: slots.renderSlot, useHeaderActionCount: counted(1) })
-@@ -3371,7 +4170,7 @@ describe('Sidebar header actions', () => {
+@@ -3371,7 +4238,7 @@ describe('Sidebar header actions', () => {
      // The flow is still open, and its own pick is adopted.
      fireEvent.click(within(screen.getByTestId('directory-flow')).getByRole('button', { name: 'Pick directory' }))
      await waitFor(() => { expect(b.props.startSession).toHaveBeenCalledWith(wid('created'), { clearPreviousDraft: false }) })
@@ -10312,7 +10377,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..a3d12312f765e896301269d81fa5cc9e
    })
  
    it('shows an action\'s failure in the folder-error dialog without the retry, which only the directory flow can serve', async () => {
-@@ -3407,7 +4206,7 @@ describe('Sidebar header actions', () => {
+@@ -3407,7 +4274,7 @@ describe('Sidebar header actions', () => {
        renderSlot: slots.renderSlot, useHeaderActionCount: counted(1),
        useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => false, subscribe: () => () => {} }),
      })

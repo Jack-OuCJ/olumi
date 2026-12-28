@@ -2040,10 +2040,19 @@ index c123eac2171fc8c863222fab6b5466e2c804fbf5..0973293570d96081e66be3335ea6cddd
        "doc": "docs/subsystems/llm-streaming.md",
        "symbol": "LlmCallControls",
 diff --git a/tsconfig.base.json b/tsconfig.base.json
-index e48d1bb2ea21d68b643b0ab419f15f2bacd44947..7ec9bcfc7ff3b3e09cb94fe1721c5ff63bafa9a1 100644
+index e48d1bb2ea21d68b643b0ab419f15f2bacd44947..1a60a01f986beb42fe7b53d8f63d4502de7aa9a3 100644
 --- a/tsconfig.base.json
 +++ b/tsconfig.base.json
-@@ -445,6 +445,14 @@
+@@ -41,6 +41,8 @@
+       "@deepseek-ai/dsh-client-ui-entry-customization": ["./packages/client/ui-entry-customization/src/index.ts"],
+       "@deepseek-ai/dsh-client-ui-entry-customization/client": ["./packages/client/ui-entry-customization/src/client/index.ts"],
+       "@deepseek-ai/dsh-client-ui-entry-customization/src/*": ["./packages/client/ui-entry-customization/src/*"],
++      "@deepseek-ai/dsh-client-olumi-workspace/src/*": ["./packages/client/olumi-workspace/src/*"],
++      "@deepseek-ai/dsh-client-olumi-conversation/src/*": ["./packages/client/olumi-conversation/src/*"],
+       // The persisted data implementation classes live behind the package's ./src/* export; tests import them without widening the plugin root.
+       "@deepseek-ai/dsh-session-data-persisted/src/*": ["./packages/session/session-data-persisted/src/*"],
+       "@deepseek-ai/dsh-im-bundle": ["./packages/experimental/im-bundle/src/index.ts"],
+@@ -445,6 +447,14 @@
        "@deepseek-ai/dsh-client-ui-commands": ["./packages/client/ui-commands/src"],
        "@deepseek-ai/dsh-client-ui-connector-account": ["./packages/client/ui-connector-account/src"],
        "@deepseek-ai/dsh-client-ui-connector-account/types": ["./packages/client/ui-connector-account/src/types.ts"],

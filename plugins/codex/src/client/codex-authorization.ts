@@ -32,7 +32,7 @@ export function bindCodexAuthorization(
 ): Pick<CodexAuthorizationControls, 'start' | 'signOut'> & { isLive: () => boolean } {
   return {
     isLive: () => !lifetime.aborted,
-    start: signal => {
+    start: (signal) => {
       lifetime.throwIfAborted()
       return remote.signIn(CODEX_CREDENTIAL, AbortSignal.any([lifetime, signal]))
     },

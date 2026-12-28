@@ -1,9 +1,19 @@
 /** Account ordering for the independent Projects and Tasks views. */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PinOrderSource } from './pin-order.ts'
-import type { SessionOrderBy } from './stores.ts'
-import type { WorkspaceSection } from './pin-order.ts'
+import { TASK_FLAT_ORDER_KEY, type OrderScope, type SessionOrderBy } from './stores.ts'
 import { orderByRecency, pinCurrentBlank, reconcileManualOrder } from './tree.ts'
+
+/**
+ * @param source - Workspace memberships before filtering.
+ * @param scope - The view whose manual positions are saved together.
+ * @param key - A Workspace or list account.
+ * @returns Whether this view orders the account, including hidden Sessions.
+ */
+export function ownsOrder(source: PinOrderSource, scope: OrderScope, key: string): boolean {
+  if (scope === 'combined') return key !== TASK_FLAT_ORDER_KEY
+  return source.taskAccounts.has(key) === (scope === 'tasks')
+}
 
 /**
  * Derive unfiltered orders for display and for saving the selected blank before its first prompt.
@@ -15,12 +25,12 @@ import { orderByRecency, pinCurrentBlank, reconcileManualOrder } from './tree.ts
  * @returns Complete orders, including members hidden by the archive filter.
  */
 export function sectionOrders(
-  source: PinOrderSource, section: WorkspaceSection, orderBy: SessionOrderBy,
+  source: PinOrderSource, section: OrderScope, orderBy: SessionOrderBy,
   saved: Readonly<Record<string, readonly string[]>> | undefined, currentBlank: SessionId | undefined,
 ): Record<string, SessionId[]> {
   const result: Record<string, SessionId[]> = {}
   for (const [key, ids] of Object.entries(source.members)) {
-    if (source.taskAccounts.has(key) !== (section === 'tasks')) continue
+    if (!ownsOrder(source, section, key)) continue
     const ordered = orderBy === 'updated'
       ? orderByRecency(ids, source.summaries)
       : reconcileManualOrder(ids, saved?.[key], source.summaries, source.rowState)

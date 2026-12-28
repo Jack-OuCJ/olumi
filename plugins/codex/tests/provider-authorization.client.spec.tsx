@@ -2,7 +2,7 @@
 /** The real Models slot and Codex registration over scripted, owner-only Remote calls. */
 import { ReadableStream } from 'node:stream/web'
 import Schema from '@deepseek-ai/schemastery'
-import type { AuthorizationFrame } from '@deepseek-ai/dsh-api-remotes/client'
+import type { AuthorizationFrame, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import * as settings from '@deepseek-ai/dsh-client-ui-settings/client'
 import * as models from '@deepseek-ai/dsh-client-ui-settings-models/client'
@@ -33,7 +33,7 @@ async function mount(options: { saved?: boolean; apiKeyEnv?: string; env?: strin
   const profile = options.apiKeyEnv === undefined ? {} : { apiKeyEnv: options.apiKeyEnv }
   const value = { providers: options.saved ? { 'openai-codex': profile } : {} }
   const namespace = {
-    ns: 'llm-pi-ai', schema: JSON.parse(JSON.stringify(schema.toJSON())), value, user: value,
+    ns: 'llm-pi-ai', schema: JSON.parse(JSON.stringify(schema.toJSON())) as SettingsNamespaceView['schema'], value, user: value,
     autoGenerate: true, applies: 'live', secrets: [], revision: 0,
   }
   const mutate = vi.fn()

@@ -13,6 +13,7 @@
     "tests/build.test.mjs",
     "tests/engine.test.mjs",
     "tests/manual-upgrade.test.mjs",
+    "tests/search-presets.mjs",
     "tests/upgrade.test.mjs"
   ],
   "files": [
@@ -859,6 +860,38 @@
     {
       "from": "plugins/workspace/tsdown.config.ts",
       "to": "packages/client/olumi-workspace/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/search/README.md",
+      "to": "packages/fs/olumi-search/README.md"
+    },
+    {
+      "from": "plugins/search/package.json",
+      "to": "packages/fs/olumi-search/package.json"
+    },
+    {
+      "from": "plugins/search/src/arguments.ts",
+      "to": "packages/fs/olumi-search/src/arguments.ts"
+    },
+    {
+      "from": "plugins/search/src/index.ts",
+      "to": "packages/fs/olumi-search/src/index.ts"
+    },
+    {
+      "from": "plugins/search/tests/remote.spec.ts",
+      "to": "packages/fs/olumi-search/tests/remote.spec.ts"
+    },
+    {
+      "from": "plugins/search/tests/search.perf.ts",
+      "to": "packages/fs/olumi-search/tests/search.perf.ts"
+    },
+    {
+      "from": "plugins/search/tests/search.spec.ts",
+      "to": "packages/fs/olumi-search/tests/search.spec.ts"
+    },
+    {
+      "from": "plugins/search/tsconfig.json",
+      "to": "packages/fs/olumi-search/tsconfig.json"
     }
   ],
   "patches": [
@@ -1033,7 +1066,7 @@
       "purpose": "引擎组装、构建及跨服务接入",
       "test": "build:check",
       "retire": "上游原生构建及相关接入满足产品需求",
-      "files": 47,
+      "files": 55,
       "dependsOn": [
         "sessions",
         "inference"

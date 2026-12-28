@@ -58,7 +58,7 @@ git diff -- engine/engine.lock.json
 
 ## 内置插件
 
-Web 和 Desktop 共用 `web-app` 组合。各包有独立的 Cordis 行，默认启用。包名使用引擎的工作区命名规则，版本跟随引擎锁。它们来自 olumi，不是官方发行包，不要发布到 npm。
+Web 和 Desktop 共用 `web-app` 组合。下列客户端插件各有独立的 Cordis 行，默认启用。包名使用引擎的工作区命名规则，版本跟随引擎锁。它们来自 olumi，不是官方发行包，不要发布到 npm。
 
 | 包 | 作用 | 禁用后 |
 | --- | --- | --- |
@@ -70,6 +70,8 @@ Web 和 Desktop 共用 `web-app` 组合。各包有独立的 Cordis 行，默认
 | [agents](plugins/agents/) | 子 Agent 角色编辑 | 保留已保存的角色及执行限制。 |
 | [codex](plugins/codex/) | Codex 授权界面 | 关闭授权交互，不删除凭据。 |
 | [conversation](plugins/conversation/) | 保留最近的会话视图，控制侧栏开合 | 只呈现前台会话。 |
+
+宿主插件 [search](plugins/search/) 通过预设加载。它让本地 `glob` 跳过不可能命中的目录，`glob` 和 `grep` 都读取工作区的 `.dshignore`。它随宿主构建，不用下方的客户端单包命令。
 
 ### 启停
 

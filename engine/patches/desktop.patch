@@ -437,14 +437,16 @@ index 660248fc7c8217dd86bb1001aaf3f471c5761eb5..fadcb2352d0998f374c5cd01ab2d052b
        // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
        identity: unsigned ? '-' : macOSSigning?.signingIdentity,
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index ca8893abd8d892af268628e474135a53b966ba12..b075e469f31a54e9924a622e6c387179838d257e 100644
+index ca8893abd8d892af268628e474135a53b966ba12..5a7bef2bdc936d527ecb232f5506b6a7ba997366 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -26,6 +26,7 @@ import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBu
+@@ -26,6 +26,9 @@ import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBu
  import { requireDesktopToolchain } from './desktop-toolchain-preflight.ts'
  import { nativeBuildEnvironment } from './native-package-builds.mjs'
  import { withMacOSNotarizationProxy } from './macos-notarization-proxy.ts'
 +import { stageMacOSLocalBuild } from './macos-local-build.ts'
++import { randomUUID } from 'node:crypto'
++import { localArchives } from './archive-reuse.ts'
  
  const APP_ROOT = resolve(import.meta.dirname, '..')
  const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -595,7 +597,7 @@ index ca8893abd8d892af268628e474135a53b966ba12..b075e469f31a54e9924a622e6c387179
    if (target.platform === 'win32') {
      electronBuilderEnv.ELECTRON_BUILDER_COMPRESSION_LEVEL = String(resolveWindowsPackageSettings(environment).compressionLevel)
    }
-@@ -493,8 +530,13 @@ export async function packageTarget(
+@@ -493,8 +530,19 @@ export async function packageTarget(
      })
    }
    // Desktop consumes target-specific helpers, not the build host's source helper.
@@ -604,20 +606,43 @@ index ca8893abd8d892af268628e474135a53b966ba12..b075e469f31a54e9924a622e6c387179
 +  const prepared = invocation.stageLocal && !!environment.DSH_DESKTOP_BUILD_COMMIT
 +    && environment.OLUMI_LOCAL_BUILD === environment.DSH_DESKTOP_BUILD_COMMIT
 +  const reusePackages = prepared && environment.OLUMI_REUSE_PACKAGES === '1'
++  const localMac = prepared && invocation.unsigned && target.platform === 'darwin'
++  const reuseDsh = localMac && reusePackages && environment.OLUMI_REUSE_DSH === '1'
++  buildEnv.OLUMI_REUSE_DSH = downloadEnv.OLUMI_REUSE_DSH = reuseDsh ? '1' : '0'
 +  if (!prepared) {
 +    await execute(invocation.unsigned ? ['run', 'build', '--profile', 'local'] : ['run', 'build:official'],
 +      { ...buildEnv, DSH_SKIP_CUA_HELPER_BUILD: '1' }, REPOSITORY_ROOT)
 +  }
-   if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
+-  if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
++  const reuseShell = localMac && environment.OLUMI_REUSE_SHELL === '1'
++  if (!reuseShell && (target.platform === 'darwin' || target.platform === 'win32')) {
++    await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
++  }
    let preparationFailure: { error: unknown } | undefined
    const executePreparation = async (args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<void> => {
-@@ -539,6 +581,11 @@ export async function packageTarget(
+@@ -527,18 +571,26 @@ export async function packageTarget(
+   const pack = async (): Promise<void> => {
++    if (localMac) buildEnv.OLUMI_ARCHIVE_RUN = randomUUID()
+     await executePreparation([
+       ...(invocation.unsigned
+         ? ['exec', 'tsx', 'apps/desktop/scripts/pack-local-packages.ts']
+         : ['run', 'release:pack', '--family', 'dsh']),
+       '--out', buildPaths.packedDsh, ...packArguments,
+     ], buildEnv, REPOSITORY_ROOT)
+-    await executePreparation([
++    const archives = localMac ? localArchives(REPOSITORY_ROOT, buildPaths.packedDsh, buildEnv, 'private') : undefined
++    if (!archives?.restorePrivate('apps/desktop-host')) await executePreparation([
+       '--dir',
+       'apps/desktop-host',
+       'pack',
+       '--pack-destination',
        buildPaths.packedDsh,
      ], buildEnv, REPOSITORY_ROOT)
 +    // The preset requires this private workspace, outside the public DSH release family.
-+    if (invocation.stageLocal) await executePreparation([
++    if (invocation.stageLocal && !archives?.restorePrivate('packages/fs/olumi-search')) await executePreparation([
 +      '--dir', 'packages/fs/olumi-search', 'pack', '--pack-destination', buildPaths.packedDsh,
 +    ], buildEnv, REPOSITORY_ROOT)
++    archives?.finish()
 +    if (reusePackages) return
      await executePreparation(['run', 'release:pack', '--family', 'vendor', '--out', buildPaths.packedVendor, ...packArguments], buildEnv, REPOSITORY_ROOT)
      rmSync(buildPaths.packedLandlock, { recursive: true, force: true })

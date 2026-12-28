@@ -4,19 +4,35 @@
     "scripts/artifacts.mjs",
     "scripts/build.mjs",
     "scripts/cli.mjs",
+    "scripts/compile-delta.mjs",
     "scripts/deploy.mjs",
+    "scripts/electron-cache.mjs",
     "scripts/engine.mjs",
+    "scripts/incremental.mjs",
     "scripts/manual-local.mjs",
     "scripts/manual-macos.mjs",
     "scripts/manual-upgrade.mjs",
     "scripts/upgrade.mjs",
+    "tests/archive-reuse.test.mjs",
     "tests/build.test.mjs",
+    "tests/compile-delta.test.mjs",
+    "tests/electron-cache.test.mjs",
     "tests/engine.test.mjs",
     "tests/manual-upgrade.test.mjs",
+    "tests/packaged-search.mjs",
+    "tests/runtime-reuse.integration.mjs",
     "tests/search-presets.mjs",
     "tests/upgrade.test.mjs"
   ],
   "files": [
+    {
+      "from": "desktop/archive-reuse.ts",
+      "to": "apps/desktop/scripts/archive-reuse.ts"
+    },
+    {
+      "from": "desktop/runtime-reuse.ts",
+      "to": "apps/desktop/scripts/runtime-reuse.ts"
+    },
     {
       "from": "docs/engine/agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.i18n.yaml",
       "to": ".agents/notes/implemented/feature/2026-12-11-custom-subagent-roles.i18n.yaml"
@@ -1029,6 +1045,24 @@
       "retire": "上游提供按目标复用构建和运行时的入口",
       "files": 2,
       "dependsOn": ["desktop"]
+    },
+    {
+      "id": "archive-reuse",
+      "patch": "engine/patches/archive-reuse.patch",
+      "purpose": "按发布包输入和归档内容复用本机 DSH 包",
+      "test": "tests/archive-reuse.test.mjs",
+      "retire": "上游提供本地增量归档",
+      "files": 2,
+      "dependsOn": ["incremental"]
+    },
+    {
+      "id": "runtime-reuse",
+      "patch": "engine/patches/runtime-reuse.patch",
+      "purpose": "生产依赖不变时仅刷新本地应用中变更的包并重建运行时清单",
+      "test": "tests/runtime-reuse.integration.mjs",
+      "retire": "上游支持已安装生产依赖的增量更新",
+      "files": 1,
+      "dependsOn": ["archive-reuse"]
     },
     {
       "id": "documentation",

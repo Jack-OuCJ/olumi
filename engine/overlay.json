@@ -353,100 +353,12 @@
       "to": "packages/api/settings-controller/tests/authorization-controller.host.spec.ts"
     },
     {
-      "from": "modules/input/core/candidate-policy.ts",
-      "to": "packages/client/input-trigger/src/core/candidate-policy.ts"
-    },
-    {
-      "from": "modules/input/core/explicit-prompt.ts",
-      "to": "packages/client/input-trigger/src/core/explicit-prompt.ts"
-    },
-    {
       "from": "modules/conversation/client/input/editor/line-breaks.ts",
       "to": "packages/client/ui-conversation/src/client/input/editor/line-breaks.ts"
     },
     {
-      "from": "modules/conversation/client/model-menu-shortcut.ts",
-      "to": "packages/client/ui-conversation/src/client/model-menu-shortcut.ts"
-    },
-    {
       "from": "tests/regression/packages/client/ui-conversation/tests/line-breaks.client.spec.ts",
       "to": "packages/client/ui-conversation/tests/line-breaks.client.spec.ts"
-    },
-    {
-      "from": "modules/layout/client/track-motion.ts",
-      "to": "packages/client/ui-layout/src/client/track-motion.ts"
-    },
-    {
-      "from": "modules/models/client/ModelSpeed.module.css",
-      "to": "packages/client/ui-model-selection/src/client/ModelSpeed.module.css"
-    },
-    {
-      "from": "modules/models/client/ModelSpeed.tsx",
-      "to": "packages/client/ui-model-selection/src/client/ModelSpeed.tsx"
-    },
-    {
-      "from": "modules/models/client/locales/speed.ts",
-      "to": "packages/client/ui-model-selection/src/client/locales/speed.ts"
-    },
-    {
-      "from": "modules/models/client/model-speed-slots.ts",
-      "to": "packages/client/ui-model-selection/src/client/model-speed-slots.ts"
-    },
-    {
-      "from": "tests/regression/packages/client/ui-model-selection/tests/model-speed.client.spec.tsx",
-      "to": "packages/client/ui-model-selection/tests/model-speed.client.spec.tsx"
-    },
-    {
-      "from": "modules/preferences/client/workspace-menu.ts",
-      "to": "packages/client/ui-open-in-app/src/client/workspace-menu.ts"
-    },
-    {
-      "from": "modules/preferences/client/workspace-preferences.ts",
-      "to": "packages/client/ui-open-in-app/src/client/workspace-preferences.ts"
-    },
-    {
-      "from": "modules/models/client/CodexSignInField.module.css",
-      "to": "packages/client/ui-settings-models/src/client/CodexSignInField.module.css"
-    },
-    {
-      "from": "modules/models/client/CodexSignInField.tsx",
-      "to": "packages/client/ui-settings-models/src/client/CodexSignInField.tsx"
-    },
-    {
-      "from": "modules/models/client/codex-authorization.ts",
-      "to": "packages/client/ui-settings-models/src/client/codex-authorization.ts"
-    },
-    {
-      "from": "modules/models/client/locales/codex.ts",
-      "to": "packages/client/ui-settings-models/src/client/locales/codex.ts"
-    },
-    {
-      "from": "tests/regression/packages/client/ui-settings-models/tests/codex-sign-in.client.spec.tsx",
-      "to": "packages/client/ui-settings-models/tests/codex-sign-in.client.spec.tsx"
-    },
-    {
-      "from": "modules/agents/client/SubagentRoleFields.module.css",
-      "to": "packages/client/ui-settings-subagent/src/client/SubagentRoleFields.module.css"
-    },
-    {
-      "from": "modules/agents/client/SubagentRoleFields.tsx",
-      "to": "packages/client/ui-settings-subagent/src/client/SubagentRoleFields.tsx"
-    },
-    {
-      "from": "modules/agents/client/locales/roles.ts",
-      "to": "packages/client/ui-settings-subagent/src/client/locales/roles.ts"
-    },
-    {
-      "from": "modules/agents/client/subagent-role-draft.ts",
-      "to": "packages/client/ui-settings-subagent/src/client/subagent-role-draft.ts"
-    },
-    {
-      "from": "modules/agents/client/subagent-role-editor.ts",
-      "to": "packages/client/ui-settings-subagent/src/client/subagent-role-editor.ts"
-    },
-    {
-      "from": "modules/layout/client/sidebar-collapse.ts",
-      "to": "packages/client/ui-sidebar/src/client/sidebar-collapse.ts"
     },
     {
       "from": "modules/workspace/client/dock-unread.ts",
@@ -457,40 +369,8 @@
       "to": "packages/client/ui-workspace/src/client/rows/BrowseSections.tsx"
     },
     {
-      "from": "modules/workspace/client/rows/TaskDayArchive.tsx",
-      "to": "packages/client/ui-workspace/src/client/rows/TaskDayArchive.tsx"
-    },
-    {
-      "from": "modules/workspace/client/rows/section-drag.ts",
-      "to": "packages/client/ui-workspace/src/client/rows/section-drag.ts"
-    },
-    {
-      "from": "modules/workspace/client/rows/sections.ts",
-      "to": "packages/client/ui-workspace/src/client/rows/sections.ts"
-    },
-    {
-      "from": "modules/workspace/client/section-locales.ts",
-      "to": "packages/client/ui-workspace/src/client/section-locales.ts"
-    },
-    {
       "from": "modules/workspace/client/section-order.ts",
       "to": "packages/client/ui-workspace/src/client/section-order.ts"
-    },
-    {
-      "from": "modules/workspace/client/task-day-menu.ts",
-      "to": "packages/client/ui-workspace/src/client/task-day-menu.ts"
-    },
-    {
-      "from": "modules/workspace/client/task-days.ts",
-      "to": "packages/client/ui-workspace/src/client/task-days.ts"
-    },
-    {
-      "from": "tests/regression/packages/client/ui-workspace/tests/section-drag.client.spec.tsx",
-      "to": "packages/client/ui-workspace/tests/section-drag.client.spec.tsx"
-    },
-    {
-      "from": "tests/regression/packages/client/ui-workspace/tests/task-days.client.spec.ts",
-      "to": "packages/client/ui-workspace/tests/task-days.client.spec.ts"
     },
     {
       "from": "tests/regression/packages/experimental/subagent-oar/tests/execution-environment.spec.ts",
@@ -595,6 +475,382 @@
     {
       "from": "tests/replay/snapshots/web/workspace-management/archive-day.expected.md",
       "to": "snapshots/web/workspace-management/archive-day.expected.md"
+    },
+    {
+      "from": "modules/workspace/client/browse.ts",
+      "to": "packages/client/ui-workspace/src/client/browse.ts"
+    },
+    {
+      "from": "plugins/agents/README.md",
+      "to": "packages/client/olumi-agents/README.md"
+    },
+    {
+      "from": "plugins/agents/package.json",
+      "to": "packages/client/olumi-agents/package.json"
+    },
+    {
+      "from": "plugins/agents/src/client/SubagentRoleFields.module.css",
+      "to": "packages/client/olumi-agents/src/client/SubagentRoleFields.module.css"
+    },
+    {
+      "from": "plugins/agents/src/client/SubagentRoleFields.tsx",
+      "to": "packages/client/olumi-agents/src/client/SubagentRoleFields.tsx"
+    },
+    {
+      "from": "plugins/agents/src/client/index.ts",
+      "to": "packages/client/olumi-agents/src/client/index.ts"
+    },
+    {
+      "from": "plugins/agents/src/client/locales/roles.ts",
+      "to": "packages/client/olumi-agents/src/client/locales/roles.ts"
+    },
+    {
+      "from": "plugins/agents/src/client/subagent-role-draft.ts",
+      "to": "packages/client/olumi-agents/src/client/subagent-role-draft.ts"
+    },
+    {
+      "from": "plugins/agents/src/client/subagent-role-editor.ts",
+      "to": "packages/client/olumi-agents/src/client/subagent-role-editor.ts"
+    },
+    {
+      "from": "plugins/agents/src/css-modules.d.ts",
+      "to": "packages/client/olumi-agents/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/agents/src/index.ts",
+      "to": "packages/client/olumi-agents/src/index.ts"
+    },
+    {
+      "from": "plugins/agents/tests/apply.client.spec.ts",
+      "to": "packages/client/olumi-agents/tests/apply.client.spec.ts"
+    },
+    {
+      "from": "plugins/agents/tests/drafts.client.spec.ts",
+      "to": "packages/client/olumi-agents/tests/drafts.client.spec.ts"
+    },
+    {
+      "from": "plugins/agents/tests/roles.client.spec.tsx",
+      "to": "packages/client/olumi-agents/tests/roles.client.spec.tsx"
+    },
+    {
+      "from": "plugins/agents/tsconfig.json",
+      "to": "packages/client/olumi-agents/tsconfig.json"
+    },
+    {
+      "from": "plugins/agents/tsdown.config.ts",
+      "to": "packages/client/olumi-agents/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/codex/README.md",
+      "to": "packages/client/olumi-codex/README.md"
+    },
+    {
+      "from": "plugins/codex/package.json",
+      "to": "packages/client/olumi-codex/package.json"
+    },
+    {
+      "from": "plugins/codex/src/client/CodexSignInField.module.css",
+      "to": "packages/client/olumi-codex/src/client/CodexSignInField.module.css"
+    },
+    {
+      "from": "plugins/codex/src/client/CodexSignInField.tsx",
+      "to": "packages/client/olumi-codex/src/client/CodexSignInField.tsx"
+    },
+    {
+      "from": "plugins/codex/src/client/codex-authorization.ts",
+      "to": "packages/client/olumi-codex/src/client/codex-authorization.ts"
+    },
+    {
+      "from": "plugins/codex/src/client/index.ts",
+      "to": "packages/client/olumi-codex/src/client/index.ts"
+    },
+    {
+      "from": "plugins/codex/src/client/locales.ts",
+      "to": "packages/client/olumi-codex/src/client/locales.ts"
+    },
+    {
+      "from": "plugins/codex/src/css-modules.d.ts",
+      "to": "packages/client/olumi-codex/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/codex/src/index.ts",
+      "to": "packages/client/olumi-codex/src/index.ts"
+    },
+    {
+      "from": "plugins/codex/tests/codex-sign-in.client.spec.tsx",
+      "to": "packages/client/olumi-codex/tests/codex-sign-in.client.spec.tsx"
+    },
+    {
+      "from": "plugins/codex/tests/provider-authorization.client.spec.tsx",
+      "to": "packages/client/olumi-codex/tests/provider-authorization.client.spec.tsx"
+    },
+    {
+      "from": "plugins/codex/tsconfig.json",
+      "to": "packages/client/olumi-codex/tsconfig.json"
+    },
+    {
+      "from": "plugins/codex/tsdown.config.ts",
+      "to": "packages/client/olumi-codex/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/conversation/README.md",
+      "to": "packages/client/olumi-conversation/README.md"
+    },
+    {
+      "from": "plugins/conversation/package.json",
+      "to": "packages/client/olumi-conversation/package.json"
+    },
+    {
+      "from": "plugins/conversation/src/client/RetainedViews.module.css",
+      "to": "packages/client/olumi-conversation/src/client/RetainedViews.module.css"
+    },
+    {
+      "from": "plugins/conversation/src/client/RetainedViews.tsx",
+      "to": "packages/client/olumi-conversation/src/client/RetainedViews.tsx"
+    },
+    {
+      "from": "plugins/conversation/src/client/index.ts",
+      "to": "packages/client/olumi-conversation/src/client/index.ts"
+    },
+    {
+      "from": "plugins/conversation/src/css-modules.d.ts",
+      "to": "packages/client/olumi-conversation/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/conversation/src/index.ts",
+      "to": "packages/client/olumi-conversation/src/index.ts"
+    },
+    {
+      "from": "plugins/conversation/tests/views.client.spec.tsx",
+      "to": "packages/client/olumi-conversation/tests/views.client.spec.tsx"
+    },
+    {
+      "from": "plugins/conversation/tsconfig.json",
+      "to": "packages/client/olumi-conversation/tsconfig.json"
+    },
+    {
+      "from": "plugins/conversation/tsdown.config.ts",
+      "to": "packages/client/olumi-conversation/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/desktop-ui/README.md",
+      "to": "packages/client/olumi-desktop-ui/README.md"
+    },
+    {
+      "from": "plugins/desktop-ui/package.json",
+      "to": "packages/client/olumi-desktop-ui/package.json"
+    },
+    {
+      "from": "plugins/desktop-ui/src/client/dock-unread.ts",
+      "to": "packages/client/olumi-desktop-ui/src/client/dock-unread.ts"
+    },
+    {
+      "from": "plugins/desktop-ui/src/client/index.ts",
+      "to": "packages/client/olumi-desktop-ui/src/client/index.ts"
+    },
+    {
+      "from": "plugins/desktop-ui/src/index.ts",
+      "to": "packages/client/olumi-desktop-ui/src/index.ts"
+    },
+    {
+      "from": "plugins/desktop-ui/tsconfig.json",
+      "to": "packages/client/olumi-desktop-ui/tsconfig.json"
+    },
+    {
+      "from": "plugins/desktop-ui/tsdown.config.ts",
+      "to": "packages/client/olumi-desktop-ui/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/input/README.md",
+      "to": "packages/client/olumi-input/README.md"
+    },
+    {
+      "from": "plugins/input/package.json",
+      "to": "packages/client/olumi-input/package.json"
+    },
+    {
+      "from": "plugins/input/src/client/candidate-policy.ts",
+      "to": "packages/client/olumi-input/src/client/candidate-policy.ts"
+    },
+    {
+      "from": "plugins/input/src/client/explicit-prompt.ts",
+      "to": "packages/client/olumi-input/src/client/explicit-prompt.ts"
+    },
+    {
+      "from": "plugins/input/src/client/index.ts",
+      "to": "packages/client/olumi-input/src/client/index.ts"
+    },
+    {
+      "from": "plugins/input/src/index.ts",
+      "to": "packages/client/olumi-input/src/index.ts"
+    },
+    {
+      "from": "plugins/input/tests/input-policy.client.spec.ts",
+      "to": "packages/client/olumi-input/tests/input-policy.client.spec.ts"
+    },
+    {
+      "from": "plugins/input/tsconfig.json",
+      "to": "packages/client/olumi-input/tsconfig.json"
+    },
+    {
+      "from": "plugins/input/tsdown.config.ts",
+      "to": "packages/client/olumi-input/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/models/README.md",
+      "to": "packages/client/olumi-models/README.md"
+    },
+    {
+      "from": "plugins/models/package.json",
+      "to": "packages/client/olumi-models/package.json"
+    },
+    {
+      "from": "plugins/models/src/client/ModelSpeed.module.css",
+      "to": "packages/client/olumi-models/src/client/ModelSpeed.module.css"
+    },
+    {
+      "from": "plugins/models/src/client/ModelSpeed.tsx",
+      "to": "packages/client/olumi-models/src/client/ModelSpeed.tsx"
+    },
+    {
+      "from": "plugins/models/src/client/index.ts",
+      "to": "packages/client/olumi-models/src/client/index.ts"
+    },
+    {
+      "from": "plugins/models/src/client/locales.ts",
+      "to": "packages/client/olumi-models/src/client/locales.ts"
+    },
+    {
+      "from": "plugins/models/src/client/model-menu-shortcut.ts",
+      "to": "packages/client/olumi-models/src/client/model-menu-shortcut.ts"
+    },
+    {
+      "from": "plugins/models/src/client/model-speed-slots.ts",
+      "to": "packages/client/olumi-models/src/client/model-speed-slots.ts"
+    },
+    {
+      "from": "plugins/models/src/css-modules.d.ts",
+      "to": "packages/client/olumi-models/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/models/src/index.ts",
+      "to": "packages/client/olumi-models/src/index.ts"
+    },
+    {
+      "from": "plugins/models/tests/model-speed.client.spec.tsx",
+      "to": "packages/client/olumi-models/tests/model-speed.client.spec.tsx"
+    },
+    {
+      "from": "plugins/models/tsconfig.json",
+      "to": "packages/client/olumi-models/tsconfig.json"
+    },
+    {
+      "from": "plugins/models/tsdown.config.ts",
+      "to": "packages/client/olumi-models/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/preferences/README.md",
+      "to": "packages/client/olumi-preferences/README.md"
+    },
+    {
+      "from": "plugins/preferences/package.json",
+      "to": "packages/client/olumi-preferences/package.json"
+    },
+    {
+      "from": "plugins/preferences/src/client/index.ts",
+      "to": "packages/client/olumi-preferences/src/client/index.ts"
+    },
+    {
+      "from": "plugins/preferences/src/client/workspace-menu.ts",
+      "to": "packages/client/olumi-preferences/src/client/workspace-menu.ts"
+    },
+    {
+      "from": "plugins/preferences/src/client/workspace-preferences.ts",
+      "to": "packages/client/olumi-preferences/src/client/workspace-preferences.ts"
+    },
+    {
+      "from": "plugins/preferences/src/index.ts",
+      "to": "packages/client/olumi-preferences/src/index.ts"
+    },
+    {
+      "from": "plugins/preferences/tests/workspace-preferences.client.spec.ts",
+      "to": "packages/client/olumi-preferences/tests/workspace-preferences.client.spec.ts"
+    },
+    {
+      "from": "plugins/preferences/tsconfig.json",
+      "to": "packages/client/olumi-preferences/tsconfig.json"
+    },
+    {
+      "from": "plugins/preferences/tsdown.config.ts",
+      "to": "packages/client/olumi-preferences/tsdown.config.ts"
+    },
+    {
+      "from": "plugins/workspace/README.md",
+      "to": "packages/client/olumi-workspace/README.md"
+    },
+    {
+      "from": "plugins/workspace/package.json",
+      "to": "packages/client/olumi-workspace/package.json"
+    },
+    {
+      "from": "plugins/workspace/src/client/index.ts",
+      "to": "packages/client/olumi-workspace/src/client/index.ts"
+    },
+    {
+      "from": "plugins/workspace/src/client/receipts.ts",
+      "to": "packages/client/olumi-workspace/src/client/receipts.ts"
+    },
+    {
+      "from": "plugins/workspace/src/client/rows/Sections.module.css",
+      "to": "packages/client/olumi-workspace/src/client/rows/Sections.module.css"
+    },
+    {
+      "from": "plugins/workspace/src/client/rows/TaskDayArchive.tsx",
+      "to": "packages/client/olumi-workspace/src/client/rows/TaskDayArchive.tsx"
+    },
+    {
+      "from": "plugins/workspace/src/client/rows/section-drag.ts",
+      "to": "packages/client/olumi-workspace/src/client/rows/section-drag.ts"
+    },
+    {
+      "from": "plugins/workspace/src/client/rows/sections.ts",
+      "to": "packages/client/olumi-workspace/src/client/rows/sections.ts"
+    },
+    {
+      "from": "plugins/workspace/src/client/section-locales.ts",
+      "to": "packages/client/olumi-workspace/src/client/section-locales.ts"
+    },
+    {
+      "from": "plugins/workspace/src/client/task-day-menu.ts",
+      "to": "packages/client/olumi-workspace/src/client/task-day-menu.ts"
+    },
+    {
+      "from": "plugins/workspace/src/client/task-days.ts",
+      "to": "packages/client/olumi-workspace/src/client/task-days.ts"
+    },
+    {
+      "from": "plugins/workspace/src/css-modules.d.ts",
+      "to": "packages/client/olumi-workspace/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/workspace/src/index.ts",
+      "to": "packages/client/olumi-workspace/src/index.ts"
+    },
+    {
+      "from": "plugins/workspace/tests/section-drag.client.spec.tsx",
+      "to": "packages/client/olumi-workspace/tests/section-drag.client.spec.tsx"
+    },
+    {
+      "from": "plugins/workspace/tests/task-days.client.spec.ts",
+      "to": "packages/client/olumi-workspace/tests/task-days.client.spec.ts"
+    },
+    {
+      "from": "plugins/workspace/tsconfig.json",
+      "to": "packages/client/olumi-workspace/tsconfig.json"
+    },
+    {
+      "from": "plugins/workspace/tsdown.config.ts",
+      "to": "packages/client/olumi-workspace/tsdown.config.ts"
     }
   ],
   "patches": [
@@ -604,7 +860,7 @@
       "purpose": "工作区分区、日期、置顶及搜索入口",
       "test": "ui-workspace",
       "retire": "官方支持分区策略与归档菜单",
-      "files": 18,
+      "files": 17,
       "dependsOn": [
         "sessions"
       ]
@@ -615,7 +871,7 @@
       "purpose": "角色选择、绑定和委派约束",
       "test": "subagent",
       "retire": "角色冷恢复、目录权限和回退在官方实现等效",
-      "files": 32,
+      "files": 29,
       "dependsOn": [
         "execution",
         "inference"
@@ -627,7 +883,7 @@
       "purpose": "模型授权、速度与草稿",
       "test": "ui-settings-models",
       "retire": "官方机主授权和速度选择等效",
-      "files": 14,
+      "files": 11,
       "dependsOn": [
         "inference"
       ]
@@ -638,7 +894,7 @@
       "purpose": "页面保留、阅读位置、输入法和快捷键",
       "test": "ui-conversation",
       "retire": "官方缓存与中文输入行为等效",
-      "files": 13,
+      "files": 12,
       "dependsOn": [
         "sessions",
         "input"
@@ -668,7 +924,7 @@
       "purpose": "输入候选与显式选择",
       "test": "input-trigger",
       "retire": "官方优先级和显式选择可配置",
-      "files": 6,
+      "files": 7,
       "dependsOn": []
     },
     {
@@ -730,7 +986,7 @@
       "purpose": "随行为同步的文档及迁移记录",
       "test": "test:docs",
       "retire": "上游已记录对应接口及迁移",
-      "files": 263,
+      "files": 242,
       "dependsOn": [
         "catalog"
       ]
@@ -741,7 +997,7 @@
       "purpose": "既有定制的回归与测试适配",
       "test": "vitest",
       "retire": "对应行为由上游测试覆盖",
-      "files": 207,
+      "files": 204,
       "dependsOn": [
         "workspace",
         "models",
@@ -769,7 +1025,7 @@
       "purpose": "引擎组装、构建及跨服务接入",
       "test": "build:check",
       "retire": "上游原生构建及相关接入满足产品需求",
-      "files": 43,
+      "files": 47,
       "dependsOn": [
         "sessions",
         "inference"

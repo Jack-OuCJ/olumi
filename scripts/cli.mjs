@@ -14,7 +14,7 @@ async function main() {
     const { deploy } = await import('./deploy.mjs')
     return deploy(args)
   }
-  if (!['build', 'desktop', 'web', 'mac', 'dev', 'verify', 'trace'].includes(command)) throw Error('Unknown olumi command')
+  if (!['build', 'desktop', 'web', 'plugin', 'mac', 'dev', 'verify', 'trace'].includes(command)) throw Error('Unknown olumi command')
   const { build } = await import('./build.mjs')
   return build(command, args)
 }

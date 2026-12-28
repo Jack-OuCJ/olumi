@@ -49,18 +49,33 @@ index b1babc5e8bb0ea258c615099a33704ad1809cdfc..39c0b98d912188f665ef0bab2c35dc64
  .rightbarCol {
    grid-column: 3;
 diff --git a/packages/client/ui-layout/src/client/AppFrame.tsx b/packages/client/ui-layout/src/client/AppFrame.tsx
-index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd53ce57c51 100644
+index cff7b12c3c5944d5e1df909b523022e66b63ff4e..9cd2aa51ff8d6b63f074475896d146100e284fcd 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.tsx
 +++ b/packages/client/ui-layout/src/client/AppFrame.tsx
-@@ -11,6 +11,7 @@ import type {
+@@ -11,12 +11,14 @@ import type {
  import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT } from './columns.ts'
  import { DocumentTitle } from './DocumentTitle.tsx'
  import type { createLayoutStore } from './stores.ts'
-+import { resolveTrackMotion } from './track-motion.ts'
++import type { PanelTransitions } from './index.ts'
  import css from './AppFrame.module.css'
  
  /** Browser posture and sidebar occupancy supplied by the root registration. */
-@@ -217,32 +218,30 @@ export function AppFrame({
+ export interface AppFrameInjected {
+   hooks: {
+     foldedLandscape: HostObservable<boolean>
++    panelTransitions: HostObservable<PanelTransitions | undefined>
+     /** Whether a plugin occupies the `sidebar` slot; an unoccupied frame reserves no sidebar column. */
+     sidebarOccupied: HostObservable<boolean>
+   }
+@@ -139,6 +141,7 @@ export function AppFrame({
+   useSessions,
+   usePanelInfo,
+   useFoldedLandscape,
++  usePanelTransitions,
+   useSidebarOccupied,
+   actions,
+   renderSlot,
+@@ -217,32 +220,37 @@ export function AppFrame({
    // Track-level transitions pause for the whole gesture: eased tracks would
    // detach the column edge from the pointer (AppFrame.module.css).
    const [dragging, setDragging] = useState(false)
@@ -77,9 +92,16 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd5
 +  const previousGeometry = useRef({ viewport, rightbarTrack })
    // Arm the transition before child layout effects measure the new column widths.
 -  const animateTracks = previousViewport.current === viewport && (animating > 0 || previousToggle.current !== trackToggle)
-+  const { instant, toggled, animateTracks, sidebarInert, leadingMounted } = resolveTrackMotion({
-+    viewport, rightbarTrack, sidebarCollapsed, centeredSidebar, darwin, drawer, moving: trackMotion !== null,
-+  }, previousGeometry.current, previousToggle.current)
++  const transitions = usePanelTransitions(value => value)
++  const rightChanged = previousGeometry.current.rightbarTrack !== rightbarTrack
++  const policy = transitions?.resolve({ darwin, drawer, rightChanged })
++  const instant = previousGeometry.current.viewport !== viewport || policy?.instant === true
++  const toggled = previousToggle.current.sidebarCollapsed !== sidebarCollapsed
++    || previousToggle.current.centeredSidebar !== centeredSidebar || rightChanged
++  const animateTracks = !instant && (trackMotion !== null || toggled)
++  const sidebarInert = sidebarCollapsed && (drawer || darwin)
++  const leadingMounted = drawer || darwin && sidebarCollapsed
++  const retainHidden = darwin && policy?.retainHidden === true
    useLayoutEffect(() => {
 -    const viewportChanged = previousViewport.current !== viewport
 -    previousViewport.current = viewport
@@ -110,7 +132,7 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd5
      const onTransitionEnd = (event: TransitionEvent) => {
        if (event.target === frame && event.propertyName === 'grid-template-columns') settle()
      }
-@@ -252,7 +251,7 @@ export function AppFrame({
+@@ -252,7 +260,7 @@ export function AppFrame({
        frame.removeEventListener('transitionend', onTransitionEnd)
        clearTimeout(timer)
      }
@@ -119,7 +141,7 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd5
    const onDragEnd = useCallback(() => { setDragging(false) }, [])
    const onSidebarStart = useCallback(() => { sidebarBase.current = colsRef.current.sidebar; setDragging(true) }, [])
    const onSidebarDrag = useCallback((dx: number) => {
-@@ -275,12 +274,13 @@ export function AppFrame({
+@@ -275,12 +283,14 @@ export function AppFrame({
      ? Math.min(layoutInfo.sidebar || SIDEBAR_DEFAULT, Math.max(0, viewport - 48))
      : cols.sidebar
    const sidebarAnimating = animateTracks && !dragging
@@ -130,12 +152,13 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd5
      drawer,
      animating: sidebarAnimating,
 -  }), [renderSlot, sidebarCollapsed, sidebarWidth, drawer, sidebarAnimating])
-+  }), [sidebarCollapsed, sidebarWidth, drawer, sidebarAnimating])
++    ...retainHidden ? { retainHidden } : {},
++  }), [sidebarCollapsed, sidebarWidth, drawer, sidebarAnimating, retainHidden])
 +  const sidebar = useMemo(() => renderSlot('sidebar', sidebarPresentation), [renderSlot, sidebarPresentation])
    const main = useMemo(() => (
      <MainPanel usePanelInfo={usePanelInfo} renderSlot={renderSlot} />
    ), [usePanelInfo, renderSlot])
-@@ -289,7 +289,6 @@ export function AppFrame({
+@@ -289,7 +299,6 @@ export function AppFrame({
    // Windows native captions keep their controls in the caption row instead.
    // AppFrame.module.css reserves clearance for the seat's rendered controls.
    const leading = useMemo(() => renderSlot('shell.leading', {}), [renderSlot])
@@ -143,7 +166,7 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd5
  
    return (
      <div
-@@ -319,7 +318,7 @@ export function AppFrame({
+@@ -319,7 +328,7 @@ export function AppFrame({
          onClick={drawerOpen ? () => { actions.toggleSidebar() } : undefined} />}
        <div className={css.sidebarCol}
          style={drawer ? { width: sidebarWidth } : undefined}
@@ -153,10 +176,31 @@ index cff7b12c3c5944d5e1df909b523022e66b63ff4e..5157f9299cda79b3f9b87e4bc0917dd5
        </div>
        <>
 diff --git a/packages/client/ui-layout/src/client/index.ts b/packages/client/ui-layout/src/client/index.ts
-index 827b351d7962e568f8380715a76f1da86c22c7a0..88c5c1f1df56f49fc12f45a8cf4a7fda9ca0c4ef 100644
+index 827b351d7962e568f8380715a76f1da86c22c7a0..e515f847935afbcaa55416b0d3e5eae05e3349dd 100644
 --- a/packages/client/ui-layout/src/client/index.ts
 +++ b/packages/client/ui-layout/src/client/index.ts
-@@ -124,17 +124,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+@@ -30,10 +30,20 @@ export type { ILayout, MainPanelId, PanelInfo } from './service.ts'
+ /** Selector hook over root-scoped panel selection. */
+ export type UsePanelInfo = SnapshotSelectorHook<PanelInfo>
+ 
++/** Optional presentation preferences. The frame always owns focus and accessibility. */
++export interface PanelTransitions {
++  /**
++   * @param state - Column geometry for the next render.
++   * @returns Transition and hidden-content preferences, without changing column widths.
++   */
++  resolve(state: { darwin: boolean; drawer: boolean; rightChanged: boolean }): { instant: boolean; retainHidden: boolean }
++}
++
+ declare module '@deepseek-ai/cordis' {
+   interface Context {
+     /** The outward face only; the concrete service stays inside this plugin. */
+     layout: import('./service.ts').ILayout
++    panelTransitions: PanelTransitions
+   }
+ }
+ 
+@@ -124,17 +134,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  // from the framework-derived shares. Conversation business state and actions arrive through
  // framework-standard hooks and each registrant's inject face, not owner props.
  
@@ -164,6 +208,8 @@ index 827b351d7962e568f8380715a76f1da86c22c7a0..88c5c1f1df56f49fc12f45a8cf4a7fda
 +/** Sidebar geometry and presentation. The macOS column publishes its closed state immediately. */
  export interface SidebarOwnerProps {
 -  /** True when closed; a drawer is hidden, while other browser columns retain a rail. */
++  /** Keep the content mounted when the column is completely hidden. */
++  retainHidden?: boolean
 +  /** True when the content should enter its closed presentation. */
    collapsed: boolean
 -  /** Rendered sidebar width in px; a hidden drawer retains its expanded width. */
@@ -178,6 +224,30 @@ index 827b351d7962e568f8380715a76f1da86c22c7a0..88c5c1f1df56f49fc12f45a8cf4a7fda
     */
    animating: boolean
  }
+@@ -165,6 +176,14 @@ export function apply(ctx: ClientContext): void {
+   ctx.effect(() => ctx.locale.register('shortcuts.layout', { zh, en, ja, es, fr, de, ru, pt }), 'layout: command labels')
+   const t = ctx.locale.bind('shortcuts.layout')
+ 
++  const panelTransitions = createSnapshotStore<PanelTransitions | undefined>(undefined)
++  ctx.inject(['panelTransitions'], scope => {
++    scope.effect(() => {
++      panelTransitions.set(scope.panelTransitions)
++      return () => { panelTransitions.set(undefined) }
++    }, 'layout: transition policy')
++  })
++
+   ctx.effect(() => {
+     // Headless profiles can instantiate client registrations without browser media APIs.
+     const query = typeof matchMedia === 'function'
+@@ -209,7 +228,7 @@ export function apply(ctx: ClientContext): void {
+         'shell.leading': { kind: 'single', scope: 'root' },
+       },
+       store,
+-      inject: (): AppFrameInjected => ({ hooks: { foldedLandscape, sidebarOccupied } }),
++      inject: (): AppFrameInjected => ({ hooks: { foldedLandscape, sidebarOccupied, panelTransitions } }),
+     }, AppFrame)
+     const disposeShortcut = ctx.shortcuts.register({
+       id: 'sidebar.left.toggle' as ShortcutCommandId, label: () => t('toggle'), aliases: ['sidebar', 'toggle left sidebar'],
 diff --git a/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css b/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css
 index 11de595d6254ea54c4102c3f006ce5ea0075fccb..8d8429cf8f1a78c838f1af2afc102f224582f8d2 100644
 --- a/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css
@@ -411,7 +481,7 @@ index f1dfcf7f201af8f3c4f598acd1c7493011d50622..4e3b2276ae477ed0345a864532d32d3c
  .root {
    --dsh-sidebar-inline-padding: 8px;
 diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-index c29dda8c03718dc784e3d663d005c0052f9f6537..426ecbdd3cfc7c11a29c2938fdee7cc2d55de090 100644
+index c29dda8c03718dc784e3d663d005c0052f9f6537..34605265fa9cbb1d15dc6198f39b311e15dc6fdd 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 @@ -1,7 +1,7 @@
@@ -425,14 +495,14 @@ index c29dda8c03718dc784e3d663d005c0052f9f6537..426ecbdd3cfc7c11a29c2938fdee7cc2
   * @see [Collapse behavior](../../README.md#collapse-behavior)
   */
  import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-@@ -19,6 +19,7 @@ import type {
- } from './contract/slots.ts'
- import { FIXED_PANEL_ID } from './panel-pins.ts'
- import { createScrollHandoff } from './scroll-handoff.ts'
-+import { resolveSidebarCollapse } from './sidebar-collapse.ts'
- import css from './SidebarRoot.module.css'
- 
- /** Wide-content unmount delay; matches the 150ms wide-content fade-out. */
+@@ -132,6 +132,7 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
+  */
+ export function SidebarRoot({
+   collapsed,
++  retainHidden = false,
+   width,
+   drawer,
+   animating,
 @@ -159,21 +160,26 @@ export function SidebarRoot({
    // A page whose access snapshot excludes starting a Session offers no New Session affordance.
    const canStartSession = useRemoteAccess('session/create')
@@ -443,18 +513,18 @@ index c29dda8c03718dc784e3d663d005c0052f9f6537..426ecbdd3cfc7c11a29c2938fdee7cc2
 +  const darwinDesktop = isDarwinDesktop()
    const [settled, setSettled] = useState(collapsed)
    useEffect(() => {
-+    if (darwinDesktop) return
++    if (retainHidden) return
      if (drawer || !collapsed) { setSettled(collapsed); return }
      const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
      return () => { window.clearTimeout(timer) }
 -  }, [collapsed, drawer])
-+  }, [collapsed, darwinDesktop, drawer])
++  }, [collapsed, retainHidden, drawer])
    const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
 -  const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
 +  const lastWideWidth = useRef(width)
-+  const { wide, fading, contentWidth } = resolveSidebarCollapse({
-+    collapsed, drawer, width, darwinDesktop, windowsTitlebar, settled,
-+  }, lastWideWidth.current)
++  const wide = drawer || retainHidden || !collapsed || (!windowsTitlebar && !settled)
++  const fading = !drawer && !retainHidden && collapsed && wide
++  const contentWidth = drawer || !collapsed ? width : lastWideWidth.current
    const [scrollHandoff] = useState(createScrollHandoff)
    const sectionHookContext = useMemo<SidebarSectionHookContext>(
      () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],

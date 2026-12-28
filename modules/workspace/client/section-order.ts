@@ -2,7 +2,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PinOrderSource } from './pin-order.ts'
 import type { SessionOrderBy } from './stores.ts'
-import type { WorkspaceSection } from './task-days.ts'
+import type { WorkspaceSection } from './pin-order.ts'
 import { orderByRecency, pinCurrentBlank, reconcileManualOrder } from './tree.ts'
 
 /**

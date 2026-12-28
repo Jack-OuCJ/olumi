@@ -1,18 +1,76 @@
+diff --git a/packages/client/input-trigger/src/client/contract.ts b/packages/client/input-trigger/src/client/contract.ts
+index 291844247a7a75ff4ce322566ea6c827db21c2d0..1dfb78fe7cdf44e7591feaf430e3880f0d897adc 100644
+--- a/packages/client/input-trigger/src/client/contract.ts
++++ b/packages/client/input-trigger/src/client/contract.ts
+@@ -1,15 +1,43 @@
+ /**
+- * Frozen service contract of the slash pipeline. Types only. The
+- * InputTriggerService implementation publishes this face as `ctx.inputTriggers`; sources
+- * see registerSource alone, the conversation wiring layer resolves its
+- * per-session controller through sessionOf.
++ * The input trigger registry and its optional menu and selection policy.
+  */
+ import type { Context as ClientContext } from '@deepseek-ai/cordis'
+-import type { InputTriggerSource } from '../types.ts'
++import type { MenuState, TriggerHit } from '../core/contract.ts'
++import type { ArbitrateKey, InputTriggerSource, PickAction, PickOutcome, TriggerGuard, TriggerPosition } from '../types.ts'
+ import type { InputTriggerController } from './controller.ts'
+ 
++/** A policy's private selection for one controller, discarded on removal or Session release. */
++export interface InputTriggerSelection {
++  /** Only accepted edits reach this hook, never stale draft revisions. */
++  applied(source: InputTriggerSource, position: TriggerPosition, action: PickAction, outcome: PickOutcome): void
++  /** Observe draft changes even when no menu is open. */
++  track(draft: string, guard: TriggerGuard): void
++  /** True keeps the token out of Space command matching. */
++  matchesToken(token: string): boolean
++  /** True sends the line to the default sink instead of polling command sources. */
++  matchesLine(line: string): boolean
++}
++
++/** Synchronous decisions for typed queries. Launcher and command poll order are unaffected. */
++export interface InputTriggerPolicy {
++  /** Nonempty query priority; undefined keeps the source's ordinary order. */
++  searchOrder(source: InputTriggerSource): number | undefined
++  /** Reset rows and highlight, or return undefined to keep the controller's usual refinement behavior. */
++  seedMode(prev: MenuState, hit: TriggerHit, roster: readonly InputTriggerSource[], fresh: boolean): 'waiting' | 'default' | undefined
++  /** Consume a key without a pick while the menu awaits candidates. Never called during IME composition. */
++  waitingForHighlight(state: MenuState, key: ArbitrateKey): boolean
++  /** Allocate isolated selection state on the first accepted edit. */
++  createSelection(): InputTriggerSelection
++}
++
+ /** The `ctx.inputTriggers` service face. */
+ export interface InputTriggerServiceContract {
++  /**
++   * Install the single menu and selection policy; concurrent registrations throw.
++   * @param policy - Synchronous decisions for current and future Session controllers.
++   * @returns Disposer restoring default matching and refreshing open typed menus.
++   */
++  registerPolicy(policy: InputTriggerPolicy): () => void
+   /**
+    * Register one trigger source; duplicate trigger/name pairs throw.
+    * @param src - source that discovers and resolves slash or reference candidates.
 diff --git a/packages/client/input-trigger/src/client/controller.ts b/packages/client/input-trigger/src/client/controller.ts
-index c1776da45897e055dedd892a782f840f7676d149..b95f064e499502cff4aee8e40882db273e5bf378 100644
+index c1776da45897e055dedd892a782f840f7676d149..7896ce4eb2f0576ed9b285d637d9f7dde9c93eac 100644
 --- a/packages/client/input-trigger/src/client/controller.ts
 +++ b/packages/client/input-trigger/src/client/controller.ts
-@@ -10,7 +10,9 @@
+@@ -4,12 +4,13 @@
+  * included; it outlives menu close for space adjudication), the menu store,
+  * and the candidate-fetch lifecycle — and executes pick outcomes by
+  * dispatching the scoped input-mutation events. The root InputTriggerService keeps
+- * only the source roster. One controller per session scope; the service
++ * the source roster and policy. One controller per session scope; the service
+  * disposes it with the scope fiber.
+  */
  import type { Context as ClientContext } from '@deepseek-ai/cordis'
  import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
  import type { SessionId } from '@deepseek-ai/dsh-session/types'
-+import { seedMode, waitingForHighlight } from '../core/candidate-policy.ts'
++import type { InputTriggerPolicy, InputTriggerSelection } from './contract.ts'
  import { detectTrigger } from '../core/detect.ts'
-+import { ExplicitPrompt } from '../core/explicit-prompt.ts'
  import { MENU_CLOSED, menuReduce, seedGroups } from '../core/menu.ts'
  import type { MenuEvent, MenuState, TriggerHit } from '../core/contract.ts'
- import type {
-@@ -31,9 +33,9 @@ function sameToken(a: TriggerHit, b: TriggerHit): boolean {
+@@ -31,9 +32,11 @@ function sameToken(a: TriggerHit, b: TriggerHit): boolean {
      && a.span.start === b.span.start && a.span.end === b.span.end
  }
  
@@ -20,31 +78,45 @@ index c1776da45897e055dedd892a782f840f7676d149..b95f064e499502cff4aee8e40882db27
 +/** Trigger groups in menu order, or all sources in registration order. */
  export interface SourceRoster {
 -  sources(trigger: string): readonly InputTriggerSource[]
++  /** No policy means ordinary source order and command matching. */
++  readonly policy?: InputTriggerPolicy | undefined
 +  sources(trigger: string, searching?: boolean): readonly InputTriggerSource[]
    all(): readonly InputTriggerSource[]
  }
  
-@@ -86,6 +88,7 @@ export class InputTriggerController {
+@@ -86,6 +89,7 @@ export class InputTriggerController {
    private hit: TriggerHit | null = null
    /** Focus restoration alone must not reopen a dismissed menu. */
    private dismissed: DismissedHit | null = null
-+  private readonly prompt = new ExplicitPrompt()
++  private selection: InputTriggerSelection | undefined
    /** Whether the open menu was reached by a drill pick; cleared with the menu. */
    private drilled = false
    private fetches = new Map<InputTriggerSource, AbortController>()
-@@ -115,6 +118,7 @@ export class InputTriggerController {
+@@ -115,6 +119,7 @@ export class InputTriggerController {
     */
    track(draft: string, caret: number, guard: TriggerGuard, draftRev: number): void {
      if (this.disposed) return
-+    this.prompt.track(draft, guard)
++    this.selection?.track(draft, guard)
      const launched = this.launcher.getSnapshot() !== null
      // Focus can report the same caret repeatedly, even inside a typed trigger.
      if (launched && guard.tier !== 'frozen' && this.hit && sameCaret(this.hit.span, caret, draftRev)) return
-@@ -138,14 +142,13 @@ export class InputTriggerController {
+@@ -138,14 +143,25 @@ export class InputTriggerController {
      }
      const prev = this.menu.getSnapshot()
      if (!launched && prev.open && prev.hit !== null && sameToken(prev.hit, hit)) return
 -    const roster = this.deps.roster.sources(hit.trigger)
++    this.populate(hit, prev, launched || !prev.open || prev.hit?.trigger !== hit.trigger)
++  }
++
++  /** Drop the previous policy's selection and supersede requests issued under its ordering. */
++  policyChanged(): void {
++    this.selection = undefined
++    const prev = this.menu.getSnapshot()
++    if (this.disposed || !prev.open || this.hit === null || this.launcher.getSnapshot() !== null) return
++    this.populate(this.hit, prev, true)
++  }
++
++  private populate(hit: TriggerHit, prev: MenuState, fresh: boolean): void {
 +    const roster = this.deps.roster.sources(hit.trigger, hit.query !== '')
      if (roster.length === 0) {
        this.reduce({ type: 'close' })
@@ -53,28 +125,28 @@ index c1776da45897e055dedd892a782f840f7676d149..b95f064e499502cff4aee8e40882db27
 -    if (launched || !prev.open || prev.hit === null || prev.hit.trigger !== hit.trigger) {
 -      this.menu.set(seedGroups(this.menu.getSnapshot(), roster))
 -    }
-+    const mode = seedMode(prev, hit, roster, launched)
-+    if (mode !== undefined) this.menu.set(seedGroups(prev, roster, mode))
++    const mode = this.deps.roster.policy?.seedMode(prev, hit, roster, fresh)
++    if (fresh || mode !== undefined) this.menu.set(seedGroups(prev, roster, mode))
      this.reduce({ type: 'hit', hit })
      this.refreshHeaders(hit, roster)
      this.fetchCandidates(hit, roster)
-@@ -242,6 +245,7 @@ export class InputTriggerController {
+@@ -242,6 +258,7 @@ export class InputTriggerController {
      if (composing || this.disposed) return 'pass'
      const state = this.menu.getSnapshot()
      if (!state.open) return 'pass'
-+    if (waitingForHighlight(state, key)) return 'consumed'
++    if (this.deps.roster.policy?.waitingForHighlight(state, key)) return 'consumed'
      switch (key) {
        case 'up': {
          this.reduce({ type: 'move', dir: -1 })
-@@ -297,6 +301,7 @@ export class InputTriggerController {
+@@ -297,6 +314,7 @@ export class InputTriggerController {
      const hit = this.hit
      if (this.disposed || hit === null || hit.position !== 'leading') return false
      const token = hit.trigger + hit.query
-+    if (this.prompt.matchesToken(token)) return false
++    if (this.selection?.matchesToken(token)) return false
      const projection = this.project()
      for (const src of this.deps.roster.sources(hit.trigger)) {
        if (src.matchSpace === undefined) continue
-@@ -348,7 +353,7 @@ export class InputTriggerController {
+@@ -348,7 +366,7 @@ export class InputTriggerController {
    }
  
    /**
@@ -83,52 +155,138 @@ index c1776da45897e055dedd892a782f840f7676d149..b95f064e499502cff4aee8e40882db27
     * order, first non-undefined wins. The outcome returns to the caller (the
     * input machine applies it inside the same submit attempt — no event).
     * @param line - trimmed draft; the leading char selects the trigger roster.
-@@ -359,6 +364,10 @@ export class InputTriggerController {
+@@ -359,6 +377,10 @@ export class InputTriggerController {
     * the caller must not silently downgrade.
     */
    async adjudicate(line: string, signal: AbortSignal, envelope: SubmitEnvelope): Promise<PickOutcome> {
-+    if (this.prompt.matchesLine(line)) {
++    if (this.selection?.matchesLine(line)) {
 +      signal.throwIfAborted()
 +      return undefined
 +    }
      const projection = this.project()
      for (const src of this.deps.roster.all()) {
        if (signal.aborted) {
-@@ -589,6 +598,7 @@ export class InputTriggerController {
+@@ -444,6 +466,7 @@ export class InputTriggerController {
+   /** Scope teardown: close and abort (the service deletes the map entry). */
+   dispose(): void {
+     this.disposed = true
++    this.selection = undefined
+     this.reduce({ type: 'close' })
+     this.hit = null
+     for (const off of this.lexiconOffs.values()) off()
+@@ -571,6 +594,7 @@ export class InputTriggerController {
+     hit: TriggerHit,
+     action: PickAction,
+   ): void {
++    const policy = this.deps.roster.policy
+     const outcome = src.onPick({
+       candidate,
+       session: this.project(),
+@@ -589,6 +613,10 @@ export class InputTriggerController {
      // tracking and must see the claim. Refused edits cannot re-enter, so release the claim on refusal.
      this.drilled = action === 'drill'
      if (!this.execute(outcome, hit.span)) this.drilled = false
-+    else this.prompt.applied(src, hit.position, action, outcome)
++    else if (policy !== undefined && policy === this.deps.roster.policy && !this.disposed) {
++      this.selection ??= policy.createSelection()
++      this.selection.applied(src, hit.position, action, outcome)
++    }
    }
  
    /** Re-poll every header-bearing source in the hit roster and publish their crumbs. */
+diff --git a/packages/client/input-trigger/src/client/index.ts b/packages/client/input-trigger/src/client/index.ts
+index 0d7557c27e68f399bed05ba3a763d76f16b4c25a..34a0aaffca7689e6b201000196773bdeb6812982 100644
+--- a/packages/client/input-trigger/src/client/index.ts
++++ b/packages/client/input-trigger/src/client/index.ts
+@@ -13,7 +13,7 @@ export type {
+   TriggerGuard, TriggerPosition,
+ } from '../types.ts'
+ export type { DetectTrigger, ExactMatch, MenuEvent, MenuReduce, MenuState, TriggerHit } from '../core/contract.ts'
+-export type { InputTriggerServiceContract } from './contract.ts'
++export type { InputTriggerPolicy, InputTriggerSelection, InputTriggerServiceContract } from './contract.ts'
+ 
+ declare module '@deepseek-ai/cordis' {
+   interface Context {
 diff --git a/packages/client/input-trigger/src/client/service.ts b/packages/client/input-trigger/src/client/service.ts
-index 44e759aaf0e2edf3f5ecf03a7cf7cfa5eeadeb96..4d1506d79a19eaec4ec66c1d62e0a960a5489116 100644
+index 44e759aaf0e2edf3f5ecf03a7cf7cfa5eeadeb96..f4c90cb81cfb19bf7a22f443de23cd957bf56d8a 100644
 --- a/packages/client/input-trigger/src/client/service.ts
 +++ b/packages/client/input-trigger/src/client/service.ts
-@@ -11,6 +11,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
- import type { ISessions, SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
- import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
+@@ -1,8 +1,8 @@
+ /**
+  * InputTriggerService (`ctx.inputTriggers`): the root half of the trigger pipeline — the
+- * stateless source registry plus the per-session controller map. Every piece
++ * source and policy registry plus the per-session controller map. Every piece
+  * of mutable interaction state (hit, menu, fetch) lives on the
+- * {@link InputTriggerController}; the service only registers sources, resolves
++ * {@link InputTriggerController}; the service registers contributions, resolves
+  * controllers by session scope, and relays roster changes.
+  */
+ import { Service } from '@deepseek-ai/cordis'
+@@ -13,7 +13,7 @@ import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
  import type {} from '@deepseek-ai/dsh-client-locale/client'
-+import { menuSources } from '../core/candidate-policy.ts'
  import type { InputTriggerSource } from '../types.ts'
  import { InputTriggerController } from './controller.ts'
- import type { InputTriggerServiceContract } from './contract.ts'
-@@ -21,7 +22,7 @@ import type { InputTriggerServiceContract } from './contract.ts'
+-import type { InputTriggerServiceContract } from './contract.ts'
++import type { InputTriggerPolicy, InputTriggerServiceContract } from './contract.ts'
+ 
+ /**
+  * All mutable service state in one holder: cordis service methods run behind
+@@ -21,8 +21,9 @@ import type { InputTriggerServiceContract } from './contract.ts'
   * field assignment on `this`.
   */
  interface LiveState {
 -  /** Registration order = menu group order = matchSpace/matchEnter poll order. */
 +  /** Registration order breaks ties between equal menu priorities. */
    readonly sources: InputTriggerSource[]
++  policy?: InputTriggerPolicy
    /** Per-session controllers; entries are deleted by their scope disposer. */
    readonly controllers: WeakMapWithValues<SessionBinding, InputTriggerController>
-@@ -100,7 +101,7 @@ export class InputTriggerService extends Service implements InputTriggerServiceC
+ }
+@@ -45,6 +46,34 @@ export class InputTriggerService extends Service implements InputTriggerServiceC
+     })
+   }
+ 
++  /**
++   * @param policy - Menu and selection decisions shared by this service's controllers.
++   * @returns Idempotent disposer restoring the default behavior.
++   */
++  registerPolicy(policy: InputTriggerPolicy): () => void {
++    const { live } = this
++    if (live.policy !== undefined) throw new Error('input trigger policy is already registered')
++    const refresh = (): void => {
++      for (const controller of live.controllers.values) {
++        try {
++          controller.policyChanged()
++        } catch (error) {
++          controller.dismiss()
++          console.error('[ui-input-trigger] policy refresh failed:', error)
++        }
++      }
++    }
++    live.policy = policy
++    refresh()
++    let disposed = false
++    return () => {
++      if (disposed) return
++      disposed = true
++      delete live.policy
++      refresh()
++    }
++  }
++
+   /**
+    * Register one trigger source. Live session controllers are notified so a
+    * source arriving after scope birth still warms and joins the lexicon.
+@@ -100,7 +129,12 @@ export class InputTriggerService extends Service implements InputTriggerServiceC
        actx: binding.ctx,
        sessionId: id,
        roster: {
 -        sources: trigger => live.sources.filter(s => s.trigger === trigger).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-+        sources: (trigger, searching) => menuSources(live.sources, trigger, searching),
++        get policy() { return live.policy },
++        sources: (trigger, searching) => {
++          const policy = searching ? live.policy : undefined
++          const order = (s: InputTriggerSource): number => policy?.searchOrder(s) ?? s.order ?? 0
++          return live.sources.filter(s => s.trigger === trigger).sort((a, b) => order(a) - order(b))
++        },
          all: () => live.sources,
        },
      })
@@ -146,18 +304,10 @@ index d77e6c391ca708049684e3456e1b87cd1c6ba5e2..d96ec6aa5e62a88ef97dce7a6b1bf4cd
  }
  
 diff --git a/packages/client/input-trigger/src/core/menu.ts b/packages/client/input-trigger/src/core/menu.ts
-index 5a20c1e15039275877b100d693530428f27ffed8..cd00e746bfe2268c9a9405fb9de54de6ad794d19 100644
+index 5a20c1e15039275877b100d693530428f27ffed8..f768385fa877abd017cf58af08ab9847eb145661 100644
 --- a/packages/client/input-trigger/src/core/menu.ts
 +++ b/packages/client/input-trigger/src/core/menu.ts
-@@ -4,6 +4,7 @@
-  * @see [Understand the implementation](../../README.md#understand-the-implementation)
-  */
- import type { InputTriggerCandidate, InputTriggerSource } from '../types.ts'
-+import { manualHighlight } from './candidate-policy.ts'
- import type { ExactMatch, MenuReduce, MenuState } from './contract.ts'
- 
- /** Closed rest state with generation 0; store initializer and test seed. */
-@@ -15,11 +16,13 @@ export const MENU_CLOSED: MenuState = { open: false, hit: null, generation: 0, g
+@@ -15,11 +15,13 @@ export const MENU_CLOSED: MenuState = { open: false, hit: null, generation: 0, g
   *
   * @param state - Current menu state.
   * @param sources - Sources registered for the hit trigger, in menu order.
@@ -171,7 +321,7 @@ index 5a20c1e15039275877b100d693530428f27ffed8..cd00e746bfe2268c9a9405fb9de54de6
  ): MenuState {
    return {
      ...state,
-@@ -30,6 +33,7 @@ export function seedGroups(
+@@ -30,6 +32,7 @@ export function seedGroups(
        items: [],
      })),
      highlight: null,
@@ -179,7 +329,7 @@ index 5a20c1e15039275877b100d693530428f27ffed8..cd00e746bfe2268c9a9405fb9de54de6
    }
  }
  
-@@ -69,6 +73,13 @@ function settledHighlight(highlight: MenuState['highlight'], groups: MenuState['
+@@ -69,6 +72,13 @@ function settledHighlight(highlight: MenuState['highlight'], groups: MenuState['
    return firstHighlight(groups)
  }
  
@@ -193,7 +343,7 @@ index 5a20c1e15039275877b100d693530428f27ffed8..cd00e746bfe2268c9a9405fb9de54de6
  /** Flatten ready items into (source, index) positions in group order. */
  function positions(groups: MenuState['groups']): { source: string; index: number }[] {
    const out: { source: string; index: number }[] = []
-@@ -101,6 +112,7 @@ export const menuReduce: MenuReduce = (state, ev) => {
+@@ -101,6 +111,7 @@ export const menuReduce: MenuReduce = (state, ev) => {
      case 'hit': {
        if (ev.hit === null) return closed(state)
        return {
@@ -201,7 +351,7 @@ index 5a20c1e15039275877b100d693530428f27ffed8..cd00e746bfe2268c9a9405fb9de54de6
          open: true,
          hit: ev.hit,
          generation: state.generation + 1,
-@@ -129,16 +141,14 @@ export const menuReduce: MenuReduce = (state, ev) => {
+@@ -129,16 +140,14 @@ export const menuReduce: MenuReduce = (state, ev) => {
            return { ...state, groups, highlight: { source: ev.source, index } }
          }
        }
@@ -220,64 +370,36 @@ index 5a20c1e15039275877b100d693530428f27ffed8..cd00e746bfe2268c9a9405fb9de54de6
      }
      case 'move': {
        if (!state.open) return state
-@@ -150,16 +160,13 @@ export const menuReduce: MenuReduce = (state, ev) => {
-         ? (ev.dir === 1 ? 0 : pos.length - 1)
+@@ -151,7 +160,7 @@ export const menuReduce: MenuReduce = (state, ev) => {
          : (at + ev.dir + pos.length) % pos.length]
        if (next === undefined) return state
--      if (hl && next.source === hl.source && next.index === hl.index) return state
+       if (hl && next.source === hl.source && next.index === hl.index) return state
 -      return { ...state, highlight: next }
-+      return manualHighlight(state, next)
++      return { ...state, highlight: next, highlightMode: 'manual' }
      }
      case 'hover': {
        if (!state.open) return state
-       const target = validHighlight({ source: ev.source, index: ev.index }, state.groups)
+@@ -159,7 +168,7 @@ export const menuReduce: MenuReduce = (state, ev) => {
        if (target === null) return state
--      const hl = state.highlight
--      if (hl && hl.source === target.source && hl.index === target.index) return state
+       const hl = state.highlight
+       if (hl && hl.source === target.source && hl.index === target.index) return state
 -      return { ...state, highlight: target }
-+      return manualHighlight(state, target)
++      return { ...state, highlight: target, highlightMode: 'manual' }
      }
      case 'close':
        return closed(state)
 diff --git a/packages/client/input-trigger/src/types.ts b/packages/client/input-trigger/src/types.ts
-index 8c70ef1849c0c00745f8f2233afa3cd071faa1f5..4a03b22fea60895ad66a51b63dd1c1e21320aa66 100644
+index 8c70ef1849c0c00745f8f2233afa3cd071faa1f5..2963e50cf81c43811f82451687fa0120404c77e7 100644
 --- a/packages/client/input-trigger/src/types.ts
 +++ b/packages/client/input-trigger/src/types.ts
 @@ -275,6 +275,10 @@ export interface InputTriggerSource {
    readonly name: string
    /** Menu group display order (lower = higher in the list; default 0). */
    readonly order?: number
-+  /** Menu order for a nonempty query. Defaults to `order`; does not affect command matching. */
++  /** Search priority hint for a menu policy. Without a policy only `order` applies. */
 +  readonly searchOrder?: number
-+  /** A leading plain-text pick stays prompt text, not a command, until its token changes. */
++  /** Ask a selection policy to keep a leading text pick out of command matching until its token changes. */
 +  readonly promptOnPick?: boolean
    /** Whether the menu renders the source-title row; defaults to true. */
    readonly showGroupTitle?: boolean
    candidates(session: ClientSessionContext, req: CandidateRequest): Promise<readonly InputTriggerCandidate[]>
-diff --git a/packages/client/ui-skill/src/client/index.ts b/packages/client/ui-skill/src/client/index.ts
-index 1d7e9f8d4056f1f35fdf42e20b375055a928630e..e29f3cb9fa0f5e493433e26db2ca0e2418ce6b33 100644
---- a/packages/client/ui-skill/src/client/index.ts
-+++ b/packages/client/ui-skill/src/client/index.ts
-@@ -141,6 +141,8 @@ export function apply(ctx: ClientContext): void {
-     trigger: '/',
-     name: 'skill',
-     order: 2,
-+    searchOrder: -1,
-+    promptOnPick: true,
-     async candidates(session, { query, signal }) {
-       if (sessions.subagentAddress(session.sessionId) !== undefined) return []
-       const skills = await fetchCatalog(session.sessionId).promise
-@@ -196,13 +198,6 @@ export function apply(ctx: ClientContext): void {
-       return true
-     },
-     onPick({ candidate }) {
--      // Plain-text-reference decision (web-input-machine note): the pick
--      // lands plain text and the prompt ships the same
--      // literal. Determinism lives host-side — the host's
--      // pre-step boundary (dsh-tool-skill) recognizes the leading /name and
--      // injects the rendered body for every entry point. A name shared with a
--      // host command still resolves to the command: adjudication claims the
--      // line client-side before it ever becomes a prompt.
-       return { text: `/${candidate.name} ` }
-     },
-   } satisfies InputTriggerSource

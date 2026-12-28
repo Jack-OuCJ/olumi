@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -13,6 +13,11 @@ export const lockPath = join(root,'engine/engine.lock.json')
 export const lock = JSON.parse(readInput('engine/engine.lock.json', manifests))
 export const product = JSON.parse(readInput('product/product.json', manifests))
 const overlay = JSON.parse(readInput('engine/overlay.json', manifests))
+// Only explicitly mapped product packages can be selected by the build CLI.
+export const builtins = (Array.isArray(overlay?.files) ? overlay.files : []).flatMap(({from, to}) => {
+  const id = /^plugins\/([a-z][a-z0-9-]*)\/package\.json$/.exec(from)?.[1]
+  return id && to === `packages/client/olumi-${id}/package.json` ? [id] : []
+})
 const manifest = JSON.parse(readInput('package.json', manifests))
 const candidatePath = join(state,'candidate.json')
 export const source = process.env.OLUMI_DSH_SOURCE || lock.repository
@@ -26,10 +31,10 @@ const gitEnv = {
   GIT_ALLOW_PROTOCOL: 'file:https', GIT_ATTR_NOSYSTEM: '1',
 }
 
-export function git(args, {cwd = engine, input, env, encoding = 'utf8'} = {}) {
+export function git(args, {cwd = engine, stdin = 'ignore', env, encoding = 'utf8'} = {}) {
   return execFileSync('git', ['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',
     '-c','credential.helper=','-c','core.fileMode=true',...args],
-  {cwd, input, env: {...gitEnv, ...env}, encoding, maxBuffer: 64 * 1024 * 1024})
+  {cwd, stdio: [stdin, 'pipe', 'pipe'], env: {...gitEnv, ...env}, encoding, maxBuffer: 64 * 1024 * 1024})
 }
 export const rev = ref => git(['rev-parse', '--verify', ref]).trim()
 function ensureState() {
@@ -210,7 +215,18 @@ export function assemble(map = overlay, snapshot = new Map()) {
   if (!Array.isArray(map?.files) || !Array.isArray(map?.patches)) throw Error('Invalid overlay: expected files and patches arrays')
   const dir = mkdtempSync(join(tmpdir(), 'olumi-index-'))
   const env = {GIT_INDEX_FILE: join(dir, 'index')}
-  const run = (args, input) => git(args, {env, input})
+  // Use the captured bytes, not a second read of the source. A regular file
+  // gives each synchronous Git child a definite EOF even for large overlays.
+  const run = (args, input) => {
+    if (input === undefined) return git(args, {env})
+    const file = join(dir, 'input')
+    writeFileSync(file, input, {flag:'wx', mode:0o600})
+    const stdin = openSync(file, 'r')
+    try { return git(args, {env, stdin}) } finally {
+      closeSync(stdin)
+      unlinkSync(file)
+    }
+  }
   try {
     run(['read-tree', lock.commit])
     const destinations = new Set(run(['ls-files','-z']).split('\0').filter(Boolean))

@@ -136,6 +136,60 @@ index 50d1ac83f7a04bdca0b8f4b1dc6e4699b3c52ac7..e41724bc6e4c71958f59b72c5923dd89
  // Redacted namespace vocabulary for the settings namespace (secrets never ride
  // it). It travels with its seam, whose `./types` the Client face already reads.
  export type {
+diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
+index 799d1fb21f425d84f98df66e441df217ab1a55c0..fe52b030d62dc58356392225565fe644d70400d8 100644
+--- a/packages/bundle/web-app/cordis.patch.yml
++++ b/packages/bundle/web-app/cordis.patch.yml
+@@ -543,6 +543,30 @@
+     - id: ui-message-feedback
+       name: '@deepseek-ai/dsh-client-ui-message-feedback'
+ 
++    - id: olumi-agents
++      name: '@deepseek-ai/dsh-client-olumi-agents'
++
++    - id: olumi-codex
++      name: '@deepseek-ai/dsh-client-olumi-codex'
++
++    - id: olumi-conversation
++      name: '@deepseek-ai/dsh-client-olumi-conversation'
++
++    - id: olumi-desktop-ui
++      name: '@deepseek-ai/dsh-client-olumi-desktop-ui'
++
++    - id: olumi-input
++      name: '@deepseek-ai/dsh-client-olumi-input'
++
++    - id: olumi-models
++      name: '@deepseek-ai/dsh-client-olumi-models'
++
++    - id: olumi-preferences
++      name: '@deepseek-ai/dsh-client-olumi-preferences'
++
++    - id: olumi-workspace
++      name: '@deepseek-ai/dsh-client-olumi-workspace'
++
+     # Model selection: the /model popupSelect + composer seat over session.models.
+     - id: ui-model-selection
+       name: '@deepseek-ai/dsh-client-ui-model-selection'
+diff --git a/packages/bundle/web-app/package.json b/packages/bundle/web-app/package.json
+index e805e708401362f9e5ae93260d21f99742cf11b0..10718b65ca1b462e6f312b3c0c8c34a37b1278af 100644
+--- a/packages/bundle/web-app/package.json
++++ b/packages/bundle/web-app/package.json
+@@ -116,6 +116,14 @@
+     "@deepseek-ai/dsh-client-ui-jobs": "workspace:*",
+     "@deepseek-ai/dsh-client-ui-layout": "workspace:*",
+     "@deepseek-ai/dsh-client-ui-message-feedback": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-agents": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-codex": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-conversation": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-desktop-ui": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-input": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-models": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-preferences": "workspace:*",
++    "@deepseek-ai/dsh-client-olumi-workspace": "workspace:*",
+     "@deepseek-ai/dsh-client-ui-model-selection": "workspace:*",
+     "@deepseek-ai/dsh-client-ui-open-in-app": "workspace:*",
+     "@deepseek-ai/dsh-client-ui-permission-presets": "workspace:*",
 diff --git a/packages/client/remote-connection/src/index.ts b/packages/client/remote-connection/src/index.ts
 index 1b5d30590ec9ed7f3a1758fe30aeebd73f82e304..ea17e094193dc0eab1ee8b77499f3c8435dba160 100644
 --- a/packages/client/remote-connection/src/index.ts
@@ -1085,7 +1139,7 @@ index 69b8ca13779a76ee18dd9721dc0b8cab48147f4c..b74d4faa94668e40681ac924ac30e3bf
    sessionId: z.string().optional(),
  }).strict()
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index fed797a298eef1094143f33639c9aed4909d4c03..2b56ecb8bf8e6598bc2f1fc961fb12b6962bb596 100644
+index fed797a298eef1094143f33639c9aed4909d4c03..615f71f274b35bd3c49f53435dc3ae897b7addb8 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
 @@ -426,6 +426,9 @@ importers:
@@ -1238,7 +1292,321 @@ index fed797a298eef1094143f33639c9aed4909d4c03..2b56ecb8bf8e6598bc2f1fc961fb12b6
        '@deepseek-ai/dsh-auxiliary-model':
          specifier: workspace:*
          version: link:../../llm/auxiliary-model
-@@ -18580,6 +18646,9 @@ importers:
+@@ -3899,6 +3965,30 @@ importers:
+       '@deepseek-ai/dsh-client-ui-message-feedback':
+         specifier: workspace:*
+         version: link:../../client/ui-message-feedback
++      '@deepseek-ai/dsh-client-olumi-agents':
++        specifier: workspace:*
++        version: link:../../client/olumi-agents
++      '@deepseek-ai/dsh-client-olumi-codex':
++        specifier: workspace:*
++        version: link:../../client/olumi-codex
++      '@deepseek-ai/dsh-client-olumi-conversation':
++        specifier: workspace:*
++        version: link:../../client/olumi-conversation
++      '@deepseek-ai/dsh-client-olumi-desktop-ui':
++        specifier: workspace:*
++        version: link:../../client/olumi-desktop-ui
++      '@deepseek-ai/dsh-client-olumi-input':
++        specifier: workspace:*
++        version: link:../../client/olumi-input
++      '@deepseek-ai/dsh-client-olumi-models':
++        specifier: workspace:*
++        version: link:../../client/olumi-models
++      '@deepseek-ai/dsh-client-olumi-preferences':
++        specifier: workspace:*
++        version: link:../../client/olumi-preferences
++      '@deepseek-ai/dsh-client-olumi-workspace':
++        specifier: workspace:*
++        version: link:../../client/olumi-workspace
+       '@deepseek-ai/dsh-client-ui-model-selection':
+         specifier: workspace:*
+         version: link:../../client/ui-model-selection
+@@ -6459,6 +6549,282 @@ importers:
+         specifier: ^19.3.1
+         version: 19.3.1(react@19.3.1)
+ 
++  packages/client/olumi-agents:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-api-settings-controller':
++        specifier: workspace:*
++        version: link:../../api/settings-controller
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../locale
++      '@deepseek-ai/dsh-client-store':
++        specifier: workspace:*
++        version: link:../store
++      '@deepseek-ai/dsh-client-test-runtime':
++        specifier: workspace:*
++        version: link:../../test-support/client-runtime
++      '@deepseek-ai/dsh-client-ui-primitives':
++        specifier: workspace:*
++        version: link:../ui-primitives
++      '@deepseek-ai/dsh-client-ui-renderer':
++        specifier: workspace:*
++        version: link:../ui-renderer
++      '@deepseek-ai/dsh-client-ui-settings':
++        specifier: workspace:*
++        version: link:../ui-settings
++      '@deepseek-ai/dsh-client-ui-settings-subagent':
++        specifier: workspace:*
++        version: link:../ui-settings-subagent
++      '@deepseek-ai/dsh-client-ui-slots':
++        specifier: workspace:*
++        version: link:../ui-slots
++      '@deepseek-ai/schemastery':
++        specifier: link:../../../vendor/schemastery
++        version: link:../../../vendor/schemastery
++      react:
++        specifier: ^19.3.1
++        version: 19.3.1
++
++  packages/client/olumi-codex:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-api-remotes':
++        specifier: workspace:*
++        version: link:../../api/remotes
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../locale
++      '@deepseek-ai/dsh-client-test-runtime':
++        specifier: workspace:*
++        version: link:../../test-support/client-runtime
++      '@deepseek-ai/dsh-client-ui-renderer':
++        specifier: workspace:*
++        version: link:../ui-renderer
++      '@deepseek-ai/dsh-client-ui-settings':
++        specifier: workspace:*
++        version: link:../ui-settings
++      '@deepseek-ai/dsh-client-ui-settings-models':
++        specifier: workspace:*
++        version: link:../ui-settings-models
++      '@deepseek-ai/dsh-client-ui-slots':
++        specifier: workspace:*
++        version: link:../ui-slots
++      '@deepseek-ai/schemastery':
++        specifier: link:../../../vendor/schemastery
++        version: link:../../../vendor/schemastery
++      react:
++        specifier: ^19.3.1
++        version: 19.3.1
++
++  packages/client/olumi-conversation:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../api/session-controller
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../locale
++      '@deepseek-ai/dsh-client-store':
++        specifier: workspace:*
++        version: link:../store
++      '@deepseek-ai/dsh-client-test-runtime':
++        specifier: workspace:*
++        version: link:../../test-support/client-runtime
++      '@deepseek-ai/dsh-client-ui-context-menu':
++        specifier: workspace:*
++        version: link:../ui-context-menu
++      '@deepseek-ai/dsh-client-ui-conversation':
++        specifier: workspace:*
++        version: link:../ui-conversation
++      '@deepseek-ai/dsh-client-ui-layout':
++        specifier: workspace:*
++        version: link:../ui-layout
++      '@deepseek-ai/dsh-client-ui-renderer':
++        specifier: workspace:*
++        version: link:../ui-renderer
++      '@deepseek-ai/dsh-client-ui-session':
++        specifier: workspace:*
++        version: link:../ui-session
++      '@deepseek-ai/dsh-client-ui-slots':
++        specifier: workspace:*
++        version: link:../ui-slots
++      '@deepseek-ai/dsh-client-ui-workspace':
++        specifier: workspace:*
++        version: link:../ui-workspace
++      '@deepseek-ai/dsh-session':
++        specifier: workspace:*
++        version: link:../../core/session
++      '@deepseek-ai/dsh-workspace':
++        specifier: workspace:*
++        version: link:../../workspace/workspace
++      react:
++        specifier: ^19.3.1
++        version: 19.3.1
++      react-dom:
++        specifier: ^19.3.1
++        version: 19.3.1(react@19.3.1)
++
++  packages/client/olumi-desktop-ui:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../api/session-controller
++      '@deepseek-ai/dsh-api-workspace-controller':
++        specifier: workspace:*
++        version: link:../../api/workspace-controller
++      '@deepseek-ai/dsh-client-ui-session-status':
++        specifier: workspace:*
++        version: link:../ui-session-status
++      '@deepseek-ai/dsh-client-ui-workspace':
++        specifier: workspace:*
++        version: link:../ui-workspace
++      '@deepseek-ai/dsh-session':
++        specifier: workspace:*
++        version: link:../../core/session
++
++  packages/client/olumi-input:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-client-input-trigger':
++        specifier: workspace:*
++        version: link:../input-trigger
++      '@deepseek-ai/dsh-client-test-runtime':
++        specifier: workspace:*
++        version: link:../../test-support/client-runtime
++
++  packages/client/olumi-models:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-agent':
++        specifier: workspace:*
++        version: link:../../core/agent
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../api/session-controller
++      '@deepseek-ai/dsh-api-settings-controller':
++        specifier: workspace:*
++        version: link:../../api/settings-controller
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../locale
++      '@deepseek-ai/dsh-client-shortcuts':
++        specifier: workspace:*
++        version: link:../shortcuts
++      '@deepseek-ai/dsh-client-store':
++        specifier: workspace:*
++        version: link:../store
++      '@deepseek-ai/dsh-client-test-runtime':
++        specifier: workspace:*
++        version: link:../../test-support/client-runtime
++      '@deepseek-ai/dsh-client-ui-conversation':
++        specifier: workspace:*
++        version: link:../ui-conversation
++      '@deepseek-ai/dsh-client-ui-model-selection':
++        specifier: workspace:*
++        version: link:../ui-model-selection
++      '@deepseek-ai/dsh-client-ui-primitives':
++        specifier: workspace:*
++        version: link:../ui-primitives
++      '@deepseek-ai/dsh-client-ui-renderer':
++        specifier: workspace:*
++        version: link:../ui-renderer
++      '@deepseek-ai/dsh-client-ui-session':
++        specifier: workspace:*
++        version: link:../ui-session
++      '@deepseek-ai/dsh-client-ui-slots':
++        specifier: workspace:*
++        version: link:../ui-slots
++      '@deepseek-ai/dsh-session':
++        specifier: workspace:*
++        version: link:../../core/session
++      '@deepseek-ai/dsh-subagent':
++        specifier: workspace:*
++        version: link:../../subagent/subagent
++      clsx:
++        specifier: ^2.0.0
++        version: 2.1.1
++      react:
++        specifier: ^19.3.1
++        version: 19.3.1
++
++  packages/client/olumi-preferences:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../locale
++      '@deepseek-ai/dsh-client-store':
++        specifier: workspace:*
++        version: link:../store
++      '@deepseek-ai/dsh-client-ui-context-menu':
++        specifier: workspace:*
++        version: link:../ui-context-menu
++      '@deepseek-ai/dsh-client-ui-open-in-app':
++        specifier: workspace:*
++        version: link:../ui-open-in-app
++      '@deepseek-ai/dsh-client-ui-workspace':
++        specifier: workspace:*
++        version: link:../ui-workspace
++
++  packages/client/olumi-workspace:
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/dsh-api-remote-access':
++        specifier: workspace:*
++        version: link:../../api/remote-access
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../api/session-controller
++      '@deepseek-ai/dsh-api-workspace-controller':
++        specifier: workspace:*
++        version: link:../../api/workspace-controller
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../locale
++      '@deepseek-ai/dsh-client-store':
++        specifier: workspace:*
++        version: link:../store
++      '@deepseek-ai/dsh-client-test-runtime':
++        specifier: workspace:*
++        version: link:../../test-support/client-runtime
++      '@deepseek-ai/dsh-client-ui-context-menu':
++        specifier: workspace:*
++        version: link:../ui-context-menu
++      '@deepseek-ai/dsh-client-ui-primitives':
++        specifier: workspace:*
++        version: link:../ui-primitives
++      '@deepseek-ai/dsh-client-ui-renderer':
++        specifier: workspace:*
++        version: link:../ui-renderer
++      '@deepseek-ai/dsh-client-ui-slots':
++        specifier: workspace:*
++        version: link:../ui-slots
++      '@deepseek-ai/dsh-client-ui-workspace':
++        specifier: workspace:*
++        version: link:../ui-workspace
++      react:
++        specifier: ^19.3.1
++        version: 19.3.1
++
+   packages/client/ui-model-selection:
+     devDependencies:
+       '@deepseek-ai/cordis':
+@@ -18580,6 +18946,9 @@ importers:
        '@deepseek-ai/dsh-output-retention':
          specifier: workspace:*
          version: link:../../util/output-retention
@@ -1248,7 +1616,7 @@ index fed797a298eef1094143f33639c9aed4909d4c03..2b56ecb8bf8e6598bc2f1fc961fb12b6
        '@deepseek-ai/dsh-session':
          specifier: workspace:*
          version: link:../../core/session
-@@ -21856,9 +21925,18 @@ importers:
+@@ -21856,9 +22225,18 @@ importers:
        '@deepseek-ai/dsh-llm':
          specifier: workspace:*
          version: link:../../llm/llm
@@ -1267,7 +1635,7 @@ index fed797a298eef1094143f33639c9aed4909d4c03..2b56ecb8bf8e6598bc2f1fc961fb12b6
        '@deepseek-ai/dsh-tools':
          specifier: workspace:*
          version: link:../../core/tools
-@@ -22896,6 +22974,9 @@ importers:
+@@ -22896,6 +23274,9 @@ importers:
        '@deepseek-ai/dsh-exec-host-policy':
          specifier: workspace:*
          version: link:../../experimental/exec-host-policy
@@ -1277,7 +1645,7 @@ index fed797a298eef1094143f33639c9aed4909d4c03..2b56ecb8bf8e6598bc2f1fc961fb12b6
        '@deepseek-ai/dsh-fs-sandbox':
          specifier: workspace:*
          version: link:../../fs/fs-sandbox
-@@ -22938,6 +23019,9 @@ importers:
+@@ -22938,6 +23319,9 @@ importers:
        '@deepseek-ai/dsh-session-store':
          specifier: workspace:*
          version: link:../../core/session-store
@@ -1671,3 +2039,41 @@ index c123eac2171fc8c863222fab6b5466e2c804fbf5..0973293570d96081e66be3335ea6cddd
      {
        "doc": "docs/subsystems/llm-streaming.md",
        "symbol": "LlmCallControls",
+diff --git a/tsconfig.base.json b/tsconfig.base.json
+index e48d1bb2ea21d68b643b0ab419f15f2bacd44947..7ec9bcfc7ff3b3e09cb94fe1721c5ff63bafa9a1 100644
+--- a/tsconfig.base.json
++++ b/tsconfig.base.json
+@@ -445,6 +445,14 @@
+       "@deepseek-ai/dsh-client-ui-commands": ["./packages/client/ui-commands/src"],
+       "@deepseek-ai/dsh-client-ui-connector-account": ["./packages/client/ui-connector-account/src"],
+       "@deepseek-ai/dsh-client-ui-connector-account/types": ["./packages/client/ui-connector-account/src/types.ts"],
++      "@deepseek-ai/dsh-client-olumi-agents": ["./packages/client/olumi-agents/src"],
++      "@deepseek-ai/dsh-client-olumi-codex": ["./packages/client/olumi-codex/src"],
++      "@deepseek-ai/dsh-client-olumi-conversation": ["./packages/client/olumi-conversation/src"],
++      "@deepseek-ai/dsh-client-olumi-desktop-ui": ["./packages/client/olumi-desktop-ui/src"],
++      "@deepseek-ai/dsh-client-olumi-input": ["./packages/client/olumi-input/src"],
++      "@deepseek-ai/dsh-client-olumi-models": ["./packages/client/olumi-models/src"],
++      "@deepseek-ai/dsh-client-olumi-preferences": ["./packages/client/olumi-preferences/src"],
++      "@deepseek-ai/dsh-client-olumi-workspace": ["./packages/client/olumi-workspace/src"],
+       "@deepseek-ai/dsh-client-ui-model-selection": ["./packages/client/ui-model-selection/src"],
+       "@deepseek-ai/dsh-client-ui-goal": ["./packages/client/ui-goal/src"],
+       "@deepseek-ai/dsh-client-ui-message-feedback": ["./packages/client/ui-message-feedback/src"],
+diff --git a/tsconfig.client.json b/tsconfig.client.json
+index 5603ee50141a1563a83046438fbdeb2a2aee3bce..a94d2c9486313a8a206c590eb4a52b344f15ce47 100644
+--- a/tsconfig.client.json
++++ b/tsconfig.client.json
+@@ -160,6 +160,14 @@
+     { "path": "./packages/client/ui-goal" },
+     { "path": "./packages/client/ui-message-feedback" },
+     { "path": "./packages/client/ui-connector-account/tsconfig.client.json" },
++    { "path": "./packages/client/olumi-agents" },
++    { "path": "./packages/client/olumi-codex" },
++    { "path": "./packages/client/olumi-conversation" },
++    { "path": "./packages/client/olumi-desktop-ui" },
++    { "path": "./packages/client/olumi-input" },
++    { "path": "./packages/client/olumi-models" },
++    { "path": "./packages/client/olumi-preferences" },
++    { "path": "./packages/client/olumi-workspace" },
+     { "path": "./packages/client/ui-model-selection" },
+     { "path": "./packages/client/ui-agent-preset" },
+     { "path": "./packages/client/ui-permission-presets" },

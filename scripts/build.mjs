@@ -3,11 +3,12 @@ import { existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
-import { digest, inspectArtifacts, needsDesktop, quarantineArtifacts, stagedApp, trace } from './artifacts.mjs'
+import { builtins, dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
+import { digest, inspectArtifacts, needsDesktop, quarantineArtifacts, quarantinePlugin, stagedApp, trace } from './artifacts.mjs'
 
 const commands = ['build', 'web', 'desktop', 'mac', 'verify', 'dev']
 const regressions = [
+  ...builtins.map(id => `packages/client/olumi-${id}/tests/`),
   ...['ui-workspace', 'ui-settings-models', 'ui-settings-subagent', 'ui-model-selection', 'input-trigger', 'ui-input-trigger', 'ui-open-in-app']
     .map(name => `packages/client/${name}/tests/`),
   'packages/client/ui-layout/tests/app-frame.client.spec.tsx',
@@ -52,7 +53,7 @@ function splitSource() {
 }
 
 function productSource() {
-  const files = ['package.json', 'scripts', 'engine', 'product', 'tests', 'modules', 'desktop', 'docs'].filter(name => existsSync(join(root, name)))
+  const files = ['package.json', 'scripts', 'engine', 'product', 'tests', 'modules', 'plugins', 'desktop', 'docs'].filter(name => existsSync(join(root, name)))
   const sha256 = digest(root, files)
   const paired = splitSource()
   if (!existsSync(join(root, '.git'))) return { kind: 'snapshot', sha256, ...paired }
@@ -112,7 +113,9 @@ function install(env) {
 export function build(command, args) {
   const patch = []
   const development = command === 'verify' && args.length === 1 && args[0] === '--development'
-  if (command === 'dev' && args.length === 2 && args[0] === '--patch') {
+  if (command === 'plugin') {
+    if (args.length !== 1 || !builtins.includes(args[0])) throw Error(`Expected one built-in plugin: ${builtins.join(', ')}`)
+  } else if (command === 'dev' && args.length === 2 && args[0] === '--patch') {
     const path = resolve(args[1])
     if (realpathSync(path) !== path || !lstatSync(path).isFile()) throw Error('Expected a regular dev patch file')
     patch.push('--patch', path)
@@ -134,6 +137,21 @@ export function build(command, args) {
     prepare({ onPrepared(record) {
       const previous = mkdtempDisposableSync(join(state, 'previous-'))
       try {
+        if (command === 'plugin') {
+          const dir = `packages/client/olumi-${args[0]}`
+          const name = `@deepseek-ai/dsh-client-olumi-${args[0]}`
+          const pkg = JSON.parse(readFileSync(join(engine, dir, 'package.json')))
+          if (pkg.name !== name || pkg.version !== lock.version || pkg.dsh?.client?.platform !== 'web') {
+            throw Error(`Unexpected built-in plugin: ${name}`)
+          }
+          const inspectPlugin = quarantinePlugin(dir, previous.path)
+          const tool = install(env)
+          tool.run('--filter', name, '--fail-if-no-match', 'run', 'bundle')
+          requireIntegration(record.commit)
+          if (!isDeepStrictEqual(source, productSource())) throw Error('Build inputs changed')
+          console.log(`Built ${name} for ${record.tree} | entry digest ${inspectPlugin()} (not a release build)`)
+          return
+        }
         quarantineArtifacts(command, previous.path)
         const tool = install(env)
         pnpm = tool.run

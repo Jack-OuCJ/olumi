@@ -91,6 +91,24 @@ function checkWorkspace() {
   }
 }
 
+export function quarantinePlugin(dir, previous) {
+  checkWorkspace()
+  const entries = [`${dir}/lib/index.js`, `${dir}/lib/client.js`]
+  if (git(['ls-files', '--', ...entries, clientRecord])) throw Error('Tracked files in plugin output')
+  // A partial rebuild invalidates both receipts, not the shell or sibling plugins.
+  for (const path of [trace, join(engine, clientRecord), ...entries.map(name => join(engine, name))]) {
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (!stat) continue
+    if (realpathSync(path) !== path || !stat.isFile() || stat.nlink !== 1) throw Error(`Unexpected build path: ${path}`)
+    renameSync(path, join(previous, path === trace ? 'trace' : relative(engine, path).replaceAll('/', '-')))
+  }
+  return () => {
+    checkWorkspace()
+    for (const entry of entries) artifact(entry)
+    return digest(engine, entries)
+  }
+}
+
 export function quarantineArtifacts(command, previous) {
   checkWorkspace()
   const dirs = needsDesktop(command) ? [web, shell, host] : [web]

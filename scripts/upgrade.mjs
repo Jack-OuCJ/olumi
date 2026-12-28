@@ -78,7 +78,8 @@ function impact(run, map, baseTree, conflicts) {
   for (const {id, patch} of map.patches) for (const path of patchPaths(run, patch)) owners.set(path,id)
   for (const {from, to} of map.files) {
     const [area, module] = from.split('/')
-    owners.set(to, area === 'modules' ? module : area)
+    const owner = area === 'modules' ? module : area
+    owners.set(to, area === 'plugins' ? `olumi-${module}` : owner)
   }
   const overlaps = [...changed].filter(path => owners.has(path))
   const modules = Object.create(null)

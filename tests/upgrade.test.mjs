@@ -111,6 +111,21 @@ test('upgrade merges from the pinned parent and reports overlaps even for a clea
   assert.match(cli('upgrade', version, root, false), /already exists/)
 })
 
+test('an upstream addition colliding with a built-in is attributed to its own plugin', t => {
+  const { cli, root, candidate } = fixture(t)
+  const overlay = join(root, 'engine/overlay.json')
+  const map = json(overlay)
+  const from = 'plugins/example/src/client/index.ts'
+  put(join(root, from), 'local plugin\n')
+  map.files.push({ from, to: 'new' })
+  put(overlay, JSON.stringify(map))
+  cli('refresh')
+  assert.match(cli('upgrade', version, root, false), /Resolve only/)
+  const report = json(join(candidate, '.git/olumi.json'))
+  assert.deepEqual(report.modules['olumi-example'], { overlaps: ['new'], conflicts: ['new'] })
+  assert.match(cli('export', version, root, false), /Resolve and stage/)
+})
+
 test('conflicts remain isolated; staged resolutions export only while inputs and release still match', t => {
   const {cli, source, staged, candidate, root, lock} = fixture(t, true)
   assert.match(cli('upgrade', version, root, false), /Resolve only in .*shared file/s)

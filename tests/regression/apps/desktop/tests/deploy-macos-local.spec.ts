@@ -1,6 +1,6 @@
 /** Real handshake, backup and atomic exchange; no installed application or system launch. */
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -121,8 +121,8 @@ printf %s '${lock(old)}' > '${lockfile}'
   },
 )
 
-it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'forged', 'wrong target',
-  'success', 'legacy', 'conflict', 'denied', 'bad backup', 'changed build', 'cleanup error', 'timeout', 'wrong version',
+it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'same bundle', 'repack', 'forged', 'wrong target',
+  'success', 'legacy', 'conflict', 'denied', 'bad backup', 'changed build', 'stale handoff', 'cleanup error', 'timeout', 'wrong version',
   'permanent error', 'starting', 'late ready', 'checkout changed after exit'])(
   'deploys only after the old process confirms cleanup: %s', async (scenario, { onTestFinished }) => {
     const home = mkdtempSync('/tmp/dsh-flow-')
@@ -137,14 +137,22 @@ it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'forged', 
     const db = join(home, 'data.db')
     const previous = 'a'.repeat(40)
     const restart = scenario === 'restart'
-    const commit = restart ? previous : 'b'.repeat(40)
+    const same = scenario === 'same bundle'
+    const commit = restart || same || scenario === 'repack' ? previous : 'b'.repeat(40)
     const token = 'c'.repeat(64)
     const operation = restart ? 'restart' : `app:${commit}`
     const automatic = ['automatic', 'restart', 'forged', 'wrong target'].includes(scenario)
     const grant = { operation: scenario === 'wrong target' ? `app:${previous}` : operation, token }
     await writeApp(app, previous)
+    const inode = lstatSync(app).ino
+    const profile = join(home, 'profiles/desktop')
+    mkdirSync(profile, { recursive: true })
+    const manifest = JSON.stringify({ dependencies: { enabled: 'link:../enabled', disabled: 'link:../disabled' },
+      dsh: { profile: { bundles: ['enabled'] } } })
+    writeFileSync(join(profile, 'package.json'), manifest)
     if (scenario === 'conflict') await writeApp(legacy, previous)
     if (!restart) await writeApp(source, commit)
+    if (scenario === 'repack') writeFileSync(executable(source), 'new local package')
     if (scenario === 'bad backup') writeFileSync(db, 'not a database')
     else {
       const writer = new DatabaseSync(db)
@@ -205,14 +213,18 @@ it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'forged', 
     })
     const commandDestination = join(home, 'bin', 'dsh')
     const input = { home, record, applications: home, commandDestination, databases: [db] }
-    const update = { ...input, source, ...automatic ? { grant } : {} }
+    const expectedDigest = scenario === 'stale handoff' ? '0'.repeat(64) : same ? inspectBundle(source).digest : undefined
+    const update = { ...input, source, expectedDigest, ...automatic ? { grant } : {} }
     const result = deployLocal(restart ? { ...input, grant } : update)
     const receipt = join(record, 'success.json')
-    if (scenario === 'success' || scenario === 'legacy' || scenario === 'starting' || scenario === 'automatic' || restart) {
+    if (scenario === 'success' || scenario === 'legacy' || scenario === 'starting' || scenario === 'automatic' || restart || same || scenario === 'repack') {
       await result
       expect(runtime.waitForExit).toHaveBeenCalledWith(app, process.pid)
       expect(runtime.verifyHost).toHaveBeenCalledWith(app, expect.objectContaining({ pid: process.pid }))
       expect(runtime.reopen).toHaveBeenCalledWith(destination, process.pid)
+      expect(runtime.waitForExit).toHaveBeenCalledBefore(vi.mocked(runtime.reopen))
+      if (same) expect(lstatSync(destination).ino).toBe(inode)
+      if (scenario === 'repack') expect(readFileSync(executable(destination), 'utf8')).toBe('new local package')
       expect(existsSync(legacy)).toBe(false)
       expect(attempts).toBe(scenario === 'starting' ? 2 : 1)
       if (restart) expect(readDesktopBuildCommit).not.toHaveBeenCalled()
@@ -225,6 +237,9 @@ it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'forged', 
         await expect(result).rejects.toThrow(/both/iu)
         expect(runtime.runningPid).not.toHaveBeenCalled()
         expect(inspectBundle(legacy).commit).toBe(previous)
+      } else if (scenario === 'stale handoff') {
+        await expect(result).rejects.toThrow(/Staged olumi.app changed/u)
+        expect(runtime.runningPid).not.toHaveBeenCalled()
       } else if (scenario === 'checkout changed after exit') {
         await expect(result).rejects.toThrow(/clean checkout.*previous app verified in place.*not installed or reopened/u)
       } else if (scenario === 'permanent error') {
@@ -236,28 +251,16 @@ it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'forged', 
       } else await expect(result).rejects.toThrow()
       expect(existsSync(receipt)).toBe(false)
     }
-    const installed = ['automatic', 'success', 'legacy', 'starting', 'wrong version', 'late ready', 'permanent error'].includes(scenario)
+    const installed = ['automatic', 'success', 'repack', 'legacy', 'starting', 'wrong version', 'late ready', 'permanent error'].includes(scenario)
     expect(inspectBundle(destination).commit).toBe(installed ? commit : previous)
-    expect(runtime.reopen).toHaveBeenCalledTimes(installed || restart ? 1 : 0)
+    expect(runtime.reopen).toHaveBeenCalledTimes(installed || restart || same ? 1 : 0)
     if (migrating) {
       expect(repairMovedCommand).toHaveBeenCalledWith(home, commandDestination)
       expect(repairMovedCommand).toHaveBeenCalledBefore(vi.mocked(runtime.reopen))
     } else expect(repairMovedCommand).not.toHaveBeenCalled()
-    expect(quit).toHaveBeenCalledTimes(['forged', 'wrong target', 'conflict', 'denied', 'bad backup', 'changed build'].includes(scenario) ? 0 : 1)
+    const refused = ['forged', 'wrong target', 'conflict', 'denied', 'bad backup', 'changed build', 'stale handoff']
+    expect(quit).toHaveBeenCalledTimes(refused.includes(scenario) ? 0 : 1)
     expect(readFileSync(db)).toEqual(original)
+    expect(readFileSync(join(profile, 'package.json'), 'utf8')).toBe(manifest)
   },
 )
-
-it.skipIf(process.platform !== 'darwin')('does not request command repair for an already installed build', async ({ onTestFinished }) => {
-  const home = mkdtempSync('/tmp/dsh-flow-')
-  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
-  const commit = 'c'.repeat(40)
-  const source = join(home, 'Pending.app')
-  await writeApp(join(home, 'olumi.app'), commit)
-  await writeApp(source, commit)
-  vi.mocked(readDesktopBuildCommit).mockReturnValue({ commit, dirty: false })
-  await deployLocal({ home, record: join(home, 'run'), applications: home, commandDestination: join(home, 'dsh'), source, databases: [] })
-  expect(repairMovedCommand).not.toHaveBeenCalled()
-  expect(runtime.runningPid).not.toHaveBeenCalled()
-  expect(runtime.reopen).not.toHaveBeenCalled()
-})

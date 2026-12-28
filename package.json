@@ -17,6 +17,7 @@
     "build:desktop": "node scripts/cli.mjs desktop",
     "build:trace": "node scripts/cli.mjs trace",
     "package:mac": "node scripts/cli.mjs mac",
+    "deploy:mac": "node scripts/cli.mjs deploy",
     "test": "node --test tests/*.test.mjs",
     "verify": "node scripts/cli.mjs verify"
   }

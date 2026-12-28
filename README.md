@@ -70,6 +70,25 @@ git diff -- engine/engine.lock.json
 | `pnpm run package:mac` | 仅在 macOS 的干净产品提交上暂存未签名的 `olumi.app`，不安装或替换应用。旧打包目录移至 `.olumi/previous-package-*` 保留，确认无需旧产物后可自行清理。 |
 | `pnpm run build:trace` | 只复核并输出 `.olumi/build.json` 中的构建记录。输入或产物不匹配时，须手动重新构建。 |
 
+## 本机 macOS 部署
+
+仅在获准切换时部署。保持已安装的本地版运行，先保存工作。**部署会中断运行中的任务**。不要手动退出、双开或并行打包。新包沿用默认 Desktop 配置及插件启用状态，部署不安装插件。
+
+1. 在产品仓根目录检查暂存包。下列两条命令都可追加 `--from <打包仓库绝对路径>`。只指定可信的 olumi 检出目录，脚本会使用其中的引擎和依赖。
+
+   ```sh
+   pnpm run deploy:mac --check
+   ```
+
+2. 核对 `Verified` 行中的路径和摘要，再请求本次部署。若还有 Host 未打开的 SQLite 库，逐个追加绝对路径。
+
+   ```sh
+   pnpm run deploy:mac
+   ```
+
+3. 查看 `Deployment record` 目录中的 `deployment.log`。在 10 分钟内用机主身份在 Desktop 普通聊天中单独发送确认行。脚本核实备份后请求正常退出，再按需替换应用。即使包完全相同，也会自动重开一次。普通退出不会重开。
+4. 核对本次 `success.json` 中的应用路径和新进程号。没有回执时，先检查日志与运行状态，不要直接重试。保留 `backup/previous.app` 和数据库快照。回退前另行确认停机并保存新增数据，勿用快照覆盖正在使用的数据库。
+
 ## 失败恢复
 
 | 现象 | 原因 | 处理 |

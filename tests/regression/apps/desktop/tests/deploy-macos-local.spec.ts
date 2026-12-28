@@ -156,7 +156,10 @@ it.skipIf(process.platform !== 'darwin').for(['automatic', 'restart', 'same bund
     if (scenario === 'bad backup') writeFileSync(db, 'not a database')
     else {
       const writer = new DatabaseSync(db)
-      try { writer.exec('CREATE TABLE items (n INTEGER)') } finally { writer.close() }
+      try {
+        if (scenario === 'success') writer.exec('PRAGMA journal_mode = WAL')
+        writer.exec('CREATE TABLE items (n INTEGER)')
+      } finally { writer.close() }
     }
     const original = readFileSync(db)
     vi.mocked(readDesktopBuildCommit).mockReturnValue({ commit, dirty: false })

@@ -424,8 +424,11 @@ test('deploy:mac checks the current continuation against a separate packaging ch
     export function createDeploymentCommand() { throw Error('check must not prepare a command') }
     if (import.meta.main) writeFileSync(${JSON.stringify(call)}, 'old launcher')`)
   put(join(scripts, 'deploy-macos-local.ts'), `throw Error('obsolete continuation')`)
-  put(join(scripts, 'macos-deployment-bundle.ts'), `
+  put(join(scripts, 'macos-deployment-bundle.ts'), `throw Error('obsolete backup verifier')`)
+  put(join(scripts, 'desktop-build-commit.mjs'), `export const checkout = new URL('../../../', import.meta.url)`)
+  put(join(root, 'desktop/desktop/scripts/macos-deployment-bundle.ts'), `
     import { readFileSync } from 'node:fs'
+    export { checkout } from './desktop-build-commit.mjs'
     export function inspectBundle(app) { return JSON.parse(readFileSync(app + '/identity')) }`)
   put(join(engine, '.gitignore'), 'node_modules/\n.desktop-build/\n')
   put(join(engine, 'package.json'), { type: 'module' })
@@ -442,11 +445,12 @@ test('deploy:mac checks the current continuation against a separate packaging ch
     engine: json(join(root, 'engine/engine.lock.json')).commit,
     commit, tree: git('rev-parse', 'HEAD^{tree}'), engineVersion: mac.version, artifacts: { mac } })
   const current = join(root, 'desktop/desktop/scripts/deploy-macos-local.ts')
-  put(current, `import './macos-deployment-bundle.ts'
+  put(current, `import { checkout } from './macos-deployment-bundle.ts'
     import { writeFileSync } from 'node:fs'
     import { fileURLToPath } from 'node:url'
-    const checkout = fileURLToPath(new URL('../../../', import.meta.resolve('./macos-deployment-bundle.ts')))
-    export function deployStaged(...args) { writeFileSync(${JSON.stringify(call)}, JSON.stringify({ checkout, args })) }`)
+    const resolved = new URL('../../../', import.meta.resolve('./desktop-build-commit.mjs'))
+    if (checkout.href !== resolved.href) throw Error('inconsistent checkout')
+    export function deployStaged(...args) { writeFileSync(${JSON.stringify(call)}, JSON.stringify({ checkout: fileURLToPath(checkout), args })) }`)
   const check = () => run('deploy', '--check', '--from', packaged)
   const result = check()
   assert.equal(result.status, 0, result.stderr)

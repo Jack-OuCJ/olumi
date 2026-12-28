@@ -12,8 +12,7 @@ import { z } from 'zod'
 import { LOCAL_MAC_APP } from '../src/local-mac.ts'
 import { loadMacOSRename, replaceLocalApp, requireLocalBundle, stopBeforeReplacement } from './macos-local-install.ts'
 
-const require = createRequire(import.meta.url)
-const builder = createRequire(require.resolve('app-builder-lib/package.json'))
+const builder = createRequire(import.meta.resolve('app-builder-lib/package.json'))
 const asar = builder('@electron/asar') as {
   uncache(path: string): void
   extractFile(path: string, name: string, followLinks: boolean): Buffer
@@ -140,19 +139,32 @@ async function snapshot(source: string, destination: string, deadline: number): 
 function verifySnapshot(destination: string, timeout: number): void {
   let result: string
   try {
+    // Use an in-memory WAL index on this private copy. Opening WAL in normal mode can
+    // leave a -shm file on macOS even after the switch to DELETE succeeds.
     result = execFileSync('/usr/bin/sqlite3', [
-      '-batch', '-bail', '-init', '/dev/null', destination, 'PRAGMA journal_mode = DELETE; PRAGMA integrity_check;',
+      '-batch', '-bail', '-init', '/dev/null', destination,
+      'PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = DELETE; PRAGMA integrity_check;',
     ], { encoding: 'utf8', env: {}, stdio: 'pipe', timeout })
   } catch (cause) {
     throw new Error(`Cannot verify SQLite backup with the system sqlite3: ${destination}`, { cause })
   }
-  if (result.trim() !== 'delete\nok') throw new Error(`Invalid SQLite backup: ${destination}`)
+  if (result.trim() !== 'exclusive\ndelete\nok') throw new Error(`Invalid SQLite backup: ${destination}`)
 }
 
 function requirePrivateDirectory(path: string): void {
   const dir = lstatSync(path)
   if (!dir.isDirectory() || dir.uid !== process.getuid?.() || (dir.mode & 0o077) !== 0) {
     throw new Error(`Expected a private directory owned by the current user: ${path}`)
+  }
+}
+
+function requireBackupContents(directory: string, count: number, withManifest: boolean): void {
+  const expected = new Set(['previous.app'])
+  for (let i = 0; i < count; i++) expected.add(`${i}.sqlite`)
+  if (withManifest) expected.add('manifest.json')
+  const entries = readdirSync(directory)
+  if (entries.length !== expected.size || entries.some(name => !expected.has(name))) {
+    throw new Error('Unexpected deployment backup contents')
   }
 }
 
@@ -177,6 +189,7 @@ export async function backupDeployment(app: string, databases: readonly string[]
     const digest = await snapshot(source, join(directory, `${index}.sqlite`), deadline)
     copies.push({ source, digest })
   }
+  requireBackupContents(directory, copies.length, false)
   remaining(deadline)
   writeFileSync(join(directory, 'manifest.json'), JSON.stringify(copies), { flag: 'wx', mode: 0o600 })
 }
@@ -192,7 +205,7 @@ export function verifyBackup(record: string, previous: Bundle): void {
   const indexPath = join(directory, 'manifest.json')
   if (!lstatSync(indexPath).isFile()) throw new Error('Missing deployment backup manifest')
   const copies = z.array(z.object({ source: z.string(), digest: z.string() })).parse(JSON.parse(readFileSync(indexPath, 'utf8')))
-  if (readdirSync(directory).length !== copies.length + 2) throw new Error('Unexpected deployment backup contents')
+  requireBackupContents(directory, copies.length, true)
   const buffer = Buffer.allocUnsafe(1024 * 1024)
   for (const [index, copy] of copies.entries()) {
     const path = join(directory, `${index}.sqlite`)

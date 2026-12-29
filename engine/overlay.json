@@ -21,6 +21,10 @@
     "tests/manual-upgrade.test.mjs",
     "tests/packaged-search.mjs",
     "tests/runtime-reuse.integration.mjs",
+    "tests/search-boundaries.mjs",
+    "tests/search-comparison.mjs",
+    "tests/search-failures.mjs",
+    "tests/search-intelligence.mjs",
     "tests/search-presets.mjs",
     "tests/upgrade.test.mjs"
   ],
@@ -886,12 +890,52 @@
       "to": "packages/fs/olumi-search/package.json"
     },
     {
+      "from": "plugins/search/src/analyzer.ts",
+      "to": "packages/fs/olumi-search/src/analyzer.ts"
+    },
+    {
+      "from": "plugins/search/src/answer.ts",
+      "to": "packages/fs/olumi-search/src/answer.ts"
+    },
+    {
       "from": "plugins/search/src/arguments.ts",
       "to": "packages/fs/olumi-search/src/arguments.ts"
     },
     {
       "from": "plugins/search/src/index.ts",
       "to": "packages/fs/olumi-search/src/index.ts"
+    },
+    {
+      "from": "plugins/search/src/pool.ts",
+      "to": "packages/fs/olumi-search/src/pool.ts"
+    },
+    {
+      "from": "plugins/search/src/protocol.ts",
+      "to": "packages/fs/olumi-search/src/protocol.ts"
+    },
+    {
+      "from": "plugins/search/src/python.ts",
+      "to": "packages/fs/olumi-search/src/python.ts"
+    },
+    {
+      "from": "plugins/search/src/syntax.ts",
+      "to": "packages/fs/olumi-search/src/syntax.ts"
+    },
+    {
+      "from": "plugins/search/src/tools.ts",
+      "to": "packages/fs/olumi-search/src/tools.ts"
+    },
+    {
+      "from": "plugins/search/src/typescript.ts",
+      "to": "packages/fs/olumi-search/src/typescript.ts"
+    },
+    {
+      "from": "plugins/search/src/workspace.ts",
+      "to": "packages/fs/olumi-search/src/workspace.ts"
+    },
+    {
+      "from": "plugins/search/tests/python.spec.ts",
+      "to": "packages/fs/olumi-search/tests/python.spec.ts"
     },
     {
       "from": "plugins/search/tests/remote.spec.ts",
@@ -904,6 +948,14 @@
     {
       "from": "plugins/search/tests/search.spec.ts",
       "to": "packages/fs/olumi-search/tests/search.spec.ts"
+    },
+    {
+      "from": "plugins/search/tests/syntax.spec.ts",
+      "to": "packages/fs/olumi-search/tests/syntax.spec.ts"
+    },
+    {
+      "from": "plugins/search/tests/typescript.spec.ts",
+      "to": "packages/fs/olumi-search/tests/typescript.spec.ts"
     },
     {
       "from": "plugins/search/tsconfig.json",

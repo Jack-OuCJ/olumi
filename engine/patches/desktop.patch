@@ -361,7 +361,7 @@ index 28d7cda5136c576a0134f41071740ba7b6687e39..3f0987323ca902ea5440a510b9c9ddee
      commit: git(['rev-parse', 'HEAD']),
      dirty: git(['status', '--porcelain', '--untracked-files=normal']) !== '',
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 660248fc7c8217dd86bb1001aaf3f471c5761eb5..fadcb2352d0998f374c5cd01ab2d052bd1ce7f9e 100644
+index 660248fc7c8217dd86bb1001aaf3f471c5761eb5..d98fddf9fc0bc5c39afcab5e0b1fb0aa96244475 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -1,8 +1,9 @@
@@ -416,7 +416,8 @@ index 660248fc7c8217dd86bb1001aaf3f471c5761eb5..fadcb2352d0998f374c5cd01ab2d052b
        '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
        '!node_modules/**/*.tsbuildinfo',
 @@ -169,17 +178,17 @@ export function createElectronBuilderConfig(
-     asarUnpack: unpack,
+-    asarUnpack: unpack,
++    asarUnpack: [...unpack, '**/node_modules/pyright/**/*'],
      extraResources: [
        { from: buildPaths.runtime, to: 'runtime' },
 -      { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },

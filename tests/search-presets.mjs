@@ -7,6 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { compare } from './search-comparison.mjs'
+import { regress } from './search-boundaries.mjs'
+import { failures } from './search-failures.mjs'
+import { exercise } from './search-intelligence.mjs'
 
 const engine = fileURLToPath(new URL('../.olumi/engine/', import.meta.url))
 const installAnchor = join(engine, 'apps/cli/package.json')
@@ -14,6 +18,8 @@ const hasSearch = new Set(['standard', 'cordis', 'ptc'])
 const presets = [...hasSearch, 'minimal', 'chat']
 const both = ['ignored.ts', 'visible.ts']
 const filtered = ['visible.ts']
+const codeNames = ['ast_grep', 'code_diagnostics', 'code_outline', 'code_references', 'code_symbol']
+const intelligence = names => names.filter(name => codeNames.includes(name)).sort()
 const searchNames = names => names.filter(name => name === 'glob' || name === 'grep').sort()
 
 test('shipped search presets', async t => {
@@ -96,11 +102,31 @@ async function check(t, surface, home, workspace) {
   assert.deepEqual((await ctx.agentPresets.list()).map(row => row.id).sort(), presets.toSorted())
   const definitions = composeEntries([patches])
   const presetConfig = id => structuredClone(definitions.find(row => row.id === `preset-${id}`).config)
+  if (surface === 'web' && process.env.OLUMI_SEARCH_PERF) {
+    await t.test('compare equivalent search results on cold and warm projects', async t => {
+      const config = presetConfig('standard')
+      config.plugins.find(row => row.id === 'tool-fs-search').config.codeIdleMs = 1500
+      await recomposeProfile(ctx, structuredClone([...patches, { id: 'preset-standard', config }]), 'search-test')
+      const dir = join(home, 'comparison')
+      await mkdir(dir)
+      const agent = await session(t, ctx, 'standard', dir)
+      console.log(JSON.stringify(await compare({ workspace: dir, call: (name, args) => call(ctx, agent, name, args) })))
+      await recomposeProfile(ctx, structuredClone(patches), 'search-test')
+    })
+  }
   for (const id of presets) {
     await t.test(`${id}: new session and inherited child`, async t => {
       const parent = await session(t, ctx, id, workspace)
       const delegated = await child(t, parent)
       for (const agent of [parent, delegated]) {
+        assert.deepEqual(intelligence(await catalog(ctx, agent)), hasSearch.has(id) ? codeNames : [])
+        if (hasSearch.has(id)) {
+          const params = { file_path: 'visible.ts' }
+          const outline = id === 'ptc' ? JSON.parse((await invoke(ctx, agent, 'run_code', {
+            code: `inspect(JSON.stringify(await tools.code_outline(${JSON.stringify(params)})))`, description: 'List declarations',
+          })).logs[0]) : await invoke(ctx, agent, 'code_outline', params)
+          assert.equal(outline.status, 'no_results', JSON.stringify(outline))
+        }
         if (hasSearch.has(id)) await search(ctx, agent, filtered)
         else assert.deepEqual(searchNames(await catalog(ctx, agent)), [])
       }
@@ -108,6 +134,30 @@ async function check(t, surface, home, workspace) {
       assert.deepEqual(rows, hasSearch.has(id) ? [{
         id: 'tool-fs-search', name: '@deepseek-ai/dsh-olumi-search', config: { sampleOverCapGlobResults: false },
       }] : [])
+    })
+  }
+
+  if (surface === 'web') {
+    const fixture = {
+      ctx, home, create: (test, dir) => session(test, ctx, 'standard', dir), child,
+      invoke: (...args) => invoke(ctx, ...args), call: (...args) => call(ctx, ...args),
+    }
+    await t.test('code intelligence', t => exercise(t, fixture))
+    await t.test('isolation and recovery', t => failures(t, fixture))
+    await t.test('read and analyzer boundaries', t => regress(t, fixture))
+    for (const id of ['standard', 'ptc']) await t.test(`${id}: restricted child cannot discover or invoke navigation`, async t => {
+      const parent = await session(t, ctx, id, workspace)
+      for (const denied of ['read', 'grep']) {
+        const restricted = await child(t, parent, undefined, { deny: [denied] })
+        assert.deepEqual(intelligence(await catalog(ctx, restricted)), [])
+        const result = id === 'ptc' ? await call(ctx, restricted, 'run_code', {
+          code: `try { inspect(JSON.stringify(await tools.code_outline({file_path:'visible.ts'}))) } catch { inspect('denied') }`,
+          description: 'Try to call a restricted tool',
+        }) : await call(ctx, restricted, 'code_outline', { file_path: 'visible.ts' })
+        if (id === 'ptc') assert.ok(result.isError || result.value.logs[0].trimEnd() === 'denied', JSON.stringify(result.value))
+        else assert.equal(result.isError, true)
+      }
+      assert.deepEqual(intelligence(await catalog(ctx, parent)), codeNames)
     })
   }
 
@@ -144,12 +194,21 @@ async function check(t, surface, home, workspace) {
     }
     await reload([{ id: 'preset-standard', config: standard }, { id: 'preset-cordis', config: custom }])
     const disabled = await session(t, ctx, 'standard', workspace)
+    assert.deepEqual(intelligence(await catalog(ctx, disabled)), [])
     await search(ctx, disabled, both)
     await search(ctx, await child(t, disabled), both)
     assert.deepEqual(searchNames(await catalog(ctx, await session(t, ctx, 'cordis', workspace))), [])
+    assert.deepEqual(intelligence(await catalog(ctx, await session(t, ctx, 'cordis', workspace))), [])
     assert.deepEqual(searchNames(await catalog(ctx, await child(t, previous, 'cordis'))), [])
     await search(ctx, await child(t, previous), filtered)
+    Object.assign(standard.plugins.find(row => row.id === 'tool-fs-search').config, { enabled: true, codeIntelligence: false })
+    await reload([{ id: 'preset-standard', config: standard }])
+    const textOnly = await session(t, ctx, 'standard', workspace)
+    await search(ctx, textOnly, filtered)
+    assert.deepEqual(intelligence(await catalog(ctx, textOnly)), [])
+    assert.deepEqual(intelligence(await catalog(ctx, await child(t, textOnly))), [])
     await reload([])
+    assert.deepEqual(intelligence(await catalog(ctx, await session(t, ctx, 'standard', workspace))), codeNames)
     await search(ctx, disabled, both)
     await search(ctx, await session(t, ctx, 'standard', workspace), filtered)
   })
@@ -209,6 +268,17 @@ async function check(t, surface, home, workspace) {
     assert.equal(timed.error?.info?.code, 'TOOL_TIMEOUT')
     assert.equal(files.length, 2)
     assert.equal(existsSync(files[1]), false)
+    // Exercise recovery, not a requirement that a cold worker starts in 250 ms.
+    // The original and deadline-limited presets share this workspace and policy.
+    assert.equal((await invoke(ctx, agent, 'code_outline', { file_path: 'visible.ts' })).status, 'no_results')
+    const timeout = t.mock.method(ctx.fs, 'readBytes', async (_target, signal) => {
+      signal.throwIfAborted()
+      await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    })
+    const code = await call(ctx, bounded, 'code_diagnostics', { file_path: 'visible.ts' })
+    assert.ok(code.error?.info?.code === 'TOOL_TIMEOUT' || code.value?.status === 'cancelled')
+    timeout.mock.restore()
+    assert.equal((await invoke(ctx, bounded, 'code_outline', { file_path: 'visible.ts' })).status, 'no_results')
   })
 
   await t.test('a custom raw output limit still fails instead of returning partial paths', async t => {
@@ -232,11 +302,11 @@ async function session(t, ctx, id, workspace) {
   return handle.agent
 }
 
-async function child(t, parent, agentPreset) {
+async function child(t, parent, agentPreset, toolFilter) {
   const { applyChildComposition, childSessionMeta } = await import('@deepseek-ai/dsh-subagent')
   const handle = await parent.ctx.agents.create({
     sessionId: randomUUID(), meta: childSessionMeta(parent, 1, agentPreset),
-    setup: scope => applyChildComposition(scope, parent, { agentPreset }),
+    setup: scope => applyChildComposition(scope, parent, { agentPreset, toolFilter }),
   })
   t.after(() => handle.dispose())
   assert.equal(handle.agent.session.header.parentSession, parent.session.header.id)

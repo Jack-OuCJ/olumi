@@ -46,11 +46,19 @@ function readRules(cwd: string): string[] {
       size += n
     }
     if (size === bytes.length) throw new Error('.dshignore exceeds 16 KiB')
-    return bytes.toString('utf8', 0, size).split(/\r?\n/u).map(line => line.trimEnd())
-      .filter(line => line && !line.startsWith('#') && line !== '!' && line !== '/')
+    return parseRules(bytes.toString('utf8', 0, size))
   } finally {
     closeSync(fd)
   }
+}
+
+/** Normalize the workspace ignore file for both discovery paths.
+ * @param text - bounded UTF-8 rule text.
+ * @returns ordered patterns, including negations.
+ */
+export function parseRules(text: string): string[] {
+  return text.split(/\r?\n/u).map(line => line.trimEnd())
+    .filter(line => line && !line.startsWith('#') && line !== '!' && line !== '/')
 }
 
 // Intersect a single filename or directory name. Only emit a pattern that is a

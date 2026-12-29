@@ -132,12 +132,22 @@ export async function regress(t, { ctx, home, create, invoke, call }) {
       unsubscribe('child_process', record)
     }
     const reads = t.mock.method(fs, 'readBytes')
+    // Both callers read asynchronously before enqueueing. Wait for the first
+    // RPC on the wire so the cancellable caller cannot become the queue head.
+    const sent = Promise.withResolvers()
+    const write = server.stdin.write.bind(server.stdin)
+    t.mock.method(server.stdin, 'write', (chunk, ...rest) => {
+      const accepted = write(chunk, ...rest)
+      if (String(chunk).includes('textDocument/diagnostic')) sent.resolve(true)
+      return accepted
+    })
     assert.ok(server.kill('SIGSTOP'))
     const running = invoke(first, 'code_diagnostics', args)
     try {
+      assert.equal(await Promise.race([sent.promise, running]), true)
       for (let i = 0; i < 6; i++) {
         const queued = await call(other, 'code_diagnostics', args, AbortSignal.timeout(200))
-        assert.ok(queued.isError || ['cancelled', 'not_ready'].includes(queued.value.status))
+        assert.ok(queued.isError || ['cancelled', 'not_ready'].includes(queued.value.status), JSON.stringify(queued.value))
       }
       assert.equal(reads.mock.callCount(), 4, 'one active plus at most three retained snapshots')
     } finally {

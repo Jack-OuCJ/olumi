@@ -268,7 +268,11 @@ async function check(t, surface, home, workspace) {
     assert.equal(timed.error?.info?.code, 'TOOL_TIMEOUT')
     assert.equal(files.length, 2)
     assert.equal(existsSync(files[1]), false)
+    // Exercise recovery, not a requirement that a cold worker starts in 250 ms.
+    // The original and deadline-limited presets share this workspace and policy.
+    assert.equal((await invoke(ctx, agent, 'code_outline', { file_path: 'visible.ts' })).status, 'no_results')
     const timeout = t.mock.method(ctx.fs, 'readBytes', async (_target, signal) => {
+      signal.throwIfAborted()
       await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
     })
     const code = await call(ctx, bounded, 'code_diagnostics', { file_path: 'visible.ts' })

@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
+import { downloadEnvironment } from './downloads.mjs'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 export const state = join(root, '.olumi')
@@ -50,7 +51,9 @@ function fetchBase() {
   const run = args => git(args, {cwd}).trim()
   try {
     run(['init', '-q', '-b', 'integration'])
-    run(['fetch', '--no-tags', '--depth=1', '--', source, lock.commit])
+    git(['fetch', '--no-tags', '--depth=1', '--', source, lock.commit], {
+      cwd, env: isAbsolute(source) ? {} : downloadEnvironment(),
+    })
     if (run(['rev-parse','FETCH_HEAD^{commit}']) !== lock.commit) throw Error('Unexpected upstream commit')
     if (run(['rev-parse','FETCH_HEAD^{tree}']) !== lock.baseTree) throw Error('Unexpected upstream tree')
     run(['update-ref',baseRef,lock.commit])

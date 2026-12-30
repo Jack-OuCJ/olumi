@@ -33,10 +33,67 @@ index 9fd66c50642e1bc5ff1dbc49036eab3cc40c2ce8..e3bcd6741099d8714b7c1bbad4f47d79
    }, [absolutePath, choose, launch, preferred])
    if (hostId !== undefined || preferred === undefined) return null
 diff --git a/packages/client/ui-open-in-app/src/client/context-menus.tsx b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..e0e41e2f0d9b647984194b11d870544f292ef177 100644
+index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..bb53d7de0feccad11b3b5cfddf6c1174870b0454 100644
 --- a/packages/client/ui-open-in-app/src/client/context-menus.tsx
 +++ b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-@@ -85,18 +85,28 @@ export function registerContextMenus(
+@@ -12,17 +12,18 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
+ import type { OpenInAppController } from './controller.ts'
+ import { listedWorkingDirectory, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+-import type { OpenInAppPathController } from './open-path.ts'
++import type { WorkspaceFileTarget } from '@deepseek-ai/dsh-api-workspace-files/types'
++import type { OpenInAppPathAction, OpenInAppPathController } from './open-path.ts'
+ import type { OpenInAppKey } from './locales.ts'
+ import type { OpenInAppToastSource } from './open-toast.tsx'
+ 
+ type Applications = readonly NativeFileApplication[]
+ /** A file menu's verified Host path and the association answer its resolution showed. */
+-interface Verification { readonly absolutePath: string; readonly shown: Applications | undefined }
++interface Verification { readonly file: WorkspaceFileTarget; readonly shown: Applications | undefined }
+ 
+ /**
+- * How long a file menu waits for the first association answer of its file type before opening with the
+- * unnamed default-application row; most first answers arrive sooner, so the row rarely changes after opening.
++ * How long a file menu waits for the current association answer before opening with the
++ * disabled default-application row; most first answers arrive sooner, so the row rarely changes after opening.
+  */
+ const FIRST_ANSWER_WAIT_MS = 300
+ 
+@@ -41,6 +42,17 @@ function settleWithin(pending: Promise<void>, ms: number, signal: AbortSignal):
+   })
+ }
+ 
++/**
++ * Copy within the initiating gesture and notify through the shared context-menu feedback.
++ * @param ctx - context-menu service owner.
++ * @param t - localized feedback.
++ * @param text - captured path or URL.
++ */
++export async function copyWithFeedback(ctx: Context, t: (key: OpenInAppKey) => string, text: string): Promise<void> {
++  const copied = await writeClipboard(text)
++  ctx.contextMenus.notify(t(copied ? 'menu.copied' : 'menu.copyFailed'), copied)
++}
++
+ /**
+  * Register native opening, original-path reveal, and URL actions.
+  * @param ctx - declared plugin dependencies.
+@@ -57,13 +69,10 @@ export function registerContextMenus(
+   report: OpenInAppToastSource['report'],
+ ): void {
+   const fileManager = () => t(directories.apps.getSnapshot()?.includes('finder') ? 'menu.finder' : 'menu.reveal')
+-  const open = async (path: string, action: 'open' | 'reveal', application?: string): Promise<void> => {
++  const open = async (path: string, action: OpenInAppPathAction, application?: string): Promise<void> => {
+     report(await paths.openPath(path, action, application))
+   }
+-  const copy = async (text: string): Promise<void> => {
+-    const copied = await writeClipboard(text)
+-    ctx.contextMenus.notify(t(copied ? 'menu.copied' : 'menu.copyFailed'), copied)
+-  }
++  const copy = (text: string) => copyWithFeedback(ctx, t, text)
+   // A remote target already names an absolute path; the Session's listed directory is local.
+   const requestedPath = (sessionId: SessionId, hostId: string | undefined, path: string): string => hostId === undefined
+     ? resolveWorkspacePath(listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId), path)
+@@ -85,18 +94,28 @@ export function registerContextMenus(
        return undefined
      }
    }
@@ -75,6 +132,138 @@ index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..e0e41e2f0d9b647984194b11d870544f
      },
    }), 'open-in-app: Workspace context menu')
    ctx.effect(() => ctx.contextMenus.register({
+@@ -115,20 +134,18 @@ export function registerContextMenus(
+       ]
+     },
+   }), 'open-in-app: directory context menu')
+-  const fileMenu = (target: ContextMenuTargetMap['file'], absolutePath: string | undefined): MenuAction[] => {
++  const fileMenu = (target: ContextMenuTargetMap['file'], absolutePath: string | undefined, file?: WorkspaceFileTarget): MenuAction[] => {
+     const { sessionId, path, hostId, line } = target
+     const isLocal = hostId === undefined
+     const available = absolutePath !== undefined
+-    const desktop = isLocal && paths.desktop.getSnapshot() === true && available
+-    // Undefined until the Host first answers for this file type; the row then opens through the association.
+-    const apps = desktop ? paths.cachedApplications(absolutePath) : []
+-    const application = apps?.find(app => app.default)
+-    const openApplication = absolutePath === undefined || !desktop ? undefined
+-      : application !== undefined ? () => open(absolutePath, 'open', application.id)
+-        : apps === undefined ? () => open(absolutePath, 'open') : undefined
++    const desktop = paths.desktop.getSnapshot() === true && file !== undefined
++    const reveal = desktop && file.reveal
++    const choice = desktop ? file.open : 'none'
++    const apps = choice === 'association' && absolutePath !== undefined ? paths.cachedApplications(absolutePath) : undefined
++    const application = apps?.find(app => app.default) ?? apps?.[0]
+     // The menu names a host, not the pane it was raised in: a floating pane is never a docked landing place.
+     const openIn = (destination: 'sidebar' | 'float') => () => {
+-      ctx.sidebarRight.openResourceIn(sessionId, sessionFileAddress(sessionId, requestedPath(sessionId, hostId, path), hostId), {
++      ctx.sidebarRight.openResourceIn(sessionId, sessionFileAddress(sessionId, absolutePath ?? path, hostId), {
+         destination, ...(line === undefined ? {} : { params: { line } }),
+       })
+     }
+@@ -137,25 +154,28 @@ export function registerContextMenus(
+       { id: 'float', icon: { key: 'open-in-app.float' }, label: t('menu.openInFloat'), disabled: !available, run: openIn('float') },
+     ]
+     if (isLocal) {
+-      items.push(
+-        { id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: !desktop,
+-          ...absolutePath === undefined ? {} : { run: () => open(absolutePath, 'reveal') } },
+-        { id: 'open', label: application ? t('open.title', { app: application.name }) : t('menu.defaultApp'),
++      items.push({ id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: !reveal,
++        ...reveal ? { run: () => open(file.absolutePath, 'reveal') } : {} })
++      if (file && (choice === 'launch' || choice === 'system')) {
++        items.push({ id: 'open', icon: { key: 'open-in-app.application' }, disabled: false,
++          label: t(choice === 'launch' ? 'path.launch' : 'path.open'), run: () => open(file.absolutePath, choice) })
++      } else if (file === undefined || file.kind === 'file') {
++        items.push({ id: 'open', label: application ? t('open.title', { app: application.name }) : t('menu.defaultApp'),
+           icon: { key: 'open-in-app.application', ...application?.icon ? { src: application.icon } : {} },
+-          disabled: openApplication === undefined, ...openApplication === undefined ? {} : { run: openApplication } },
+-      )
++          disabled: application === undefined, ...application && file ? { run: () => open(file.absolutePath, 'open', application.id) } : {} })
++      }
+     }
+     items.push({ id: 'copyPath', icon: { key: 'open-in-app.copy' }, label: t('menu.copyPath'),
+       run: () => copy(absolutePath ?? requestedPath(sessionId, hostId, path)) })
+     return items
+   }
+-  // The Host path from each file target's latest successful stat and the answer its menu showed, shared by menus open
+-  // on one target object at once. A stat clears it while running; answers arriving meanwhile need no re-resolution, as
+-  // that stat's resolution reads the newest answers.
++  // The Host path from each file target's latest successful inspection and the answer its menu showed, shared by menus open
++  // on one target object at once. An inspection clears it while running; answers arriving meanwhile need no re-resolution, as
++  // that inspection's resolution reads the newest answers.
+   const verified = new WeakMap<ContextMenuTargetMap['file'], Verification>()
+   // The target whose changed association answer is being applied; only that re-resolution reuses the verified path,
+-  // so every opening runs its own stat. The in-place update relies on the registry re-resolving synchronously from
+-  // the notification, without which the menu stats again, and on a synchronous resolution replacing rows without
++  // so every opening runs its own inspection. The in-place update relies on the registry re-resolving synchronously from
++  // the notification, without which the menu inspects again, and on a synchronous resolution replacing rows without
+   // clearing them first, without which the rows flicker.
+   let answering: ContextMenuTargetMap['file'] | undefined
+   ctx.effect(() => ctx.contextMenus.register({
+@@ -163,12 +183,12 @@ export function registerContextMenus(
+     observe: target => [{
+       getSnapshot: paths.associations.getSnapshot.bind(paths.associations),
+       subscribe: (listener: () => void) => {
+-        // The answer this subscription last applied for a verification; answers for other file types leave it unchanged.
++        // The answer this subscription last applied for a verification; answers for other paths leave it unchanged.
+         let applied: { readonly verification: Verification; readonly applications: Applications | undefined } | undefined
+         return paths.associations.subscribe(() => {
+           const verification = verified.get(target)
+           if (verification === undefined) return
+-          const applications = paths.cachedApplications(verification.absolutePath)
++          const applications = paths.cachedApplications(verification.file.absolutePath)
+           const current = applied?.verification === verification ? applied.applications : verification.shown
+           if (applications === current) return
+           applied = { verification, applications }
+@@ -179,25 +199,33 @@ export function registerContextMenus(
+     }],
+     resolve: (target, signal) => {
+       const reused = answering === target ? verified.get(target) : undefined
+-      if (reused !== undefined) return fileMenu(target, reused.absolutePath)
++      if (reused !== undefined) return fileMenu(target, reused.file.absolutePath, reused.file)
+       verified.delete(target)
+       return (async () => {
+-        const isLocal = target.hostId === undefined
+-        if (isLocal) await paths.load()
+-        const absolutePath = await resolvePath(target.sessionId, target.hostId, target.path, signal)
++        const { sessionId, hostId, path } = target
++        if (hostId !== undefined) {
++          return fileMenu(target, await resolvePath(sessionId, hostId, path, signal))
++        }
++        const location = { path: requestedPath(sessionId, hostId, path) }
++        let file: WorkspaceFileTarget
++        try {
++          const result = await ctx.remote.workspaceFiles.inspect(sessionId, location, signal)
++          signal.throwIfAborted()
++          if (!result.ok) return fileMenu(target, undefined)
++          file = result.value
++        } catch (_unavailable) {
++          signal.throwIfAborted()
++          return fileMenu(target, undefined)
++        }
++        await paths.load()
+         signal.throwIfAborted()
+-        if (absolutePath === undefined) return fileMenu(target, undefined)
+-        if (isLocal && paths.desktop.getSnapshot() === true) {
+-          // Every opening re-queries so a changed association reaches this menu; a type's first opening waits for it briefly.
+-          const unanswered = paths.cachedApplications(absolutePath) === undefined
+-          const refreshed = paths.refreshApplications(absolutePath)
+-          if (unanswered) {
+-            await settleWithin(refreshed, FIRST_ANSWER_WAIT_MS, signal)
+-            signal.throwIfAborted()
+-          }
++        const { absolutePath } = file
++        if (file.open === 'association' && paths.desktop.getSnapshot() === true) {
++          await settleWithin(paths.refreshApplications(absolutePath), FIRST_ANSWER_WAIT_MS, signal)
++          signal.throwIfAborted()
++          verified.set(target, { file, shown: paths.cachedApplications(absolutePath) })
+         }
+-        verified.set(target, { absolutePath, shown: isLocal ? paths.cachedApplications(absolutePath) : undefined })
+-        return fileMenu(target, absolutePath)
++        return fileMenu(target, absolutePath, file)
+       })()
+     },
+   }), 'open-in-app: file context menu')
 diff --git a/packages/client/ui-open-in-app/src/client/controller.ts b/packages/client/ui-open-in-app/src/client/controller.ts
 index 9d2eba76cebae8d174a42e0027aded7fa312769b..e05dd298b6ff84d6287412a66d85796f1362f025 100644
 --- a/packages/client/ui-open-in-app/src/client/controller.ts
@@ -217,9 +406,17 @@ index 9d2eba76cebae8d174a42e0027aded7fa312769b..e05dd298b6ff84d6287412a66d85796f
  
    /**
 diff --git a/packages/client/ui-open-in-app/src/client/index.ts b/packages/client/ui-open-in-app/src/client/index.ts
-index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..ec22e96db98aa9acbc038cb4ecd23e99427ad570 100644
+index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..fcb927c2b8413669477f4385fd9c0f82775a97d8 100644
 --- a/packages/client/ui-open-in-app/src/client/index.ts
 +++ b/packages/client/ui-open-in-app/src/client/index.ts
+@@ -1,6 +1,6 @@
+ import { listedWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+ import { IconFolderOpenOutlineRegular, IconCopyOutlineRegular, IconPanelLeftOutlineRegular, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+-import { ContextMenuApplicationIcon, registerContextMenus } from './context-menus.tsx'
++import { ContextMenuApplicationIcon, copyWithFeedback, registerContextMenus } from './context-menus.tsx'
+ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
+ /**
+  * Shared native opening controls for workspace directories, document previews,
 @@ -20,8 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
  import type {} from '@deepseek-ai/dsh-api-gateway/client'
  import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -284,6 +481,19 @@ index 09f7fac0f704a14b08e065e52c25bfcc38daf44b..ec22e96db98aa9acbc038cb4ecd23e99
    })
    ctx.slots.inject('sidebar.right.tab.files.actions', () => ctx.slots.register({
      name: 'sidebar.right.tab.files.actions',
+@@ -136,7 +146,11 @@ export function apply(ctx: ClientContext): void {
+     name: 'sidebar.right.tab.document.unpreviewable',
+     id: 'open-in-app',
+     locale: NS,
+-    inject: pathInjected,
++    inject: () => ({
++      ...pathInjected(),
++      hooks: { openInAppDesktop: paths.desktop, openInAppApps: controller.apps },
++      copyPath: (path: string) => copyWithFeedback(ctx, t, path),
++    }),
+   }, OpenPathEmptyAction))
+   const routeInjected = (): OpenTargetReporter => ({ report: announcement.report })
+   ctx.slots.inject('deliverables.file.actions', () => ctx.slots.register({
 diff --git a/packages/client/ui-open-in-app/src/client/session-open-with.ts b/packages/client/ui-open-in-app/src/client/session-open-with.ts
 index 52c303be44ab05ef843d58eb4aaa9347b27ca630..143ef806901f4ddff5142f134e9d3d800d9b3550 100644
 --- a/packages/client/ui-open-in-app/src/client/session-open-with.ts

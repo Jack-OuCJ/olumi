@@ -371,6 +371,22 @@
       "to": "docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-websocket-error/guide.zh.md"
     },
     {
+      "from": "modules/file-preview/target.ts",
+      "to": "packages/api/workspace-files/src/target.ts"
+    },
+    {
+      "from": "tests/regression/packages/api/workspace-files/tests/target.host.spec.ts",
+      "to": "packages/api/workspace-files/tests/target.host.spec.ts"
+    },
+    {
+      "from": "modules/file-preview/OpenPathEmptyAction.module.css",
+      "to": "packages/client/ui-open-in-app/src/client/OpenPathEmptyAction.module.css"
+    },
+    {
+      "from": "modules/file-preview/FileTarget.tsx",
+      "to": "packages/client/ui-sidebar-documentpreview/src/client/FileTarget.tsx"
+    },
+    {
       "from": "modules/models/authorization-stream.ts",
       "to": "packages/api/settings-controller/src/authorization-stream.ts"
     },
@@ -1035,6 +1051,17 @@
       "retire": "官方支持按工作区保存偏好",
       "files": 5,
       "dependsOn": []
+    },
+    {
+      "id": "file-preview",
+      "patch": "engine/patches/file-preview.patch",
+      "purpose": "会话文件目标检查、桌面交接及信息预览；现有扩展点不提供目录和二进制的安全操作判断",
+      "test": "workspace-files, ui-open-in-app, ui-sidebar-documentpreview, document-preview.e2e",
+      "retire": "上游支持按目标类型独立验证预览、定位和打开",
+      "files": 36,
+      "dependsOn": [
+        "preferences"
+      ]
     },
     {
       "id": "input",

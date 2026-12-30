@@ -1,0 +1,2485 @@
+diff --git a/apps/web/tests/document-preview.e2e.ts b/apps/web/tests/document-preview.e2e.ts
+index 818596f59a33d869a1ead55694c3403548cf9bfc..0082661520777d247fa754abb82406fb2fb35d61 100644
+--- a/apps/web/tests/document-preview.e2e.ts
++++ b/apps/web/tests/document-preview.e2e.ts
+@@ -731,6 +731,7 @@ else process.exit(1);
+       writeFile(join(cwd, 'table.tsv'), '00123\t"中文\t字段"\t=SUM(1,2)\n2024-03-01\t\tTRUE'),
+       ...['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].map(extension => writeFile(join(cwd, `unavailable.${extension}`), Buffer.from('PK\u0003\u0004OFFICE_BINARY_PREVIEW'))),
+       writeFile(join(cwd, 'clip.mp4'), Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70])),
++      writeFile(join(cwd, 'program.png'), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0])),
+     ])
+ 
+     const column = page.locator('[data-rightbar-col]')
+@@ -1544,51 +1545,51 @@ else process.exit(1);
+     await column.locator('[data-files-entry="file"]').getByRole('button', { name: 'clip.mp4', exact: true }).click()
+     const unsupported = column.locator('[data-textpreview-state="unsupported"]')
+     await unsupported.waitFor({ timeout: 15_000 })
+-    const unsupportedLine = await unsupported.locator('[data-textpreview-unsupported] p').innerText()
++    const unsupportedLine = await unsupported.locator('[data-textpreview-unsupported] p[aria-live]').innerText()
+     expect(unsupportedLine).toContain('Preview is not available for this file type yet.')
+     expect(await unsupported.locator('[data-textpreview-path]').innerText()).toContain('clip.mp4')
+     expect(await unsupported.locator('[data-document-viewer-menu]').count()).toBe(0)
+-    expect(await unsupported.locator('[data-textpreview-tool="reload"]').count()).toBe(0)
+-    // The default-application controls land once the Host answered the pinned desktop read.
+-    const headerOpen = unsupported.locator('[data-open-path-open]')
+-    await headerOpen.waitFor({ timeout: 15_000 })
++    expect(await unsupported.locator('[data-textpreview-tool="reload"]').count()).toBe(1)
++    const copyPath = unsupported.getByRole('button', { name: 'Copy file path' })
++    await copyPath.waitFor({ timeout: 15_000 })
++    expect(await unsupported.locator('[data-open-path-open]').count()).toBe(0)
+     const emptyOpen = unsupported.locator('[data-textpreview-unsupported] [data-open-path-unpreviewable]')
+-    await emptyOpen.waitFor({ timeout: 15_000 })
+     const prominent = unsupported.locator('[data-open-target="file"][data-size="large"]')
+-    expect((await prominent.boundingBox())?.height).toBe(36)
+-    expect((await unsupported.locator('[data-open-path]').boundingBox())?.height).toBe(24)
+     await successShot(page, 'unsupported')
+     sections.push([
+       '## Unviewable binary', '',
+       '- State: unsupported',
+       `- Line: ${unsupportedLine.trim()}`,
+-      `- Header control has no text: ${String(await headerOpen.innerText() === '')}`,
+-      `- Empty-state control has text: ${String((await emptyOpen.innerText()).length > 0)}`,
++      `- Copy action: ${await copyPath.innerText()}`,
++      `- Size: ${await unsupported.locator('dd').first().innerText()}`,
+     ].join('\n'))
+     if (STUB_OPENER) {
+-      // Real Host gestures against the stubbed opener: default application from the empty state, reveal from the header menu.
++      // Only explicit gestures reach the stubbed desktop opener.
+       const clip = join(cwd, 'clip.mp4')
++      await emptyOpen.waitFor({ timeout: 15_000 })
++      expect((await prominent.boundingBox())?.height).toBe(36)
++      expect(await opened()).toEqual([])
+       await emptyOpen.click()
+       await expect.poll(async () => (await opened()).length, { timeout: 15_000 }).toBe(1)
+-      await unsupported.locator('[data-open-path-more]').click()
+-      await page.getByRole('menuitem', { name: /^Show file location/ }).click()
++      await unsupported.getByRole('button', { name: /^Show in (folder|Finder)/ }).click()
+       await expect.poll(async () => (await opened()).length, { timeout: 15_000 }).toBe(2)
+       const gestures = await opened()
+-      expect(gestures[0]?.action).toBe('open')
+-      expect([clip, cwd]).toContain(gestures[0]?.path)
++      expect(gestures[0]).toEqual({ path: clip, action: 'application' })
++      expect((await launched())[0]?.app).toBe(launchTarget)
+       expect(gestures[1]?.action).toBe('reveal')
+       expect([clip, cwd]).toContain(gestures[1]?.path)
+       if (STUB_OPENER) {
+-        await expect.poll(() => headerOpen.locator('img').count()).toBe(1)
++        await expect.poll(() => emptyOpen.locator('img').count()).toBe(1)
+         await prominent.getByRole('button', { name: 'More ways to open' }).click()
+         await page.getByRole('menuitem', { name: 'Test Player (default)', exact: true }).waitFor()
+         await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'applications.expected.md'), await page.getByRole('menu').ariaSnapshot(), MODE)
+         await page.getByRole('menuitem', { name: 'Other Player', exact: true }).click()
+         await expect.poll(async () => (await opened()).length).toBe(3)
+         expect((await opened())[2]).toEqual({ path: clip, action: 'application' })
+-        await headerOpen.click()
++        await emptyOpen.click()
+         await expect.poll(async () => (await opened()).length).toBe(4)
+-        expect((await opened())[3]).toEqual({ path: clip, action: 'open' })
++        expect((await opened())[3]).toEqual({ path: clip, action: 'application' })
++        expect((await launched()).at(-1)?.app).toBe(launchTarget)
+         // The reported defect: the Shell lists applications but marks none as the OS default.
+         // Clear the OS default marker for this platform: LaunchServices reports it inside the
+         // catalog on macOS, while `gio mime` owns it on Linux.
+@@ -1608,7 +1609,7 @@ else process.exit(1);
+         await page.getByRole('menuitem', { name: 'Test Player (default)', exact: true }).waitFor()
+         await page.keyboard.press('Escape')
+         expect(await emptyOpen.innerText()).toBe('Open')
+-        expect(await headerOpen.getAttribute('aria-label')).toBe('Open in Test Player')
++        expect(await unsupported.locator('[data-open-path-open]').count()).toBe(0)
+         await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'applications-no-default.expected.md'), await prominent.ariaSnapshot(), MODE)
+         const gesturesBefore = (await opened()).length
+         const launchesBefore = (await launched()).length
+@@ -1626,6 +1627,25 @@ else process.exit(1);
+         await expect.poll(async () => (await opened()).length).toBe(gesturesBefore + 2)
+         expect((await opened()).at(-1)).toEqual({ path: clip, action: 'application' })
+       }
++      const count = (await opened()).length
++      await openPreviewFile(column, filesTab, preview, 'program.png')
++      const info = column.locator('[data-textpreview-state="information"]')
++      await info.getByText('Executable file', { exact: true }).waitFor()
++      await info.getByRole('button', { name: /^Show in (folder|Finder)/ }).waitFor()
++      expect(await info.locator('[data-open-target]').count()).toBe(0)
++      const copied = page.getByRole('alert').filter({ hasText: 'Copied' })
++      await info.getByRole('button', { name: 'Copy file path' }).press('Enter')
++      await copied.waitFor()
++      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(join(cwd, 'program.png'))
++      await copied.waitFor({ state: 'hidden' })
++      await info.locator('[data-textpreview-path]').click({ button: 'right' })
++      const menu = page.getByRole('menu')
++      await menu.getByRole('menuitem', { name: 'Copy file path' }).waitFor()
++      expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual([
++        'Open in sidebar', 'Open in floating panel', expect.stringMatching(/^Show in (folder|Finder)/), 'Copy file path',
++      ])
++      await page.keyboard.press('Escape')
++      expect(await opened()).toHaveLength(count)
+       // Gesture facts stay out of the golden: the stub does not run on Windows.
+       expect(await page.getByRole('alert').count()).toBe(0)
+     }
+diff --git a/packages/api/workspace-files/src/desktop-files.ts b/packages/api/workspace-files/src/desktop-files.ts
+index 65a273c28eacea36798b12fd1e800a2653481eab..ff965d87304fceebdb2dd82fbfbd11bb0620ca76 100644
+--- a/packages/api/workspace-files/src/desktop-files.ts
++++ b/packages/api/workspace-files/src/desktop-files.ts
+@@ -1,12 +1,16 @@
+ /** Native desktop file operations after verification through the Host filesystem. */
+ import { hostname } from 'node:os'
+-import { resolve } from 'node:path'
++import { isAbsolute, resolve } from 'node:path'
+ import type { Context } from '@deepseek-ai/cordis'
+ import type {} from '@deepseek-ai/dsh-fs'
+-import { canOpenNativePath, nativeFileManager, nativeFileApplications, openNativeFileApplication, openNativeAssociatedPath, revealNativePath } from '@deepseek-ai/dsh-native-command'
++import {
++  canOpenNativePath, isDocumentApplication, nativeFileManager, nativeFileApplications,
++  openNativeFileApplication, openNativeAssociatedPath, revealNativePath,
++} from '@deepseek-ai/dsh-native-command'
+ import type { NativeFileApplication } from '@deepseek-ai/dsh-native-command/types'
+ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+-import type { DesktopFileOpenRequest, DesktopFileOpenValue } from './types.ts'
++import { inspectTarget } from './target.ts'
++import type { DesktopFileOpenRequest, DesktopFileOpenValue, WorkspaceLocation } from './types.ts'
+ 
+ declare module '@deepseek-ai/cordis' {
+   interface Context {
+@@ -85,10 +89,32 @@ export class DesktopFiles extends TypertRemoteService {
+     signal: AbortSignal,
+   ): Promise<DesktopFileOpenValue> {
+     try {
+-      const path = await this.verifyDesktopPath(request.path, signal)
+-      if (request.action === 'reveal') await this.revealPath(path, signal)
+-      else if (request.application !== undefined) await this.openFileApplication(path, request.application, signal)
+-      else await this.openPath(path, signal)
++      if (!this.hostDesktop().available) throw new RemoteError('gateway/bad-request', 'Host desktop unavailable', {})
++      const target = await this.verifyDesktopPath(request, signal)
++      const path = target.absolutePath
++      signal.throwIfAborted()
++      if (request.action === 'reveal') {
++        await this.revealPath(path, signal)
++      } else if ((request.action === 'launch' || request.action === 'system')
++        && request.action === target.open && request.application === undefined) {
++        await this.openPath(path, signal)
++      } else if (request.action === undefined && target.open === 'association') {
++        const apps = await this.handlers(path, signal)
++        const app = apps.find(item => request.application === undefined ? item.default : item.id === request.application)
++        if (!app || (await this.verifyDesktopPath({ path }, signal)).open !== 'association') {
++          throw new RemoteError('gateway/bad-request', 'No available application for this path', {})
++        }
++        signal.throwIfAborted()
++        await this.openFileApplication(path, app.id, signal, {
++          beforeHandoff: async () => {
++            if ((await this.verifyDesktopPath({ path }, signal)).open !== 'association') {
++              throw new RemoteError('gateway/bad-request', 'Target changed during application lookup', {})
++            }
++          },
++        })
++      } else {
++        throw new RemoteError('gateway/bad-request', 'Action not permitted for this target', {})
++      }
+       return { opened: true }
+     } catch (error: unknown) {
+       if (signal.aborted) throw new RemoteError('gateway/cancelled', 'path open was aborted', {})
+@@ -111,12 +137,13 @@ export class DesktopFiles extends TypertRemoteService {
+    */
+   @Remote
+   async applications(
+-    request: { readonly path: string }, signal: AbortSignal,
++    request: WorkspaceLocation, signal: AbortSignal,
+   ): Promise<readonly NativeFileApplication[]> {
+-    if (!this.canOpenPath()) return []
++    if (!this.hostDesktop().available) return []
+     try {
+-      const path = await this.verifyDesktopPath(request.path, signal)
+-      return await this.fileApplications(path, signal)
++      const target = await this.verifyDesktopPath(request, signal)
++      if (target.open !== 'association') return []
++      return await this.handlers(target.absolutePath, signal)
+     } catch (error: unknown) {
+       if (signal.aborted) throw new RemoteError('gateway/cancelled', 'application query was aborted', {})
+       if (error instanceof RemoteError) throw error
+@@ -124,16 +151,19 @@ export class DesktopFiles extends TypertRemoteService {
+     }
+   }
+ 
+-  private async verifyDesktopPath(path: string, signal: AbortSignal): Promise<string> {
+-    if (path.length === 0) throw new RemoteError('gateway/bad-request', 'A non-empty file path is required', {})
++  private async handlers(path: string, signal: AbortSignal) {
++    const apps = await this.fileApplications(path, signal)
+     signal.throwIfAborted()
+-    const hostPath = resolve(path)
+-    const { fs } = this.ctx
+-    const mapped = fs.processPathFromHostPath(hostPath)
+-    if (mapped === undefined || fs.processPath(await fs.resolve(mapped, { signal })) !== hostPath) {
+-      throw new RemoteError('gateway/bad-request', 'Path has no verified Host path', {})
++    return apps.filter(isDocumentApplication)
++  }
++
++  private async verifyDesktopPath({ path, hostId }: WorkspaceLocation, signal: AbortSignal) {
++    if (hostId !== undefined) {
++      throw new RemoteError('workspace-file/host-not-authorized', 'Desktop actions require a local path', { host: hostId })
+     }
+-    signal.throwIfAborted()
+-    return hostPath
++    if (!path || path.includes('\0') || /^[a-z][a-z\d+.-]*:\/\//iu.test(path)) {
++      throw new RemoteError('gateway/bad-request', 'A local file path is required', {})
++    }
++    return inspectTarget(this.ctx.fs, { path: isAbsolute(path) ? path : resolve(path) }, true, signal)
+   }
+ }
+diff --git a/packages/api/workspace-files/src/index.ts b/packages/api/workspace-files/src/index.ts
+index d203e574d7e34f39ff3d9f4c23e887e13267ebdb..aab0fb7910f308951701a7f894e619a81060ed53 100644
+--- a/packages/api/workspace-files/src/index.ts
++++ b/packages/api/workspace-files/src/index.ts
+@@ -21,6 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import { Remote, RemoteError, TypertRemoteService, type TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
+ import { WorkspaceChangeFeed } from './changes.ts'
+ import { DesktopFiles } from './desktop-files.ts'
++import { inspectTarget } from './target.ts'
+ import {
+   authorizeLocation, NUL, resolveWorkspaceFileScope,
+   type WorkspaceFileHost, type WorkspaceFileScope,
+@@ -39,9 +40,11 @@ import type {
+   WorkspaceFileSearchRequest,
+   WorkspaceFileSearchResult,
+   WorkspaceFileStat,
++  WorkspaceFileTarget,
+   WorkspaceFileText,
+   WorkspaceFileWatchFrame,
+   WorkspaceLocation,
++  WorkspaceTargetLocation,
+ } from './types.ts'
+ 
+ export type * from './types.ts'
+@@ -343,6 +346,28 @@ export class WorkspaceFiles extends TypertRemoteService {
+     })
+   }
+ 
++  /**
++   * Inspect a local entry without listing its children or asking the desktop to open it.
++   * @param workspaceFileScope - Session roots resolved at the lookup gate.
++   * @param location - absolute local path and optional display details.
++   * @param signal - caller cancellation.
++   * @returns current metadata and available desktop actions.
++   */
++  @Remote
++  async inspect(
++    workspaceFileScope: WorkspaceFileScope,
++    location: WorkspaceTargetLocation,
++    signal: AbortSignal,
++  ): Promise<WorkspaceFileTarget> {
++    const host = authorizeLocation(workspaceFileScope, location)
++    if (host.kind !== 'local') {
++      throw new RemoteError('workspace-file/host-not-authorized', 'Inspection requires a local path', { host: host.id })
++    }
++    const desktop = this.ctx.get('desktopFiles')?.hostDesktop().available === true
++    const roots = workspaceFileScope.roots.filter(root => root.host.kind === 'local').map(root => root.rootDir)
++    return inspectTarget(this.ctx.fs, location, desktop, signal, roots)
++  }
++
+   /**
+    * Watch one file or a directory's direct entries on an authorized host.
+    * Files use the backend's read authority; a directory passes the same workspace containment check as `list`.
+diff --git a/packages/api/workspace-files/src/types.ts b/packages/api/workspace-files/src/types.ts
+index 508ad38b643d81a43282311fac9ccc928a53bffd..c7ae1ace664a54e32b7350cc1962337b5329ad17 100644
+--- a/packages/api/workspace-files/src/types.ts
++++ b/packages/api/workspace-files/src/types.ts
+@@ -18,6 +18,27 @@ export interface WorkspaceLocation {
+   readonly path: string
+ }
+ 
++/** Local inspection options. Omit details for menu and action checks. */
++export interface WorkspaceTargetLocation extends WorkspaceLocation {
++  /** Include optional application artwork and display metadata. */
++  readonly details?: boolean
++}
++
++/** A local observation, not authorization to open the target later. */
++export interface WorkspaceFileTarget {
++  readonly absolutePath: string
++  readonly kind: 'application' | 'executable' | 'diskImage' | 'installer' | 'file' | 'directory'
++  /** Association requires a further query for a safe registered handler. */
++  readonly open: 'launch' | 'system' | 'association' | 'none'
++  readonly reveal: boolean
++  readonly bytes?: number
++  readonly architecture?: string
++  readonly version?: string
++  /** PNG data URL. */
++  readonly icon?: string
++  readonly name?: string
++}
++
+ /** Identity and freshness of one workspace file, without its content. */
+ export interface WorkspaceFileStat {
+   /**
+@@ -212,6 +233,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+     'workspace-file/host-not-authorized': { readonly host?: string }
+     /** No entry exists at that path inside the workspace. */
+     'workspace-file/not-found': { readonly path: string }
++    /** Local inspection could not establish safe access to the target. */
++    'workspace-file/permission-denied': { readonly path: string }
+     /**
+      * The directory listing or watch path resolves outside the Session's
+      * workspace root, and the path the backend resolved does not descend from that root.
+@@ -236,8 +259,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+ 
+ /** Request to open or reveal one Host path on the Host desktop. */
+ export interface DesktopFileOpenRequest {
+-  /** File-manager navigation when requested; omission uses the default application. */
+-  readonly action?: 'reveal'
++  /** Explicit remote hosts are rejected, never interpreted as local paths. */
++  readonly hostId?: string
++  /** File-manager navigation, application launch or installer handoff; omit for ordinary associations. */
++  readonly action?: 'reveal' | 'launch' | 'system'
+   /** Registered application identifier; ignored for reveal. Omission preserves the operating system default. */
+   readonly application?: string
+   /** Host filesystem path; Session-aware callers resolve workspace-relative paths first. */
+diff --git a/packages/api/workspace-files/tests/desktop-files.host.spec.ts b/packages/api/workspace-files/tests/desktop-files.host.spec.ts
+index f902a8dca5baa752ba7bdad82e15961564c97ae9..eafb04c1cb392346ce7862b71844769f9221a2c7 100644
+--- a/packages/api/workspace-files/tests/desktop-files.host.spec.ts
++++ b/packages/api/workspace-files/tests/desktop-files.host.spec.ts
+@@ -1,4 +1,4 @@
+-import { resolve } from 'node:path'
++import { relative } from 'node:path'
+ import * as nativeCommand from '@deepseek-ai/dsh-native-command'
+ import { Context } from '@deepseek-ai/cordis'
+ import FsLocal from '@deepseek-ai/dsh-fs-local'
+@@ -15,6 +15,9 @@ async function context(): Promise<Context> {
+ 
+ type TestOptions = DesktopFileIntegrations & { readonly nativeOpen?: boolean }
+ 
++const path = import.meta.filename
++const editor = { id: '/Applications/Editor.app', name: 'Editor', default: true, icon: null }
++
+ function createDesktopFiles(ctx: Context, options: TestOptions) {
+   return new DesktopFiles(ctx, options, options)
+ }
+@@ -62,27 +65,23 @@ describe('desktopFiles/open', () => {
+ 
+   it('hands a Client-resolved workspace path to the Host opener unchanged', async () => {
+     const ctx = await context()
+-    const openPath = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve())
+-    const remote = createDesktopRemote(ctx, {
+-      openPath,
+-    })
++    const openFileApplication = vi.fn(async () => {})
++    const remote = createDesktopRemote(ctx, { nativeOpen: true, fileApplications: async () => [editor], openFileApplication })
+     const signal = new AbortController().signal
+ 
+-    await expect(remote.open({ path: '/workspace/project/src/a.ts' }, signal))
++    await expect(remote.open({ path }, signal))
+       .resolves.toEqual({ ok: true, value: { opened: true } })
+-    expect(openPath).toHaveBeenCalledWith(resolve('/workspace/project/src/a.ts'), signal)
++    expect(openFileApplication).toHaveBeenCalledWith(path, editor.id, signal, expect.any(Object))
+   })
+ 
+   it('normalizes relative and absolute Host-resolvable paths', async () => {
+     const ctx = await context()
+-    const openPath = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve())
+-    const remote = createDesktopRemote(ctx, {
+-      openPath,
+-    })
++    const openFileApplication = vi.fn(async (_path: string) => {})
++    const remote = createDesktopRemote(ctx, { nativeOpen: true, fileApplications: async () => [editor], openFileApplication })
+ 
+-    await remote.open({ path: '/workspace/result.html' })
+-    await remote.open({ path: 'result.html' })
+-    expect(openPath.mock.calls.map(call => call[0])).toEqual([resolve('/workspace/result.html'), resolve('result.html')])
++    await remote.open({ path })
++    await remote.open({ path: relative(process.cwd(), path) })
++    expect(openFileApplication.mock.calls.map(call => call[0])).toEqual([path, path])
+   })
+ 
+   it('rejects empty paths before opening anything', async () => {
+@@ -99,13 +98,13 @@ describe('desktopFiles/open', () => {
+ 
+   it('preserves native opener failure and cancellation results', async () => {
+     const ctx = await context()
+-    const openPath = vi.fn((_path: string, _signal: AbortSignal) =>
++    const openFileApplication = vi.fn(() =>
+       Promise.reject(new Error('Command failed: powershell.exe -EncodedCommand private-script-text')))
+     const remote = createDesktopRemote(ctx, {
+-      openPath,
++      nativeOpen: true, fileApplications: async () => [editor], openFileApplication,
+     })
+ 
+-    await expect(remote.open({ path: 'result.html' }))
++    await expect(remote.open({ path }))
+       .resolves.toMatchObject({
+         ok: false,
+         error: { code: 'gateway/internal', message: 'path open failed' },
+@@ -113,27 +112,27 @@ describe('desktopFiles/open', () => {
+ 
+     const aborted = new AbortController()
+     aborted.abort(new Error('gateway/cancelled'))
+-    await expect(remote.open({ path: 'result.html' }, aborted.signal))
++    await expect(remote.open({ path }, aborted.signal))
+       .resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
+   })
+ 
+   it('classifies opener cancellation and non-Error failures', async () => {
+     const ctx = await context()
+     const aborted = new AbortController()
+-    const openPath = vi.fn()
++    const openFileApplication = vi.fn()
+       .mockImplementationOnce(async () => {
+         aborted.abort(new Error('gateway/cancelled'))
+         throw new Error('opening stopped')
+       })
+       .mockRejectedValueOnce('desktop unavailable')
+     const controller = createDesktopFiles(ctx, {
+-      openPath,
++      nativeOpen: true, fileApplications: async () => [editor], openFileApplication,
+     })
+ 
+-    await expect(controller.open({ path: 'first.html' }, aborted.signal))
++    await expect(controller.open({ path }, aborted.signal))
+       .rejects.toMatchObject({ code: 'gateway/cancelled' })
+     await expect(controller.open({
+-      path: 'second.html',
++      path,
+     }, new AbortController().signal)).rejects.toMatchObject({
+       code: 'gateway/internal', message: 'path open failed',
+     })
+@@ -148,8 +147,8 @@ it('reports Host file-manager metadata and dispatches reveal separately from def
+   try {
+     expect(controller.hostDesktop()).toMatchObject({ available: true, name: expect.any(String) as string })
+     const signal = new AbortController().signal
+-    await controller.open({ path: '/workspace/report.txt', action: 'reveal' }, signal)
+-    expect(revealPath).toHaveBeenCalledWith(resolve('/workspace/report.txt'), signal)
++    await controller.open({ path, action: 'reveal' }, signal)
++    expect(revealPath).toHaveBeenCalledWith(path, signal)
+     expect(openPath).not.toHaveBeenCalled()
+   } finally { await ctx.fiber.dispose() }
+ })
+@@ -163,7 +162,8 @@ it('uses the native reveal adapter without a test override and respects unsuppor
+       nativeOpen: true,
+     })
+     expect(controller.hostDesktop()).toMatchObject({ available: false, fileManager: null })
+-    await controller.open({ path: '/report.txt', action: 'reveal' }, new AbortController().signal)
++    manager.mockRestore()
++    await controller.open({ path, action: 'reveal' }, new AbortController().signal)
+     expect(reveal).toHaveBeenCalledOnce()
+   } finally { manager.mockRestore(); reveal.mockRestore(); await ctx.fiber.dispose() }
+ })
+@@ -188,18 +188,18 @@ it('rejects a filesystem mapping that resolves to another process path', async (
+   const openPath = vi.fn(async () => {})
+   const controller = createDesktopFiles(ctx, { openPath })
+   await expect(controller.open({ path: '/report.html' }, new AbortController().signal))
+-    .rejects.toMatchObject({ code: 'gateway/bad-request', message: 'Path has no verified Host path' })
++    .rejects.toMatchObject({ code: 'workspace-file/permission-denied' })
+   expect(openPath).not.toHaveBeenCalled()
+ })
+ 
+-it('dispatches default-app opening to the association adapter', async () => {
++it('pins the current default application instead of delegating to an unchecked path association', async () => {
+   const ctx = await context()
+-  const open = vi.spyOn(nativeCommand, 'openNativeAssociatedPath').mockResolvedValue(undefined)
++  const open = vi.spyOn(nativeCommand, 'openNativeFileApplication').mockResolvedValue(undefined)
+   onTestFinished(() => { open.mockRestore() })
+-  const controller = createDesktopFiles(ctx, { nativeOpen: true })
++  const controller = createDesktopFiles(ctx, { nativeOpen: true, fileApplications: async () => [editor] })
+   const signal = new AbortController().signal
+-  await controller.open({ path: '/report.html' }, signal)
+-  expect(open).toHaveBeenCalledWith(resolve('/report.html'), signal)
++  await controller.open({ path }, signal)
++  expect(open).toHaveBeenCalledWith(path, editor.id, signal, expect.any(Object))
+ })
+ 
+ it('uses the same path verification for handler queries and explicit application opening', async () => {
+@@ -213,26 +213,59 @@ it('uses the same path verification for handler queries and explicit application
+     openFileApplication,
+   })
+   const signal = new AbortController().signal
+-  expect(await controller.applications({ path: '/file.mp3' }, signal)).toEqual(applications)
+-  await controller.open({ path: '/file.mp3', application: applications[0]!.id }, signal)
+-  expect(openFileApplication).toHaveBeenCalledWith(expect.stringContaining('file.mp3'), applications[0]!.id, signal)
++  expect(await controller.applications({ path }, signal)).toEqual(applications)
++  await controller.open({ path, application: applications[0]!.id }, signal)
++  expect(openFileApplication).toHaveBeenCalledWith(path, applications[0]!.id, signal, expect.any(Object))
+   const mapping = vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
+   onTestFinished(() => { mapping.mockRestore() })
+   await expect(controller.applications({ path: '/remote.mp3' }, signal)).rejects.toThrow('verified Host path')
+   await expect(controller.open({ path: '/remote.mp3', application: applications[0]!.id }, signal)).rejects.toThrow('verified Host path')
+-  expect(fileApplications).toHaveBeenCalledOnce()
++  expect(fileApplications).toHaveBeenCalledTimes(2)
+   expect(openFileApplication).toHaveBeenCalledOnce()
+ })
+ 
+ it('avoids desktop queries when unavailable and rejects an empty query path', async () => {
+   const fileApplications = vi.fn(async () => [])
+-  const unavailable = createDesktopFiles(await context(), { nativeOpen: false, fileApplications })
++  const openPath = vi.fn(async () => {})
++  const unavailable = createDesktopFiles(await context(), { nativeOpen: false, fileApplications, openPath, revealPath: openPath })
+   expect(await unavailable.applications({ path: '/file.mp3' }, new AbortController().signal)).toEqual([])
++  await expect(unavailable.open({ path, action: 'reveal' }, new AbortController().signal)).rejects.toThrow()
++  expect(openPath).not.toHaveBeenCalled()
+   const available = createDesktopFiles(await context(), { nativeOpen: true, fileApplications })
+   await expect(available.applications({ path: '' }, new AbortController().signal)).rejects.toMatchObject({ code: 'gateway/bad-request' })
+   expect(fileApplications).not.toHaveBeenCalled()
+ })
+ 
++it('filters execution handlers and never falls back to an unsafe, absent or stale default', async () => {
++  const terminal = { ...editor, id: '/System/Applications/Utilities/Terminal.app', name: '终端' }
++  const python = { ...editor, id: '/usr/bin/python3', name: 'Python Launcher' }
++  const alternative = { ...editor, default: false }
++  const fileApplications = vi.fn(async () => [terminal, python, alternative])
++  const openPath = vi.fn(async () => {})
++  const desktop = createDesktopFiles(await context(), { fileApplications, openPath, openFileApplication: openPath })
++  const signal = new AbortController().signal
++  await expect(desktop.applications({ path }, signal)).resolves.toEqual([alternative])
++  await expect(desktop.open({ path }, signal)).rejects.toThrow()
++  await expect(desktop.open({ path, application: terminal.id }, signal)).rejects.toThrow()
++  fileApplications.mockResolvedValue([])
++  await expect(desktop.open({ path, application: editor.id }, signal)).rejects.toThrow()
++  await expect(desktop.open({ path }, signal)).rejects.toThrow()
++  expect(openPath).not.toHaveBeenCalled()
++})
++
++it('refuses a remote location even when a local namesake is readable', async () => {
++  const fileApplications = vi.fn(async () => [editor])
++  const openPath = vi.fn(async () => {})
++  const desktop = createDesktopFiles(await context(), { fileApplications, openPath, openFileApplication: openPath, revealPath: openPath })
++  const signal = new AbortController().signal
++  const remote = { path, hostId: 'remote' }
++  await expect(desktop.applications(remote, signal)).rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
++  await expect(desktop.open(remote, signal)).rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
++  await expect(desktop.open({ ...remote, action: 'reveal' }, signal)).rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
++  expect(openPath).not.toHaveBeenCalled()
++  expect(fileApplications).not.toHaveBeenCalled()
++})
++
+ it('returns bounded query failures and classifies cancellation through the Remote', async () => {
+   const lifetime = new AbortController()
+   const fileApplications = vi.fn()
+@@ -242,10 +275,10 @@ it('returns bounded query failures and classifies cancellation through the Remot
+       throw new Error('native query stopped')
+     })
+   const remote = createDesktopRemote(await context(), { nativeOpen: true, fileApplications })
+-  await expect(remote.applications({ path: '/file.mp3' })).resolves.toMatchObject({
++  await expect(remote.applications({ path })).resolves.toMatchObject({
+     ok: false, error: { code: 'gateway/internal', message: 'file application query failed' },
+   })
+-  await expect(remote.applications({ path: '/file.mp3' }, lifetime.signal)).resolves.toMatchObject({
++  await expect(remote.applications({ path }, lifetime.signal)).resolves.toMatchObject({
+     ok: false, error: { code: 'gateway/cancelled' },
+   })
+ })
+diff --git a/packages/api/workspace-files/tests/dual-host-multi-dir.spec.ts b/packages/api/workspace-files/tests/dual-host-multi-dir.spec.ts
+index b7df144b24d21ec2cffea7cf00118e6819a32f64..6bf92911dfb7eb146ffd01682d3eae758f0e7521 100644
+--- a/packages/api/workspace-files/tests/dual-host-multi-dir.spec.ts
++++ b/packages/api/workspace-files/tests/dual-host-multi-dir.spec.ts
+@@ -306,6 +306,12 @@ describe('single Session with dual host (local + dev-01) and multi-dir roots thr
+     expect(webPage).toMatchObject({ ok: true, value: { text: 'REMOTE WEB README', absolutePath: remoteWebReadme } })
+     expect(localStat).toMatchObject({ ok: true, value: { absolutePath: localReadme } })
+     expect(ordersStat).toMatchObject({ ok: true, value: { absolutePath: remoteOrdersReadme } })
++    expect(await rpc.call('/api', 'workspaceFiles/inspect', {
++      args: { workspaceFileScopeId: sessionId, location: { path: localReadme } },
++    })).toMatchObject({ ok: true, value: { kind: 'file', absolutePath: localReadme } })
++    expect(await rpc.call('/api', 'workspaceFiles/inspect', {
++      args: { workspaceFileScopeId: sessionId, location: { hostId: 'dev-01', path: localReadme } },
++    })).toMatchObject({ ok: false, error: { code: 'workspace-file/host-not-authorized' } })
+ 
+     // Relative paths are rejected with gateway/bad-request on single-file RPCs.
+     expect(await rpc.call('/api', 'workspaceFiles/read', {
+@@ -322,6 +328,9 @@ describe('single Session with dual host (local + dev-01) and multi-dir roots thr
+       args: { workspaceFileScopeId: guestGrantedSessionId, location: { path: localReadme }, range: {} },
+     })).toMatchObject({ ok: true, value: { text: 'LOCAL README CONTENT' } })
+     const callsBeforeDeny = lookupCalls
++    expect(await guestRpc.call('/api', 'workspaceFiles/inspect', {
++      args: { workspaceFileScopeId: sessionId, location: { path: localReadme } },
++    })).toMatchObject({ ok: false, error: { code: 'remote-access/denied' } })
+     expect(await guestRpc.call('/api', 'workspaceFiles/read', {
+       args: { workspaceFileScopeId: sessionId, location: { path: localReadme }, range: {} },
+     })).toMatchObject({ ok: false, error: { code: 'remote-access/denied' } })
+diff --git a/packages/api/workspace-files/tests/harness.ts b/packages/api/workspace-files/tests/harness.ts
+index 0b3bbc3afc2cd7883fb89d43574309033863a87f..b4a3cd01dd4b83f45e4bb45460528db8f3ed78d4 100644
+--- a/packages/api/workspace-files/tests/harness.ts
++++ b/packages/api/workspace-files/tests/harness.ts
+@@ -72,6 +72,7 @@ export async function openWorkspace(prefix: string): Promise<Harness> {
+         return service
+       }
+       service = new WorkspaceFiles(ctx, {
++        ...caps?.nativeOpen === undefined ? {} : { nativeOpen: caps.nativeOpen },
+         maxBytes: caps?.maxBytes ?? 1024 * 1024,
+         maxFileBytes: caps?.maxFileBytes ?? 1024 * 1024,
+         maxLines: caps?.maxLines ?? 5000,
+diff --git a/packages/api/workspace-files/tsconfig.host.json b/packages/api/workspace-files/tsconfig.host.json
+index 93d9b3bdb1c2299b76a390c63d522343c8f81e9d..f148d66477c425cd62374c336e708a62b0799e90 100644
+--- a/packages/api/workspace-files/tsconfig.host.json
++++ b/packages/api/workspace-files/tsconfig.host.json
+@@ -7,6 +7,7 @@
+   },
+   "files": [
+     "src/desktop-files.ts",
++    "src/target.ts",
+     "src/index.ts",
+     "src/types.ts",
+     "src/changes.ts",
+diff --git a/packages/client/ui-chat/tests/user-content.client.spec.tsx b/packages/client/ui-chat/tests/user-content.client.spec.tsx
+index af2d2b8afd5dff5e9e9e364f2b1b61aed7b47345..9f7a7cebe5fbc2a39bd49b2b776547cad84e3116 100644
+--- a/packages/client/ui-chat/tests/user-content.client.spec.tsx
++++ b/packages/client/ui-chat/tests/user-content.client.spec.tsx
+@@ -81,7 +81,7 @@ async function bench() {
+     // Every path mention in these units is Host-confirmed; ui-reference owns presence coverage.
+     const keyedHooks = { pathPresence: () => ({ getSnapshot: () => 'present' as const, subscribe: () => () => {} }) }
+     ctx.slots.register({ name: 'conversation.user.text.node', key: 'file', locale: 'reference',
+-      inject: () => ({ openFile, resolveFilePath: (path: string) => path, keyedHooks }) }, FileReference)
++      inject: () => ({ openFile, resolveFileLocation: (path: string) => ({ path }), keyedHooks }) }, FileReference)
+     ctx.slots.register({ name: 'conversation.user.text.node', key: 'folder', inject: () => ({ keyedHooks }) }, FolderReference)
+     ctx.slots.register({ name: 'conversation.user.text.node', key: 'skill', inject: () => ({ openSkill }) }, SkillReference)
+     ctx.slots.inject('conversation.chat.user.images', () => ctx.slots.register({ name: 'conversation.chat.user.images' }, function ImageProbe(props) {
+diff --git a/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx b/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx
+index 116f68f0395bf101c455f4f45148c9b396a25e73..563432a0fe5f52eaedb21d29e5d473bdc4bc9af6 100644
+--- a/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx
++++ b/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx
+@@ -64,7 +64,7 @@ export function createUserTextFixture(actions: UserTextFixtureActions = {}): (in
+       case 'secret': return createElement(SecretText, { ...owner, t } as ComponentProps<typeof SecretText>)
+       case 'text': return createElement(PlainUserText, owner as ComponentProps<typeof PlainUserText>)
+       case 'session': return createElement(SessionReference, owner as ComponentProps<typeof SessionReference>)
+-      case 'file': return createElement(FileReference, { ...owner, openFile, usePathPresence, t, useContextMenu: contextMenuHook(), resolveFilePath: (path: string) => path } as ComponentProps<typeof FileReference>)
++      case 'file': return createElement(FileReference, { ...owner, openFile, usePathPresence, t, useContextMenu: contextMenuHook(), resolveFileLocation: (path: string) => ({ path }) } as ComponentProps<typeof FileReference>)
+       case 'folder': return createElement(FolderReference, { ...owner, usePathPresence } as ComponentProps<typeof FolderReference>)
+       case 'skill': return createElement(SkillReference, { ...owner, openSkill } as ComponentProps<typeof SkillReference>)
+       case 'command': return createElement(GoalCommandReference, owner as ComponentProps<typeof GoalCommandReference>)
+diff --git a/packages/client/ui-file-actions/src/client/context-menus.tsx b/packages/client/ui-file-actions/src/client/context-menus.tsx
+index 7aaf6d05500991925c5a67abe7f3e837a2e0716a..781c04878a17c6604cd81773537f89f5e967b386 100644
+--- a/packages/client/ui-file-actions/src/client/context-menus.tsx
++++ b/packages/client/ui-file-actions/src/client/context-menus.tsx
+@@ -58,8 +58,14 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
+     resolve: async ({ sessionId, path, hostId }, signal) => {
+       let absolutePath: string | undefined
+       try {
+-        const result = await ctx.remote.workspaceFiles.stat(sessionId, locationOf(path, hostId), signal)
+-        absolutePath = result.ok ? result.value.absolutePath : undefined
++        if (hostId === undefined) {
++          const result = await ctx.remote.workspaceFiles.inspect(sessionId, { path }, signal)
++          if (result.ok && result.value.kind !== 'file') return []
++          if (result.ok) absolutePath = result.value.absolutePath
++        } else {
++          const result = await ctx.remote.workspaceFiles.stat(sessionId, { path, hostId }, signal)
++          if (result.ok) absolutePath = result.value.absolutePath
++        }
+       } catch (_error) {
+         // Failed metadata disables operations that require the source file.
+         signal.throwIfAborted()
+diff --git a/packages/client/ui-file-actions/tests/plugin-menus.client.spec.ts b/packages/client/ui-file-actions/tests/plugin-menus.client.spec.ts
+index 23accc94ab92f311c897ebf79b677befe615a1c1..61ad4b073988519b723a552713550dc2a085bed8 100644
+--- a/packages/client/ui-file-actions/tests/plugin-menus.client.spec.ts
++++ b/packages/client/ui-file-actions/tests/plugin-menus.client.spec.ts
+@@ -24,6 +24,7 @@ it('contributes file and image operations without open-in-app and withdraws them
+   ctx.provide('locale', { register: registerLocale, bind: () => (key: string) => key } as never)
+   const readBytes = vi.fn(async () => ({ ok: true as const, value: { data: [1, 2, 3] } }))
+   const workspaceFiles = {
++    inspect: vi.fn(async () => ({ ok: true, value: { kind: 'file', absolutePath: '/workspace/image.png' } })),
+     stat: async () => ({ ok: true, value: { absolutePath: '/workspace/image.png' } }),
+     readBytes,
+   }
+@@ -42,6 +43,11 @@ it('contributes file and image operations without open-in-app and withdraws them
+       'file-actions.file/copyImage', 'file-actions.file/download',
+     ])
+     expect(file.source.getSnapshot().find(action => action.id.endsWith('/download'))?.disabled).toBe(false)
++    workspaceFiles.inspect.mockResolvedValueOnce({ ok: true, value: { kind: 'executable', absolutePath: '/bin/tool.png' } })
++    const tool = registry.resolve({ kind: 'file', value: { sessionId: brandString<SessionId>('files'), path: '/bin/tool.png' } })
++    await tool.ready
++    expect(tool.source.getSnapshot()).toEqual([])
++    tool.dispose()
+     const save = vi.spyOn(ctx.fileActions, 'save').mockImplementation(async (source: FileActionSource) => {
+       await source.read!(new AbortController().signal)
+       return { status: 'requested' }
+diff --git a/packages/client/ui-open-in-app/src/client/OpenPathEmptyAction.tsx b/packages/client/ui-open-in-app/src/client/OpenPathEmptyAction.tsx
+index f9735f22b984d2df2f9edd12d8a0d37f10603378..63bb0654596f859d008ed9f6b16d27f14360c2ff 100644
+--- a/packages/client/ui-open-in-app/src/client/OpenPathEmptyAction.tsx
++++ b/packages/client/ui-open-in-app/src/client/OpenPathEmptyAction.tsx
+@@ -1,21 +1,68 @@
+-/** File opening action in an unpreviewable document's empty state. */
+-import type { ReactNode } from 'react'
++/** Explicit actions for inspected targets, independent of content preview support. */
++import { useCallback, useEffect, type ReactNode } from 'react'
++import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
+ import type { NS } from './locales.ts'
+ import { FileOpenTarget, type OpenPathInjected } from './OpenPathAction.tsx'
++import type { OpenInAppActionInjected } from './OpenInAppAction.tsx'
++import { useFileApplications } from './file-applications.ts'
++import { useOpenTargetGesture } from './OpenTargetButton.tsx'
++import css from './OpenPathEmptyAction.module.css'
+ 
+ /** Full props of the unpreviewable empty-state contribution. */
+ export type OpenPathEmptyActionProps =
+   PropsRuntime<'sidebar.right.tab.document.unpreviewable'>
+   & PropsLocale<typeof NS>
+-  & InjectFace<OpenPathInjected>
++  & InjectFace<OpenPathInjected & {
++    hooks: Pick<OpenInAppActionInjected['hooks'], 'openInAppApps'>
++    copyPath: (path: string) => Promise<void>
++  }>
++
++function TargetActions(props: OpenPathEmptyActionProps): ReactNode {
++  const { absolutePath, t, loadDesktop, openPath, copyPath } = props
++  const target = props.hostId === undefined && props.target?.absolutePath === absolutePath ? props.target : undefined
++  const desktop = props.useOpenInAppDesktop(value => value)
++  const finder = props.useOpenInAppApps(apps => apps?.includes('finder'))
++  useEffect(() => {
++    if (target && desktop === null) void loadDesktop()
++  }, [target, desktop, loadDesktop])
++  const choice = desktop === true ? target?.open : undefined
++  const { apps, failed } = useFileApplications(absolutePath, props.applications, choice === 'association')
++  const { pending, act } = useOpenTargetGesture((operation) => {
++    if (operation.kind === 'reveal') return openPath(absolutePath, 'reveal')
++    if (choice === 'launch' || choice === 'system') return openPath(absolutePath, choice)
++    return Promise.resolve({ kind: 'skipped' })
++  }, props.report)
++  const system = choice === 'launch' || choice === 'system'
++  const open = useCallback(() => { act({ kind: 'default' }) }, [act])
++  const reveal = useCallback(() => { act({ kind: 'reveal' }) }, [act])
++  const copy = useCallback(() => { void copyPath(absolutePath) }, [absolutePath, copyPath])
++  return (
++    <div className={css.actions}>
++      {target && (desktop === false || (!target.reveal && target.open === 'none')) && (
++        <span className={css.notice}>{t('path.noDesktop')}</span>
++      )}
++      {failed && <span className={css.notice}>{t('path.appsError')}</span>}
++      {system && <Button variant="primary" disabled={pending} onClick={open}>
++        {t(choice === 'launch' ? 'path.launch' : 'path.open')}
++      </Button>}
++      {apps.length > 0 && <FileOpenTarget {...props} empty />}
++      {target?.reveal && desktop === true && (
++        <Button variant={system || apps.length > 0 ? 'outline' : 'primary'} disabled={pending} onClick={reveal}>
++          {t(finder ? 'menu.finder' : 'menu.reveal')}
++        </Button>
++      )}
++      <Button variant="outline" onClick={copy}>{t('menu.copyPath')}</Button>
++    </div>
++  )
++}
+ 
+ /**
+- * Render the shared file opening menu with a larger labeled main button.
+- * @param props - unpreviewable file and injected opening capabilities.
+- * @returns the shared file opening action.
++ * Keep outstanding gestures scoped to their original path.
++ * @param props - inspected target and the shared desktop controls.
++ * @returns allowed actions, or just copy for remote and unverified paths.
+  */
+ export function OpenPathEmptyAction(props: OpenPathEmptyActionProps): ReactNode {
+-  return <FileOpenTarget {...props} empty />
++  return <TargetActions key={props.absolutePath} {...props} />
+ }
+diff --git a/packages/client/ui-open-in-app/src/client/locales.ts b/packages/client/ui-open-in-app/src/client/locales.ts
+index be2e846874d1c48d9850f23a5e338589d1af3f2f..9064014bc3c827409c702e8909c4abb1e9a20498 100644
+--- a/packages/client/ui-open-in-app/src/client/locales.ts
++++ b/packages/client/ui-open-in-app/src/client/locales.ts
+@@ -58,6 +58,8 @@ export const zh = {
+   'shortcut.busy': '正在打开工作区',
+   'shortcut.unavailable': '当前工作区或本地应用不可用',
+   'open.tooltip': '在本地打开',
++  'path.launch': '打开应用',
++  'path.noDesktop': '当前无法使用本机桌面操作。',
+   'path.open': '打开',
+   'path.more': '更多打开方式',
+   'path.reveal': '显示文件位置',
+@@ -93,6 +95,8 @@ export const en: Record<OpenInAppKey, string> = {
+   'shortcut.busy': 'Opening workspace',
+   'shortcut.unavailable': 'Current workspace or local application unavailable',
+   'open.tooltip': 'Open locally',
++  'path.launch': 'Open application',
++  'path.noDesktop': 'Desktop actions are unavailable.',
+   'path.open': 'Open',
+   'path.more': 'More ways to open',
+   'path.reveal': 'Show file location',
+@@ -132,6 +136,8 @@ export const ja = {
+   'shortcut.busy': 'ワークスペースを開いています',
+   'shortcut.unavailable': '現在のワークスペースまたはローカルアプリケーションを利用できません',
+   'open.tooltip': 'ローカルで開く',
++  'path.launch': 'アプリを開く',
++  'path.noDesktop': 'デスクトップ操作は利用できません。',
+   'path.open': '開く',
+   'path.more': 'その他の開き方',
+   'path.reveal': 'ファイルの場所を表示',
+@@ -165,6 +171,8 @@ export const es = {
+   'shortcut.busy': 'Abrir espacio de trabajo',
+   'shortcut.unavailable': 'El espacio de trabajo actual o la aplicación local no están disponibles',
+   'open.tooltip': 'Abierto localmente',
++  'path.launch': 'Abrir aplicación',
++  'path.noDesktop': 'Las acciones de escritorio no están disponibles.',
+   'path.open': 'Abrir',
+   'path.more': 'Más formas de abrir',
+   'path.reveal': 'Mostrar ubicación del archivo',
+@@ -199,6 +207,8 @@ export const fr = {
+   'shortcut.busy': "Ouverture de l'espace de travail",
+   'shortcut.unavailable': 'Espace de travail actuel ou application locale indisponible',
+   'open.tooltip': 'Ouvrir localement',
++  'path.launch': 'Ouvrir l’application',
++  'path.noDesktop': 'Les actions de bureau sont indisponibles.',
+   'path.open': 'Ouvrir',
+   'path.more': "Plus de façons d'ouvrir",
+   'path.reveal': "Afficher l'emplacement du fichier",
+@@ -233,6 +243,8 @@ export const de = {
+   'shortcut.busy': 'Arbeitsbereich öffnen',
+   'shortcut.unavailable': 'Aktueller Arbeitsbereich oder lokale Anwendung nicht verfügbar',
+   'open.tooltip': 'Vor Ort geöffnet',
++  'path.launch': 'App öffnen',
++  'path.noDesktop': 'Desktop-Aktionen sind nicht verfügbar.',
+   'path.open': 'Öffnen',
+   'path.more': 'Mehr Möglichkeiten zum Öffnen',
+   'path.reveal': 'Dateispeicherort anzeigen',
+@@ -267,6 +279,8 @@ export const ru = {
+   'shortcut.busy': 'Открытие рабочего пространства',
+   'shortcut.unavailable': 'Текущее рабочее пространство или локальное приложение недоступно',
+   'open.tooltip': 'Открыть локально',
++  'path.launch': 'Открыть приложение',
++  'path.noDesktop': 'Действия на рабочем столе недоступны.',
+   'path.open': 'Открыть',
+   'path.more': 'Другие способы открытия',
+   'path.reveal': 'Показать местоположение файла',
+@@ -301,6 +315,8 @@ export const pt = {
+   'shortcut.busy': 'Abrindo espaço de trabalho',
+   'shortcut.unavailable': 'Espaço de trabalho atual ou aplicativo local indisponível',
+   'open.tooltip': 'Abrir localmente',
++  'path.launch': 'Abrir aplicativo',
++  'path.noDesktop': 'As ações da área de trabalho não estão disponíveis.',
+   'path.open': 'Abrir',
+   'path.more': 'Mais maneiras de abrir',
+   'path.reveal': 'Mostrar localização do arquivo',
+diff --git a/packages/client/ui-open-in-app/src/client/open-path.ts b/packages/client/ui-open-in-app/src/client/open-path.ts
+index 0cba1be4a9e4cdb03bf138d1eb254323d764b001..5633187c7bd405076aba715abe29d8881c2a4b95 100644
+--- a/packages/client/ui-open-in-app/src/client/open-path.ts
++++ b/packages/client/ui-open-in-app/src/client/open-path.ts
+@@ -1,7 +1,7 @@
+ /**
+  * Host desktop availability, file associations, and open/reveal actions over the desktopFiles Remote.
+  * The desktop answer is read once per page; a failed read renders no control. Association answers
+- * are recorded per association class so menus can show them without waiting for the Host.
++ * are recorded per absolute path so menus can show them without waiting for the Host.
+  */
+ import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import type { ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
+@@ -13,16 +13,6 @@ import type { OpenInAppOutcome, OpenInAppPathFailure } from './outcome.ts'
+ 
+ type Applications = readonly NativeFileApplication[]
+ 
+-/**
+- * Name the association class of a Host path: desktops look handlers up by the final name extension, so
+- * files sharing it share one answer; a name without one (`Makefile`, `.env`) is its own class.
+- */
+-function associationKey(path: string): string {
+-  const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+-  const dot = name.lastIndexOf('.')
+-  return dot > 0 && dot < name.length - 1 ? `extension:${name.slice(dot)}` : `path:${path}`
+-}
+-
+ /** The compared application fields; a field added to the type fails to compile until it is listed here. */
+ const APPLICATION_FIELDS = Object.keys({
+   id: true, name: true, default: true, icon: true,
+@@ -36,29 +26,29 @@ function sameApplications(left: Applications, right: Applications): boolean {
+   })
+ }
+ 
+-/** What a path gesture asks of the Host desktop: the default application, or the file manager showing the file. */
+-export type OpenInAppPathAction = 'open' | 'reveal'
++/** What a path gesture asks of the Host desktop: an application, a system action, or file-manager reveal. */
++export type OpenInAppPathAction = 'open' | 'reveal' | 'launch' | 'system'
+ 
+ /** The slice of the Client Remote the path actions call: the generated `desktopFiles` namespace. */
+ export type OpenInAppPathRemote = Pick<ClientRemote, 'desktopFiles'>
+ 
+ /**
+  * Page-lifetime desktop availability, association answers, and the open/reveal carrier shared by every path control.
+- * Answers are kept per association class for the page's life and grow with the classes queried.
++ * Answers are kept per absolute path for the page's life and grow with the paths queried.
+  */
+ export class OpenInAppPathController {
+   /** Whether the Host desktop can open paths; null until the Host answered, false also after a failed read. */
+   readonly desktop: SnapshotStore<boolean | null> = createSnapshotStore<boolean | null>(null)
+   private readonly answers = createSnapshotStore<ReadonlyMap<string, Applications>>(new Map())
+-  /** Latest successful answer per association class; the snapshot keeps its identity until an answer changes. */
++  /** Latest successful answer per absolute path; the snapshot keeps its identity until an answer changes. */
+   readonly associations: ObservableSnapshot<ReadonlyMap<string, Applications>> = this.answers
+   private loading: Promise<void> | undefined
+   private readonly lifetime = new AbortController()
+   /** The latest background refresh; a newer refresh aborts it. */
+   private refresh: AbortController | undefined
+-  /** Start order of the query whose answer each class holds; an earlier query never replaces a later one. */
++  /** Start order of the query whose answer each path holds; an earlier query never replaces a later one. */
+   private readonly answeredBy = new Map<string, number>()
+-  /** One icon string per application id, reused by every class that lists the application so its data URL is held once. */
++  /** One icon string per application id, reused by every path that lists the application so its data URL is held once. */
+   private readonly icons = new Map<string, string>()
+   private queries = 0
+ 
+@@ -77,14 +67,14 @@ export class OpenInAppPathController {
+   }
+ 
+   /**
+-   * Open one Host path in its default application, or reveal it in the file manager.
++   * Request a Host-verified open, launch or reveal.
+    * @param path - absolute path on the Host, as the file's metadata reports it.
+-   * @param action - default application open, or file-manager reveal.
++   * @param action - explicit operation selected by the user.
+    * @param application - registered application path for an explicit open.
+    * @returns the acknowledged open or reveal, or the named failure to announce.
+    */
+   async openPath(path: string, action: OpenInAppPathAction, application?: string): Promise<OpenInAppOutcome> {
+-    const request: DesktopFileOpenRequest = action === 'reveal' ? { path, action } : { path, ...(application === undefined ? {} : { application }) }
++    const request: DesktopFileOpenRequest = action !== 'open' ? { path, action } : { path, ...(application === undefined ? {} : { application }) }
+     let ok = false
+     try {
+       ok = (await this.remote.desktopFiles.open(request)).ok
+@@ -93,38 +83,38 @@ export class OpenInAppPathController {
+       // gesture like a Host that refused it, and the control announces that.
+     }
+     if (ok) return { kind: action === 'reveal' ? 'revealed' : 'opened' }
+-    const failure: OpenInAppPathFailure = action === 'open' ? 'openError' : 'revealError'
++    const failure: OpenInAppPathFailure = action === 'reveal' ? 'revealError' : 'openError'
+     return { kind: 'failed', failure }
+   }
+ 
+   /**
+-   * Query the file's current OS associations and record a successful answer for its association class.
+-   * Failures remain distinct from an empty handler list and leave the recorded answer in place.
++   * Query the file's current OS associations and record a successful answer for its absolute path.
++   * Failures invalidate the previous answer; a cancelled query publishes nothing.
+    * @param path - file path reported by the Host.
+    * @param signal - lifetime of the requesting control.
+    * @returns application metadata, or null when the query fails.
+    */
+   async applications(path: string, signal: AbortSignal): Promise<Applications | null> {
+     const order = ++this.queries
+-    let result: RemoteResult<Applications>
++    let result: RemoteResult<Applications> | undefined
+     try {
+       result = await this.remote.desktopFiles.applications({ path }, signal)
+     } catch (_error) {
+       // The control reports query failure and keeps file reveal available.
+-      return null
+     }
+-    if (!result.ok) return null
+-    this.record(associationKey(path), order, result.value)
+-    return result.value
++    if (signal.aborted) return null
++    const applications = result?.ok ? result.value : undefined
++    this.record(path, order, applications)
++    return applications ?? null
+   }
+ 
+   /**
+-   * Read the recorded answer of a file's association class without querying the Host.
++   * Read the recorded answer of a file's absolute path without querying the Host.
+    * @param path - absolute Host path of the file.
+-   * @returns the latest successful answer, or undefined before a query of this class succeeded.
++   * @returns the latest successful answer, or undefined before a query of this path succeeded.
+    */
+   cachedApplications(path: string): Applications | undefined {
+-    return this.answers.getSnapshot().get(associationKey(path))
++    return this.answers.getSnapshot().get(path)
+   }
+ 
+   /**
+@@ -137,6 +127,7 @@ export class OpenInAppPathController {
+   refreshApplications(path: string): Promise<void> {
+     if (this.lifetime.signal.aborted) return Promise.resolve()
+     this.refresh?.abort()
++    this.record(path, ++this.queries, undefined)
+     const refresh = new AbortController()
+     this.refresh = refresh
+     return this.applications(path, AbortSignal.any([this.lifetime.signal, refresh.signal])).then(() => {})
+@@ -147,11 +138,18 @@ export class OpenInAppPathController {
+     this.lifetime.abort()
+   }
+ 
+-  private record(key: string, order: number, applications: Applications): void {
++  private record(key: string, order: number, applications: Applications | undefined): void {
+     if ((this.answeredBy.get(key) ?? 0) > order) return
+     this.answeredBy.set(key, order)
+     const answers = this.answers.getSnapshot()
+     const previous = answers.get(key)
++    if (applications === undefined) {
++      if (previous === undefined) return
++      const next = new Map(answers)
++      next.delete(key)
++      this.answers.set(next)
++      return
++    }
+     if (previous !== undefined && sameApplications(previous, applications)) return
+     const next = new Map(answers)
+     next.set(key, applications.map((app) => {
+diff --git a/packages/client/ui-open-in-app/tests/context-menus.client.spec.ts b/packages/client/ui-open-in-app/tests/context-menus.client.spec.ts
+index 9b2db1f723f2d33b4d83e7748d4101422bb02ea3..6b42f91aa59b74fd20c12d46ad644723d25d5d5c 100644
+--- a/packages/client/ui-open-in-app/tests/context-menus.client.spec.ts
++++ b/packages/client/ui-open-in-app/tests/context-menus.client.spec.ts
+@@ -30,6 +30,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save
+     applications: async () => ({ ok: true as const, value: [] }),
+     open: async () => ({ ok: true as const, value: { opened: true as const } }),
+   }, workspaceFiles: {
++    inspect: async () => ({ ok: true, value: { absolutePath: '/workspace/original.svg', kind: 'file', open: 'association', reveal: true } }),
+     stat: async () => ({ ok: true as const, value: { absolutePath: '/workspace/original.svg' } }),
+     readBytes: async () => ({ ok: true as const, value: { data: [...new TextEncoder().encode('<svg/>')] } }),
+   } }
+diff --git a/packages/client/ui-open-in-app/tests/open-path-action.client.spec.tsx b/packages/client/ui-open-in-app/tests/open-path-action.client.spec.tsx
+index e38ebdf74d6a4e742bbcbb17311b682227fdf653..5127b5ca2ee4e2fb776a96d8357d94c522e6dadd 100644
+--- a/packages/client/ui-open-in-app/tests/open-path-action.client.spec.tsx
++++ b/packages/client/ui-open-in-app/tests/open-path-action.client.spec.tsx
+@@ -13,7 +13,7 @@ import { OpenPathEmptyAction, type OpenPathEmptyActionProps } from '../src/clien
+ import type { OpenInAppPathAction } from '../src/client/open-path.ts'
+ import type { OpenInAppOutcome } from '../src/client/outcome.ts'
+ import { useOpenTargetGesture } from '../src/client/OpenTargetButton.tsx'
+-import { zh } from '../src/client/locales.ts'
++import { en, zh } from '../src/client/locales.ts'
+ 
+ afterEach(() => {
+   cleanup()
+@@ -42,6 +42,9 @@ function bench(over: { desktop?: boolean | null; openPath?: Bench['openPath'] }
+   }
+   const props = {
+     absolutePath: ABSOLUTE_PATH,
++    target: { absolutePath: ABSOLUTE_PATH, kind: 'file', open: 'association', reveal: true },
++    copyPath: vi.fn(async () => {}),
++    useOpenInAppApps: useSelector(createSnapshotStore(['finder'])),
+     useOpenInAppDesktop: useSelector(desktop),
+     loadDesktop,
+     applications: vi.fn(async () => [{ id: '/Music.app', name: 'Music', default: true, icon: null }]),
+@@ -114,9 +117,13 @@ describe('OpenPathAction gestures', () => {
+ })
+ 
+ describe('OpenPathEmptyAction', () => {
+-  it('renders nothing without a desktop and opens the file in its default application with one', async () => {
++  it('keeps copy available without a desktop and opens only a named association with one', async () => {
+     const absent = bench({ desktop: false })
+-    expect(render(<OpenPathEmptyAction {...absent.props} />).container.innerHTML).toBe('')
++    render(<OpenPathEmptyAction {...absent.props} />)
++    expect(screen.getByText(zh['path.noDesktop'])).toBeTruthy()
++    fireEvent.click(screen.getByRole('button', { name: zh['menu.copyPath'] }))
++    expect(absent.props.copyPath).toHaveBeenCalledWith(ABSOLUTE_PATH)
++    expect(absent.props.applications).not.toHaveBeenCalled()
+     cleanup()
+     const b = bench()
+     render(<OpenPathEmptyAction {...b.props} />)
+@@ -131,7 +138,7 @@ describe('OpenPathEmptyAction', () => {
+     const revealed = bench({ openPath: vi.fn(async (): Promise<OpenInAppOutcome> => ({ kind: 'revealed' })) })
+     render(<OpenPathEmptyAction {...revealed.props} applications={async () => []} />)
+     await act(async () => {})
+-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['path.reveal'] })) })
++    await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['menu.finder'] })) })
+     expect(revealed.report).toHaveBeenCalledWith({ kind: 'revealed' })
+     cleanup()
+ 
+@@ -271,14 +278,45 @@ it('uses the same application menu in the prominent empty-state control', async
+   expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'open', '/Music.app')
+ })
+ 
+-it('labels the prominent default action as reveal when no application is registered', async () => {
++it.each([
++  ['application', 'launch', 'Open application'], ['installer', 'system', 'Open'], ['diskImage', 'system', 'Open'],
++] as const)('only requests the explicit %s gesture on activation', async (kind, open, name) => {
+   const b = bench()
+-  render(<OpenPathEmptyAction {...b.props} applications={async () => []} />)
+-  await act(async () => {})
+-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['path.reveal'] })) })
+-  expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'reveal', undefined)
++  const target = { absolutePath: ABSOLUTE_PATH, kind, open, reveal: true }
++  render(<OpenPathEmptyAction {...b.props} t={makeTranslate(en)} target={target} />)
++  expect(b.props.applications).not.toHaveBeenCalled()
++  expect(b.openPath).not.toHaveBeenCalled()
++  const main = screen.getByRole('button', { name })
++  main.focus()
++  expect(document.activeElement).toBe(main)
++  await act(async () => { fireEvent.click(main) })
++  expect(b.openPath).toHaveBeenCalledWith(ABSOLUTE_PATH, open)
+ })
+ 
++it('drops late associations and offers only reveal and copy for an executable', async () => {
++  const b = bench()
++  const old = Promise.withResolvers<Awaited<ReturnType<OpenPathActionProps['applications']>>>()
++  const applications = vi.fn(() => old.promise)
++  const view = render(<OpenPathEmptyAction {...b.props} applications={applications} />)
++  const absolutePath = '/usr/bin/true'
++  view.rerender(<OpenPathEmptyAction {...b.props} absolutePath={absolutePath} applications={applications}
++    target={{ absolutePath, kind: 'executable', open: 'none', reveal: true }} />)
++  await act(async () => { old.resolve([{ id: 'terminal', name: 'Terminal', default: true, icon: null }]) })
++  expect(applications).toHaveBeenCalledOnce()
++  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([zh['menu.finder'], zh['menu.copyPath']])
++  await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['menu.finder'] })) })
++  expect(b.openPath).toHaveBeenCalledWith(absolutePath, 'reveal')
++})
++
++it('does not query local applications for a remote, missing or mismatched target', () => {
++  const b = bench()
++  const view = render(<OpenPathEmptyAction {...b.props} hostId="remote" />)
++  const { target: _target, ...rest } = b.props
++  view.rerender(<OpenPathEmptyAction {...rest} />)
++  view.rerender(<OpenPathEmptyAction {...b.props} absolutePath="/different" />)
++  expect(b.props.applications).not.toHaveBeenCalled()
++  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([zh['menu.copyPath']])
++})
+ 
+ it('uses a skeleton while associations load and pins reveal outside the application list', async () => {
+   const b = bench()
+diff --git a/packages/client/ui-open-in-app/tests/open-path.client.spec.ts b/packages/client/ui-open-in-app/tests/open-path.client.spec.ts
+index 25e7a25963d5545c3d5f938014c4a5248433c398..601aa9889797afaf3f5f1bf106e5b2e1d35f1644 100644
+--- a/packages/client/ui-open-in-app/tests/open-path.client.spec.ts
++++ b/packages/client/ui-open-in-app/tests/open-path.client.spec.ts
+@@ -109,7 +109,7 @@ describe('OpenInAppPathController association answers', () => {
+     return { queries, controller: new OpenInAppPathController(remoteOf({ applications })) }
+   }
+ 
+-  it('shares an answer across files with the same final extension and keeps extensionless names apart', async () => {
++  it('never shares an answer across paths, including files with the same extension', async () => {
+     const answers: Record<string, Answer> = {
+       '/w/notes.txt': answered(app('TextEdit')), '/w/Makefile': answered(app('Xcode')), '/w/.env': answered(app('Zed')),
+     }
+@@ -117,8 +117,8 @@ describe('OpenInAppPathController association answers', () => {
+     const signal = new AbortController().signal
+     expect(controller.cachedApplications('/w/notes.txt')).toBeUndefined()
+     for (const path of Object.keys(answers)) await controller.applications(path, signal)
+-    expect(controller.cachedApplications('/elsewhere/todo.txt')).toEqual([app('TextEdit')])
+-    expect(controller.cachedApplications('C:\\work\\archive.tar.txt')).toEqual([app('TextEdit')])
++    expect(controller.cachedApplications('/elsewhere/todo.txt')).toBeUndefined()
++    expect(controller.cachedApplications('C:\\work\\archive.tar.txt')).toBeUndefined()
+     expect(controller.cachedApplications('/w/NOTES.TXT')).toBeUndefined()
+     expect(controller.cachedApplications('/w/Makefile')).toEqual([app('Xcode')])
+     expect(controller.cachedApplications('/other/Makefile')).toBeUndefined()
+@@ -130,7 +130,7 @@ describe('OpenInAppPathController association answers', () => {
+     const { queries, controller } = deferredRemote()
+     const signal = new AbortController().signal
+     const earlier = controller.applications('/w/a.txt', signal)
+-    const later = controller.applications('/w/b.txt', signal)
++    const later = controller.applications('/w/a.txt', signal)
+     queries[1]!.answer(answered(app('Sublime Text', 'data:image/png;base64,c3Vi')))
+     expect(await later).toEqual([app('Sublime Text', 'data:image/png;base64,c3Vi')])
+     const published = controller.associations.getSnapshot()
+@@ -138,11 +138,11 @@ describe('OpenInAppPathController association answers', () => {
+     expect(await earlier).toEqual([app('TextEdit')])
+     expect(controller.associations.getSnapshot()).toBe(published)
+     expect(controller.cachedApplications('/w/a.txt')).toEqual([app('Sublime Text', 'data:image/png;base64,c3Vi')])
+-    const unchanged = controller.applications('/w/c.txt', signal)
++    const unchanged = controller.applications('/w/a.txt', signal)
+     queries[2]!.answer(answered(app('Sublime Text', 'data:image/png;base64,c3Vi')))
+     await unchanged
+     expect(controller.associations.getSnapshot()).toBe(published)
+-    const changed = controller.applications('/w/c.txt', signal)
++    const changed = controller.applications('/w/a.txt', signal)
+     queries[3]!.answer(answered(app('Sublime Text', 'data:image/png;base64,bmV3'), app('TextEdit')))
+     await changed
+     expect(controller.associations.getSnapshot()).not.toBe(published)
+@@ -150,11 +150,11 @@ describe('OpenInAppPathController association answers', () => {
+     const other = controller.applications('/w/d.md', signal)
+     queries[4]!.answer(answered(app('Sublime Text', 'data:image/png;base64,bmV3')))
+     await other
+-    expect(controller.cachedApplications('/w/e.md')).toEqual([app('Sublime Text', 'data:image/png;base64,bmV3')])
+-    expect(controller.cachedApplications('/w/e.txt')).toHaveLength(2)
++    expect(controller.cachedApplications('/w/d.md')).toEqual([app('Sublime Text', 'data:image/png;base64,bmV3')])
++    expect(controller.cachedApplications('/w/a.txt')).toHaveLength(2)
+   })
+ 
+-  it('keeps the recorded answer through refused and rejected queries', async () => {
++  it('invalidates the recorded answer after refused and rejected queries', async () => {
+     const applications = vi.fn<DesktopFilesRemote['applications']>()
+       .mockResolvedValueOnce(answered(app('Preview')))
+       .mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) })
+@@ -164,7 +164,7 @@ describe('OpenInAppPathController association answers', () => {
+     await controller.applications('/w/a.png', signal)
+     expect(await controller.applications('/w/a.png', signal)).toBeNull()
+     expect(await controller.applications('/w/a.png', signal)).toBeNull()
+-    expect(controller.cachedApplications('/w/b.png')).toEqual([app('Preview')])
++    expect(controller.cachedApplications('/w/a.png')).toBeUndefined()
+   })
+ 
+   it('runs one background refresh at a time, cancelling the older for the newer file, and disposal cancels it', async () => {
+@@ -173,12 +173,12 @@ describe('OpenInAppPathController association answers', () => {
+     void controller.refreshApplications('/w/b.txt')
+     expect(queries.map(query => [query.path, query.signal?.aborted])).toEqual([['/w/a.txt', true], ['/w/b.txt', false]])
+     queries[1]!.answer(answered(app('TextEdit')))
+-    await vi.waitFor(() => { expect(controller.cachedApplications('/w/c.txt')).toEqual([app('TextEdit')]) })
++    await vi.waitFor(() => { expect(controller.cachedApplications('/w/b.txt')).toEqual([app('TextEdit')]) })
+     void controller.refreshApplications('/w/d.md')
+     controller.dispose()
+     expect(queries[2]).toMatchObject({ path: '/w/d.md', signal: { aborted: true } })
+     void controller.refreshApplications('/w/e.json')
+     expect(queries).toHaveLength(3)
+-    expect(controller.cachedApplications('/w/a.txt')).toEqual([app('TextEdit')])
++    expect(controller.cachedApplications('/w/b.txt')).toEqual([app('TextEdit')])
+   })
+ })
+diff --git a/packages/client/ui-reference/src/client/FileReference.tsx b/packages/client/ui-reference/src/client/FileReference.tsx
+index 7f03cfe938e4d242ec3e92d6a4ae62a2f5a9fef1..2481dcac915777b61a84f3d3d009ef1d101d147e 100644
+--- a/packages/client/ui-reference/src/client/FileReference.tsx
++++ b/packages/client/ui-reference/src/client/FileReference.tsx
+@@ -23,8 +23,8 @@ export interface FileReferenceInjected extends PathPresenceInjected {
+    * @throws if navigation fails; the reference keeps a local retry/close dialog.
+    */
+   readonly openFile: (path: string) => void
+-  /** Resolve a reference from the live workspace root. @param path - Reference path. @returns Host path. */
+-  readonly resolveFilePath: (path: string) => string
++  /** Resolve against the active execution host. @param path - Reference path. @returns Addressed file. */
++  readonly resolveFileLocation: (path: string) => { path: string; hostId?: string }
+ }
+ 
+ type FileReferenceProps = UserTextNodeProps<'file'> & InjectFace<FileReferenceInjected> & PropsLocale<typeof NS>
+@@ -37,7 +37,7 @@ type FolderReferenceProps = UserTextNodeProps<'folder'> & InjectFace<PathPresenc
+  * @returns the original spelling until confirmation; afterwards an inline chip and, after a navigation failure, its body-portaled dialog.
+  */
+ export function FileReference({
+-  node, raw, interactive, openFile, resolveFilePath, sessionId, useContextMenu, usePathPresence, t,
++  node, raw, interactive, openFile, resolveFileLocation, sessionId, useContextMenu, usePathPresence, t,
+ }: FileReferenceProps) {
+   const { getTriggerProps } = useContextMenu()
+   const [failedPath, setFailedPath] = useState<string | null>(null)
+@@ -59,7 +59,7 @@ export function FileReference({
+       appearance="file"
+       label={label}
+       title={raw}
+-      contextMenuProps={getTriggerProps(interactive ? () => ({ kind: 'file', value: { sessionId, path: resolveFilePath(path) } }) : undefined)}
++      contextMenuProps={getTriggerProps(interactive ? () => ({ kind: 'file', value: { sessionId, ...resolveFileLocation(path) } }) : undefined)}
+       {...interactive ? { onActivate: open } : {}}
+     />
+     {interactive && failedPath === path && <Modal
+diff --git a/packages/client/ui-reference/src/client/context-menu.ts b/packages/client/ui-reference/src/client/context-menu.ts
+index 679aa7b5aa787633b47eb2552317a0a5d4be2b8e..c09dbac25becb6bc521f411e60a13f1c1844e83e 100644
+--- a/packages/client/ui-reference/src/client/context-menu.ts
++++ b/packages/client/ui-reference/src/client/context-menu.ts
+@@ -28,9 +28,14 @@ export function registerReferenceMenu(ctx: Context, t: (key: ReferenceKey) => st
+     id: 'reference.file', target: 'file', order: 300,
+     // Draft editability is read when the menu opens; run rechecks it before inserting.
+     observe: () => [ctx.locale],
+-    resolve: (target) => {
++    resolve: async (target, signal) => {
+       const current = targetInput(target)
+       const path = resolveWorkspacePath(current?.session.workingDirectory(), target.path)
++      if (current && target.hostId === undefined) {
++        const result = await ctx.remote.workspaceFiles.inspect(target.sessionId, { path }, signal)
++        signal.throwIfAborted()
++        if (result.ok && result.value.kind !== 'file') return []
++      }
+       const mention = formatFileMention({ path, kind: 'file' }, false)
+       return [{
+         id: 'addToChat', label: t('menu.addToChat'), icon: { key: 'reference.addToChat' }, separatorBefore: true,
+diff --git a/packages/client/ui-reference/src/client/index.ts b/packages/client/ui-reference/src/client/index.ts
+index 69842d96de32fb8a6b1ecb8fb2ed24ff57fcc18c..eb22eae0d2990e53b7494f0769fd0547582bc869 100644
+--- a/packages/client/ui-reference/src/client/index.ts
++++ b/packages/client/ui-reference/src/client/index.ts
+@@ -28,7 +28,7 @@ import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
+ import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
+ import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
+ import {
+-  abbreviateHomePath, fileAddressFor, listedWorkingDirectory, resolveWorkspacePath,
++  abbreviateHomePath, sessionFileAddress, listedWorkingDirectory, resolveWorkspacePath,
+ } from '@deepseek-ai/dsh-util-workspace-path'
+ import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory/types'
+ import { en, ja, es, fr, de, ru, pt, NS, zh, type ReferenceKey } from './locales.ts'
+@@ -59,14 +59,19 @@ export function apply(ctx: ClientContext): void {
+   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
+   const sessions = ctx.get('sessions') as ISessions
+   const localDirectory = (id: MentionSessionId) => listedWorkingDirectory(sessions.list.getSnapshot(), id)
+-  const presence = createPathPresence((sessionId, path, signal) => {
++  const fileLocation = (sessionId: MentionSessionId, path: string) => {
+     const binding = sessions.binding(sessionId)
+     const execHost = (binding?.session.projections.faceOf('workingDirectoryHost').getSnapshot() as WorkingDirectoryHost | null | undefined) ?? undefined
+     const cwd = binding?.session.executionWorkingDirectory() ?? localDirectory(sessionId)
+     const resolvedPath = resolveWorkspacePath(cwd, path)
+-    const location = execHost === undefined ? { path: resolvedPath } : { hostId: execHost.id, path: resolvedPath }
+-    return ctx.remote.workspaceFiles.stat(sessionId, location, signal)
+-  })
++    return execHost === undefined ? { path: resolvedPath } : { hostId: execHost.id, path: resolvedPath }
++  }
++  const openFile = (sessionId: MentionSessionId, path: string) => {
++    const location = fileLocation(sessionId, path)
++    ctx.sidebarRight.openResource(sessionFileAddress(sessionId, location.path, location.hostId))
++  }
++  const presence = createPathPresence((sessionId, path, signal) =>
++    ctx.remote.workspaceFiles.stat(sessionId, fileLocation(sessionId, path), signal))
+   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
+   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
+     keyedHooks: { pathPresence: path => presence.source(sessionId, path) },
+@@ -78,10 +83,8 @@ export function apply(ctx: ClientContext): void {
+       name: 'conversation.user.text.node', key: 'file', priority: 100, locale: NS,
+       inject: (sessionId: UserTextNodeProps<'file'>['sessionId']): FileReferenceInjected => ({
+         ...presenceFor(sessionId),
+-        resolveFilePath: path => resolveWorkspacePath(localDirectory(sessionId), path),
+-        openFile: (path) => {
+-          ctx.sidebarRight.openResource(fileAddressFor(sessionId, localDirectory(sessionId), path))
+-        },
++        resolveFileLocation: path => fileLocation(sessionId, path),
++        openFile: (path) => { openFile(sessionId, path) },
+       }),
+     }, FileReference)
+     yield ctx.slots.register({
+@@ -187,7 +190,7 @@ export function apply(ctx: ClientContext): void {
+     openReference(session, { ref, appearance }) {
+       if (appearance !== 'file') return false
+       const path = mentionPath(ref)
+-      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, localDirectory(session.sessionId), path))
++      openFile(session.sessionId, path)
+       return true
+     },
+     codec: {
+diff --git a/packages/client/ui-reference/tests/browser-plugin.client.spec.ts b/packages/client/ui-reference/tests/browser-plugin.client.spec.ts
+index be27c5b2c279ad5cdfd950483a80f1168fc7d8ad..fa22ddd79bc1d143e7b7c0b1b8419cbd2b200443 100644
+--- a/packages/client/ui-reference/tests/browser-plugin.client.spec.ts
++++ b/packages/client/ui-reference/tests/browser-plugin.client.spec.ts
+@@ -808,6 +808,19 @@ describe('pick and codec', () => {
+ })
+ 
+ describe('reference preview', () => {
++  it('keeps remote file chips and draft mentions on the execution host', async () => {
++    const { ctx, sessions, source } = await bench()
++    const entry = ctx.slots.entries('conversation.user.text.node').find(candidate => candidate.options.key === 'file')!
++    const factory = entry.inject as NonNullable<typeof entry.inject> & ((id: SessionId) => FileReferenceInjected)
++    const file = factory(session.sessionId)
++    const open = vi.spyOn(ctx.sidebarRight, 'openResource')
++    await sessions.setProjection(session.sessionId, 'workingDirectoryHost', { id: 'build', cwd: '/remote' })
++    file.openFile('Tool')
++    source.openReference?.(session, { ref: '@Tool', appearance: 'file' })
++    expect(open.mock.calls).toEqual(Array(2).fill(['dsh-resource://file/session/target//remote/Tool?host=build']))
++    expect(file.resolveFileLocation('Tool')).toEqual({ hostId: 'build', path: '/remote/Tool' })
++  })
++
+   it('stats each mention through its rendering Session and aborts outstanding stats on disposal', async () => {
+     const stat = vi.fn<PathStat>(() => new Promise(() => {}))
+     const { ctx, fiber, sessions } = await bench(undefined, undefined, {}, {}, stat)
+@@ -830,11 +843,11 @@ describe('reference preview', () => {
+     const file = factory(session.sessionId)
+     await sessions.updateSummary(session.sessionId, { cwd: '/workspace' })
+     await sessions.setProjection(session.sessionId, 'workingDirectory', '/workspace/elsewhere')
+-    expect(file.resolveFilePath('docs/a b.md')).toBe('/workspace/elsewhere/docs/a b.md')
++    expect(file.resolveFileLocation('docs/a b.md')).toEqual({ path: '/workspace/elsewhere/docs/a b.md' })
+     await sessions.add({ id: 'other', summary: { cwd: '/other' } })
+-    expect(factory(sid('other')).resolveFilePath('notes.md')).toBe('/other/notes.md')
++    expect(factory(sid('other')).resolveFileLocation('notes.md')).toEqual({ path: '/other/notes.md' })
+     expect(sessions.binding(sid('other'))).toBeUndefined()
+-    expect(factory(sid('other')).resolveFilePath('/absolute.md')).toBe('/absolute.md')
++    expect(factory(sid('other')).resolveFileLocation('/absolute.md')).toEqual({ path: '/absolute.md' })
+     expect(openResource.mock.calls).toEqual([
+       ['dsh-resource://file/session/target/docs/a%20b.md'],
+       ['dsh-resource://file/session/other/notes.md'],
+diff --git a/packages/client/ui-reference/tests/context-menu.client.spec.ts b/packages/client/ui-reference/tests/context-menu.client.spec.ts
+index 8d654b45fa1ec5c34eb10069740e794e84855946..3b0a8e25e5314ab874e92299adb2afa5bea774d1 100644
+--- a/packages/client/ui-reference/tests/context-menu.client.spec.ts
++++ b/packages/client/ui-reference/tests/context-menu.client.spec.ts
+@@ -42,8 +42,10 @@ async function bench() {
+   const menus = new MenuRegistry(failed)
+   onTestFinished(() => { menus.dispose() })
+   runtime.ctx.provide('contextMenus', { register: menus.register.bind(menus) })
++  const inspect = vi.fn(async () => ({ ok: true, value: { kind: 'file' } }))
++  runtime.remote.provideNamespaces({ workspaceFiles: { inspect } })
+   const fiber = runtime.ctx.plugin({
+-    inject: ['slots', 'sessions', 'conversation', 'contextMenus', 'locale'],
++    inject: ['slots', 'sessions', 'conversation', 'contextMenus', 'locale', 'remote'],
+     apply: (ctx) => { registerReferenceMenu(ctx, locale.bind('reference')) },
+   })
+   await fiber.await()
+@@ -53,9 +55,18 @@ async function bench() {
+     await result.ready
+     return result
+   }
+-  return { runtime, locale, owner, binding, shell, sink, focus, blocks, resolveInput, failed, menus, fiber, menu }
++  return { runtime, locale, owner, binding, shell, sink, focus, blocks, resolveInput, failed, menus, fiber, menu, inspect }
+ }
+ 
++it('omits reference insertion for a native executable without probing remote paths locally', async () => {
++  const b = await bench()
++  b.inspect.mockResolvedValueOnce({ ok: true, value: { kind: 'executable' } })
++  const menu = await b.menu({ path: '/bin/tool' })
++  expect(menu.source.getSnapshot()).toEqual([])
++  await b.menu({ hostId: 'build', path: '/bin/tool' })
++  expect(b.inspect).toHaveBeenCalledOnce()
++})
++
+ it('appends the final action after other providers and inserts the captured file without sending', async () => {
+   const b = await bench()
+   const ready = Promise.withResolvers<undefined>()
+@@ -191,7 +202,7 @@ it('refreshes open labels and failure feedback when the locale changes', async (
+   expect(menu.source.getSnapshot()[0]?.label).toBe(en['menu.addToChat'])
+   expect(unavailable.source.getSnapshot()[0]?.label).toBe(en['menu.addToChat'])
+   b.locale.setLocale('zh')
+-  expect(menu.source.getSnapshot()[0]?.label).toBe(zh['menu.addToChat'])
++  await vi.waitFor(() => { expect(menu.source.getSnapshot()[0]?.label).toBe(zh['menu.addToChat']) })
+   expect(unavailable.source.getSnapshot()[0]?.label).toBe(zh['menu.addToChat'])
+   vi.spyOn(b.shell, 'addReferences').mockReturnValue(false)
+   menu.select(actionId)
+diff --git a/packages/client/ui-reference/tests/file-reference.client.spec.tsx b/packages/client/ui-reference/tests/file-reference.client.spec.tsx
+index aac310c2caa1b241d516e308bb128c0b5d6cafc6..c5bffe61283c156f4ecf95f5a39d68e88242f78d 100644
+--- a/packages/client/ui-reference/tests/file-reference.client.spec.tsx
++++ b/packages/client/ui-reference/tests/file-reference.client.spec.tsx
+@@ -26,7 +26,7 @@ function props(openFile: Props['openFile'], usePathPresence = PRESENT): Props {
+     node: { id: 'file', start: 0, end: 14, data: { path: 'docs/a b.md', label: 'a b.md' } },
+     raw: '@"docs/a b.md"', interactive: true, openFile, usePathPresence, t: makeTranslate(en),
+     useContextMenu: contextMenuHook(), sessionId: brandString<SessionId>('original'),
+-    resolveFilePath: path => `/workspace/${path}`,
++    resolveFileLocation: path => ({ path: `/workspace/${path}` }),
+   } as Props
+ }
+ 
+@@ -89,17 +89,17 @@ it('declares workspace-relative targets for pointer and keyboard gestures and le
+   const open = vi.fn()
+   const input = props(vi.fn())
+   let root = '/first'
+-  const resolveFilePath = vi.fn((path: string) => `${root}/${path}`)
+-  const view = render(<FileReference {...input} useContextMenu={contextMenuHook(open)} resolveFilePath={resolveFilePath} />)
+-  expect(resolveFilePath).not.toHaveBeenCalled()
++  const resolveFileLocation = vi.fn((path: string) => ({ path: `${root}/${path}`, hostId: 'build' }))
++  const view = render(<FileReference {...input} useContextMenu={contextMenuHook(open)} resolveFileLocation={resolveFileLocation} />)
++  expect(resolveFileLocation).not.toHaveBeenCalled()
+   root = '/workspace'
+   const chip = view.getByRole('button', { name: 'a b.md' })
+   chip.getBoundingClientRect = () => new DOMRect(20, 30, 100, 20)
+   fireEvent.contextMenu(chip, { clientX: 40, clientY: 50 })
+   fireEvent.keyDown(chip, { key: 'F10', shiftKey: true })
+   expect(open.mock.calls).toEqual([
+-    [{ kind: 'file', value: { sessionId: 'original', path: '/workspace/docs/a b.md' } }, { x: 40, y: 50 }],
+-    [{ kind: 'file', value: { sessionId: 'original', path: '/workspace/docs/a b.md' } }, { x: 20, y: 50 }],
++    [{ kind: 'file', value: { sessionId: 'original', hostId: 'build', path: '/workspace/docs/a b.md' } }, { x: 40, y: 50 }],
++    [{ kind: 'file', value: { sessionId: 'original', hostId: 'build', path: '/workspace/docs/a b.md' } }, { x: 20, y: 50 }],
+   ])
+   expect(input.openFile).not.toHaveBeenCalled()
+   expect(document.activeElement).toBe(chip)
+diff --git a/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.module.css b/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.module.css
+index 068a1331ba8df86fab2150a2614aab2cf7bacd05..344f74af1ab06ccc929081a50d04a2d375a68936 100644
+--- a/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.module.css
++++ b/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.module.css
+@@ -194,10 +194,7 @@
+   }
+ }
+ 
+-/* The failure with nothing read yet: the whole body, centred in both axes.
+-   Fills the body's content box exactly (a percentage height resolves against
+-   it), so the body does not scroll. The body's monospace `pre` setting is
+-   undone here. */
++/* Center short details but let the body scroll from the top in a short floating pane. */
+ .empty {
+   display: flex;
+   flex-direction: column;
+@@ -205,14 +202,83 @@
+   align-items: center;
+   justify-content: center;
+   box-sizing: border-box;
+-  height: 100%;
+-  padding: 0 24px;
++  min-height: 100%;
++  padding: 24px;
+   color: var(--dsw-alias-label-secondary);
+   font-size: var(--dsh-content-font-size-secondary, 13px);
+   font-family: var(--dsw-font-family);
+   line-height: 1.6;
+   text-align: center;
+   white-space: normal;
++  overflow-wrap: anywhere;
++}
++
++.empty > * {
++  max-width: 100%;
++}
++
++.infoBody {
++  container-type: size;
++}
++
++.heading {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 16px;
++  width: min(100%, 28em);
++}
++
++.identity {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-width: 0;
++  max-width: 100%;
++}
++
++.name {
++  margin: 0;
++  color: var(--dsw-alias-label-primary);
++  font: var(--dsw-font-base-strong-16);
++}
++
++.attributes {
++  display: grid;
++  grid-template-columns: fit-content(35%) minmax(0, 1fr);
++  gap: 6px 16px;
++  width: min(100%, 28em);
++  margin: 0;
++  text-align: start;
++}
++
++.attributes dd {
++  margin: 0;
++  color: var(--dsw-alias-label-primary);
++  user-select: text;
++  white-space: pre-wrap;
++}
++
++@container (max-height: 360px) {
++  .empty {
++    padding: 12px;
++    gap: 10px;
++  }
++
++  .heading {
++    flex-direction: row;
++    text-align: start;
++    gap: 8px;
++  }
++
++  .heading img {
++    width: 44px;
++    height: 44px;
++  }
++
++  .attributes {
++    row-gap: 2px;
++  }
+ }
+ 
+ /* The type's sheet keeps its shape but gives up its colour. */
+diff --git a/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.tsx b/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.tsx
+index 2af3d01de028bc716970894998cd9a43e6aae183..514c0f3d46b2692eb9e70d907440878a4f30b211 100644
+--- a/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.tsx
++++ b/packages/client/ui-sidebar-documentpreview/src/client/TextPreview.tsx
+@@ -13,11 +13,12 @@ import {
+   FileTypeIcon, IconNowrapFillRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
+   IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
+ } from '@deepseek-ai/dsh-client-ui-primitives/client'
+-import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
++import { isAbsoluteWorkspacePath, pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+ import type {} from '@deepseek-ai/dsh-working-directory/types'
+ // The `files` page type's parameters travel with an open of that kind.
+ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
+ import type { TextInjected } from './face.ts'
++import { TargetDetails, useFileTarget, type InspectTarget } from './FileTarget.tsx'
+ import { revealableDirectory } from './directory-handoff.ts'
+ import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
+ import { LoadingIndicator } from './LoadingIndicator.tsx'
+@@ -37,6 +38,8 @@ export type { LoadedPage } from './text/lines.ts'
+ 
+ /** Private registration inputs; the framework binds each `hooks` source to its `use<Name>` hook. */
+ export interface TextPreviewInjected extends TextInjected {
++  /** Older hosts can still serve documents, but cannot authorize a native opener. */
++  readonly inspectTarget?: InspectTarget
+   readonly hooks: {
+     /** The registered document renderers, bound to `useDocumentPreviews`. */
+     readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]>
+@@ -63,7 +66,7 @@ export type TextPreviewProps =
+  * @returns the content read so far with its controls, or a progress line.
+  */
+ export function TextPreview({
+-  useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
++  useTabInfo, useResource, useStore, actions, loadPage, reloadPages, inspectTarget,
+   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
+   addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
+ }: TextPreviewProps): ReactNode {
+@@ -71,8 +74,10 @@ export function TextPreview({
+   const { getTriggerProps } = useContextMenu()
+   const { navigation, signal } = tab
+   const meta = useResource<'file'>(tab.contentId)
+-  const canRead = meta.status !== 'none'
+   const file = useMemo(() => hostFileOf(tab.contentId), [tab.contentId])
++  const inspection = useFileTarget(file, signal, inspectTarget)
++  const target = inspection.result?.ok ? inspection.result.value : undefined
++  const canRead = meta.status !== 'none' && (!inspection.required || target?.kind === 'file')
+   const state = useStore(s => s.byTab[tab.id])
+   const definitions = useDocumentPreviews(value => value)
+   const unviewable = useMemo(() => unviewableBinaryPath(file.path), [file.path])
+@@ -86,7 +91,8 @@ export function TextPreview({
+   const selected = candidates.find(candidate => candidate.id === state?.rendererId) ?? candidates[0]
+   const mode = selected?.loading
+   const contentRendererId = mode === 'renderer' ? selected?.id : undefined
+-  const current = (state?.mode ?? 'text-pages') === mode && state?.contentRendererId === contentRendererId ? state : undefined
++  const current = (!inspection.required || target?.kind === 'file')
++    && (state?.mode ?? 'text-pages') === mode && state?.contentRendererId === contentRendererId ? state : undefined
+   const add = useCallback((address: string) => {
+     addResource(tab.id, address, signal)
+   }, [addResource, tab.id, signal])
+@@ -102,7 +108,7 @@ export function TextPreview({
+   const navigationRef = useRef<DocumentScrollNavigation | undefined>(undefined)
+   const storedScrollTopRef = useRef(0)
+   const [menuOpen, setMenuOpen] = useState(false)
+-  const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
++  const absolutePath = inspection.required ? target?.absolutePath : meta.value?.absolutePath ?? current?.complete?.absolutePath
+   const displayPath = absolutePath ?? file.path
+   // Contributions that hand the file to the Host wait for its Host path and carry its explicit hostId.
+   const hostField = file.hostId === undefined ? {} : { hostId: file.hostId }
+@@ -197,33 +203,31 @@ export function TextPreview({
+     selected?.id, mode, file, canRead, meta.value?.version, scrollport, scrollportRevision,
+   ])
+ 
+-  const rendererReload = useCallback((): void => {
+-    if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
+-  }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
+   const observedVersion = meta.value?.version
+   const changed = (current?.version !== undefined && observedVersion !== undefined
+     && observedVersion !== current.version && observedVersion !== current.observedVersion)
+     || state?.resourcesDirty === true
+   const reload = useCallback((): void => {
+-    if (!canRead) return
+-    if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
+-    else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
+-    else rendererReload()
+-  }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
++    const read = (): void => {
++      if (meta.status === 'none') return
++      if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
++      else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
++      else if (selected !== undefined) prepareRenderer(tab.id, signal, selected.id, observedVersion, true)
++    }
++    if (inspection.required) inspection.refresh(read)
++    else read()
++  }, [inspection.required, inspection.refresh, meta.status, mode, reloadPages, reloadAll, prepareRenderer,
++    selected?.id, tab.id, file, signal, observedVersion])
+   const selectViewer = useCallback((id: string): void => {
+     actions.selected(tab.id, id)
+     setMenuOpen(false)
+   }, [actions, tab.id])
+   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
+   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
+-  // A link may name a directory, which the Host refuses to read as a file: the
+-  // tab hands its place to the file browser, which reveals that folder. When
+-  // the browser is already open, the open focuses it and this tab closes. A
+-  // folder the browser cannot take — no `files` page registered, another
+-  // Session's workspace, or a folder that Session's tree cannot expand to (it
+-  // lies outside the tree, is the tree's root itself, or carries a `..`
+-  // segment) — keeps this tab and the failure that says what could not be read.
+-  const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
++  // stat also reports application bundles as directories. Only a checked local
++  // directory may replace this tab; older hosts cannot distinguish bundles.
++  const directory = inspection.required ? target?.kind === 'directory'
++    : (namesDirectory(meta.failure) || namesDirectory(current?.failure)) && !/\.app[\\/]*$/iu.test(file.path)
+   const host = useProjection('workingDirectoryHost') ?? undefined
+   const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
+   const browsable = useDirectoryPreviews(registered => registered)
+@@ -240,7 +244,7 @@ export function TextPreview({
+     if (mode === 'renderer') {
+       if (current === undefined) return undefined
+       const revision = current.loadRevision
+-      return { kind: 'renderer', revision, reload: rendererReload,
++      return { kind: 'renderer', revision, reload,
+         failed: () => { actions.rendererFailed(tab.id, revision) },
+         loaded: (version) => { actions.rendered(tab.id, revision, version) } }
+     }
+@@ -251,7 +255,7 @@ export function TextPreview({
+     }
+     if (current === undefined || loaded.length === 0) return undefined
+     return { kind: 'text', pages: loaded, text: loaded.filter(page => page.lines > 0).map(page => page.text).join('\n'), eof: current.eof }
+-  }, [mode, loaded, current?.complete, current?.eof, current?.loadRevision, rendererReload, actions, tab.id])
++  }, [mode, loaded, current?.complete, current?.eof, current?.loadRevision, reload, actions, tab.id])
+ 
+   const frame = {
+     path: displayPath,
+@@ -268,37 +272,65 @@ export function TextPreview({
+     useTabInfo,
+     renderFactorySlot,
+   }
+-  const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
+-
+   // The tab is on its way to the file browser: it shows the ordinary progress
+   // line rather than the file's failure, which never described what the reader
+   // asked for.
+-  if (handOver) {
++  if (handOver || inspection.pending) {
+     return (
+-      <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="directory" data-textpreview-url={tab.contentId}>
++      <PreviewFrame {...frame} data-textpreview-state={handOver ? 'directory' : 'loading'} data-textpreview-url={tab.contentId}>
+         <div className={css.status}>
+           <LoadingIndicator label={t('loading')} />
+         </div>
+       </PreviewFrame>
+     )
+   }
+-  // A known binary suffix with no matching renderer never reads: no plain-text
+-  // fallback, no viewer control, only the path, the unsupported line, and the
+-  // contributions that hand the file to the Host.
+-  if (selected === undefined && unviewable) {
+-    const { name: unsupportedName } = pathPartsOf(displayPath)
++  const reloadTool = (
++    <Tooltip label={t('reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
++      <button type="button" className={css.tool} aria-label={t('reload')} data-textpreview-tool="reload"
++        aria-keyshortcuts={tab.refreshShortcut?.aria} onClick={reload}>
++        <IconRefreshOutlineRegular />
++      </button>
++    </Tooltip>
++  )
++  const unsupported = selected === undefined && unviewable
++  const inspectionFailed = inspection.result === null || inspection.result?.ok === false
++  const readFailure = hasContent ? undefined : current?.failure
++  const failure = inspection.result?.ok === false ? inspection.result.error : readFailure
++    ?? (unsupported && target === undefined ? meta.failure : undefined)
++  if (inspectionFailed || failure !== undefined || unsupported || (target !== undefined && target.kind !== 'file')) {
++    const recourse = failure === undefined ? undefined : emptyFailureRecourse(failure)
++    const available = !inspectionFailed && (failure === undefined || recourse === 'open')
++    const details = available ? target : undefined
++    const copyOnly = (inspection.required || file.hostId !== undefined) && isAbsoluteWorkspacePath(displayPath)
++    const showActions = copyOnly || (available && fileOwner !== undefined)
++    let reason: string | undefined
++    if (inspection.result === null) reason = t('error.inspection')
++    else if (failure !== undefined) reason = failureLine(t, failure)
++    else if (target?.kind === 'directory') reason = t('target.noTree')
++    else if (unsupported && (target === undefined || target.kind === 'file')) reason = t('unsupportedFile')
+     return (
+-      <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="unsupported" data-textpreview-url={tab.contentId}>
+-        <div className={css.body} data-textpreview-body>
+-          <div className={css.empty} data-textpreview-unsupported>
+-            <FileTypeIcon kind={classifyFileType(unsupportedName)} size={36} className={css.emptyIcon} />
+-            <p className={css.emptyLine}>{t('unsupportedFile')}</p>
+-            {fileOwner !== undefined && renderSlot('sidebar.right.tab.document.unpreviewable', fileOwner)}
++      <PreviewFrame {...frame} tools={reloadTool} data-textpreview-state={unsupported ? 'unsupported' : 'information'} data-textpreview-url={tab.contentId}>
++        <div className={clsx(css.body, css.infoBody)} data-textpreview-body>
++          <div className={css.empty} data-textpreview-unsupported={unsupported || undefined} data-textpreview-failed={failure?.code}>
++            {details !== undefined ? <TargetDetails target={details} t={t} />
++              : <FileTypeIcon kind={classifyFileType(pathPartsOf(displayPath).name)} size={36} className={css.emptyIcon} />}
++            {reason && <p aria-live="polite" className={css.emptyLine}>{reason}</p>}
++            {file.hostId !== undefined && <p className={css.emptyLine}>{t('target.remote')}</p>}
++            {showActions && renderSlot('sidebar.right.tab.document.unpreviewable', {
++              absolutePath: displayPath, ...hostField, ...(details && { target: details }),
++            })}
++            {(recourse === 'retry' || inspection.result === null) && (
++              <button type="button" className={css.retry} data-textpreview-retry onClick={reload}>
++                <IconRefreshOutlineRegular size={14} />
++                {t('retry')}
++              </button>
++            )}
+           </div>
+         </div>
+       </PreviewFrame>
+     )
+   }
++  const handoff = fileOwner !== undefined && target?.open === 'association' && renderSlot('sidebar.right.tab.document.actions', fileOwner)
+   if (state === undefined || selected === undefined) {
+     return (
+       <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="loading">
+@@ -311,7 +343,6 @@ export function TextPreview({
+     )
+   }
+   const next = loadedThrough + 1
+-  const { name } = pathPartsOf(displayPath)
+   const loadNext = (): void => {
+     if (!canRead || current?.loading || current?.eof) return
+     loadPage(tab.id, file, next, signal, meta.value?.version)
+@@ -405,21 +436,7 @@ export function TextPreview({
+               </button>
+             </Tooltip>
+           </span>
+-          {/* Preview and file-tree refresh controls own different reload lifecycles and locale namespaces. */}
+-          {/* jscpd:ignore-start */}
+-          <Tooltip label={t('reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
+-            <button
+-              type="button"
+-              className={css.tool}
+-              aria-label={t('reload')}
+-              data-textpreview-tool="reload"
+-              aria-keyshortcuts={tab.refreshShortcut?.aria}
+-              onClick={reload}
+-            >
+-              <IconRefreshOutlineRegular />
+-            </button>
+-          </Tooltip>
+-          {/* jscpd:ignore-end */}
++          {reloadTool}
+         </>
+       )}
+       handoff={handoff}
+@@ -453,44 +470,14 @@ export function TextPreview({
+           entryKey: selected.id, hookContext: useTabInfo,
+           fallback: <p className={css.statusLine}>{t('rendererUnavailable', { name: selected.title() })}</p>,
+         })}
+-        {current?.failure !== undefined && (hasContent
+-          ? (
+-            <p className={css.statusLine} data-textpreview-failed={current.failure.code}>
+-              <span>{failureLine(t, current.failure)}</span>
+-              <button
+-                type="button"
+-                className={css.action}
+-                data-textpreview-retry
+-                onClick={loadNext}
+-              >
+-                {t('retry')}
+-              </button>
+-            </p>
+-          )
+-          : (
+-            // With no content, the failure names its recourse: retry the
+-            // selected renderer's read when a second read may resolve it, hand
+-            // a file this preview cannot render to the unpreviewable
+-            // contributions, and offer nothing for a path with nothing to show.
+-            // Metadata observation remains owned by the resource provider.
+-            <div className={css.empty} data-textpreview-failed={current.failure.code}>
+-              <FileTypeIcon kind={classifyFileType(name)} size={36} className={css.emptyIcon} />
+-              <p className={css.emptyLine}>{failureLine(t, current.failure)}</p>
+-              {emptyFailureRecourse(current.failure) === 'open' && fileOwner !== undefined
+-                && renderSlot('sidebar.right.tab.document.unpreviewable', fileOwner)}
+-              {emptyFailureRecourse(current.failure) === 'retry' && (
+-                <button
+-                  type="button"
+-                  className={css.retry}
+-                  data-textpreview-retry
+-                  onClick={reload}
+-                >
+-                  <IconRefreshOutlineRegular size={14} />
+-                  {t('retry')}
+-                </button>
+-              )}
+-            </div>
+-          ))}
++        {current?.failure !== undefined && (
++          <p className={css.statusLine} data-textpreview-failed={current.failure.code}>
++            <span>{failureLine(t, current.failure)}</span>
++            <button type="button" className={css.action} data-textpreview-retry onClick={loadNext}>
++              {t('retry')}
++            </button>
++          </p>
++        )}
+         {mode === 'text-pages' && current !== undefined && loaded.length > 0 && !current.eof && current.failure === undefined && (
+           <button
+             type="button"
+diff --git a/packages/client/ui-sidebar-documentpreview/src/client/document/contract.ts b/packages/client/ui-sidebar-documentpreview/src/client/document/contract.ts
+index 5cdb50cd4140f18129802d66fb5291a315955545..fbc992296541c3bec84efe9a53a6453800fa8865 100644
+--- a/packages/client/ui-sidebar-documentpreview/src/client/document/contract.ts
++++ b/packages/client/ui-sidebar-documentpreview/src/client/document/contract.ts
+@@ -1,6 +1,7 @@
+ /** Document renderer slot: the owner supplies shared file state, renderers own their presentation. */
+ import type { PropsRuntime, SlotHookFactory } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
++import type { WorkspaceFileTarget } from '@deepseek-ai/dsh-api-workspace-files/types'
+ 
+ /** One loaded text window, retaining source line positions. */
+ export interface DocumentTextPage {
+@@ -92,6 +93,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+       kind: 'list'
+       scope: 'session'
+       owner: {
++        /** Local inspection result for this exact path. Absence never authorizes native actions. */
++        readonly target?: WorkspaceFileTarget
+         /** Absolute path in the file's execution environment; native actions must verify a Host mapping. */
+         readonly absolutePath: string
+         /** Non-local execution host identifier; absent for the local filesystem. */
+diff --git a/packages/client/ui-sidebar-documentpreview/src/client/failure-line.ts b/packages/client/ui-sidebar-documentpreview/src/client/failure-line.ts
+index 5ea599df2e43ce9f9cdcc673847d0febdae9e579..f8faef3b9a76339ebc8bdfbe5a35f3fc1a5892aa 100644
+--- a/packages/client/ui-sidebar-documentpreview/src/client/failure-line.ts
++++ b/packages/client/ui-sidebar-documentpreview/src/client/failure-line.ts
+@@ -8,8 +8,9 @@
+ import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
+ import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
+ 
+-/** Render a byte count the way a person reads one. */
+-function humanBytes(bytes: number): string {
++/** @param bytes - number of bytes. @returns the size in a compact display unit. */
++export function humanBytes(bytes: number): string {
++  if (bytes >= 1024 ** 3) return `${Math.round(bytes / 1024 ** 3 * 10) / 10} GB`
+   if (bytes >= 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))} MB`
+   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+   return `${bytes} B`
+@@ -24,6 +25,8 @@ function humanBytes(bytes: number): string {
+ export function failureLine(t: TranslateNS<'sidebarDocumentPreview'>, failure: RemoteFailure): string {
+   switch (failure.code) {
+     case 'workspace-file/not-found': return t('error.notFound')
++    case 'workspace-file/permission-denied':
++    case 'workspace-file/host-not-authorized': return t('error.permissionDenied')
+     case 'workspace-file/too-large':
+       return t('error.tooLarge', { limit: humanBytes(failure.details.limit) })
+     case 'workspace-file/not-text': return t('error.notText')
+@@ -60,6 +63,8 @@ export function emptyFailureRecourse(failure: RemoteFailure): EmptyFailureRecour
+     case 'workspace-file/too-large':
+       return 'open'
+     case 'workspace-file/not-found':
++    case 'workspace-file/permission-denied':
++    case 'workspace-file/host-not-authorized':
+     case 'workspace-file/not-regular-file':
+       return 'none'
+     default: return 'retry'
+diff --git a/packages/client/ui-sidebar-documentpreview/src/client/index.ts b/packages/client/ui-sidebar-documentpreview/src/client/index.ts
+index 61dfc1333848e0103e8850fd2b1d502e8e78b489..d12ff8dac89ac5256142eaf1a4fc4520871769dd 100644
+--- a/packages/client/ui-sidebar-documentpreview/src/client/index.ts
++++ b/packages/client/ui-sidebar-documentpreview/src/client/index.ts
+@@ -108,6 +108,9 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
+     subscribe: (listener: () => void) => ctx.sidebarRightTabs.subscribe(listener),
+   }
+   const hooks = { documentPreviews: source, directoryPreviews: directorySource }
++  const inspectTarget: TextPreviewInjected['inspectTarget'] = typeof ctx.remote.workspaceFiles.inspect === 'function'
++    ? (file, signal) => ctx.remote.workspaceFiles.inspect(file.sessionId, { path: file.path, details: true }, signal)
++    : undefined
+   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
+     {
+       name: 'sidebar.right.pane.tab', key: TEXTPREVIEW_ID, locale: NS, store,
+@@ -119,6 +122,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
+       },
+       inject: (sessionId, actions): TextPreviewInjected => ({
+         ...face(sessionId, actions),
++        ...(inspectTarget === undefined ? {} : { inspectTarget }),
+         hooks,
+       }),
+     },
+diff --git a/packages/client/ui-sidebar-documentpreview/src/client/locales.ts b/packages/client/ui-sidebar-documentpreview/src/client/locales.ts
+index fd5a68a843ec762481e8f435e4261bfc1a4c5853..bc91bb78039afd4a94d84794dcacfae6e5edd2b7 100644
+--- a/packages/client/ui-sidebar-documentpreview/src/client/locales.ts
++++ b/packages/client/ui-sidebar-documentpreview/src/client/locales.ts
+@@ -8,6 +8,20 @@
+ 
+ /** Simplified Chinese dictionary and key-set source of truth. */
+ export const zh = {
++  'target.application': 'macOS 应用程序',
++  'target.executable': '可执行文件',
++  'target.diskImage': '磁盘映像',
++  'target.installer': '安装包',
++  'target.directory': '文件夹',
++  'target.file': '文件',
++  'target.version': '版本',
++  'target.architecture': '架构',
++  'target.size': '大小',
++  'target.path': '路径',
++  'target.remote': '远程文件不能在本机打开或定位',
++  'target.noTree': '当前工作区的文件树无法显示此文件夹',
++  'error.permissionDenied': '没有权限访问此路径',
++  'error.inspection': '无法获取文件信息，请重试',
+   loading: '文档渲染中...',
+   loadMore: '加载更多',
+   changed: '文件已更新，当前显示为旧内容',
+@@ -37,6 +51,20 @@ export type SidebarDocumentPreviewKey = keyof typeof zh
+ 
+ /** English dictionary, checked against the Chinese key set. */
+ export const en = {
++  'target.application': 'macOS application',
++  'target.executable': 'Executable file',
++  'target.diskImage': 'Disk image',
++  'target.installer': 'Installer package',
++  'target.directory': 'Folder',
++  'target.file': 'File',
++  'target.version': 'Version',
++  'target.architecture': 'Architecture',
++  'target.size': 'Size',
++  'target.path': 'Path',
++  'target.remote': 'Remote files cannot be opened or located on this device.',
++  'target.noTree': 'The current workspace tree cannot show this folder.',
++  'error.permissionDenied': 'You do not have permission to access this path.',
++  'error.inspection': 'Could not get file information. Try again.',
+   loading: 'Rendering document...',
+   loadMore: 'Load more',
+   changed: 'The file has changed, showing the previous content.',
+@@ -63,6 +91,20 @@ export const en = {
+ 
+ /** Japanese copy, checked against the English keys. */
+ export const ja = {
++  'target.application': 'macOS アプリケーション',
++  'target.executable': '実行ファイル',
++  'target.diskImage': 'ディスクイメージ',
++  'target.installer': 'インストーラパッケージ',
++  'target.directory': 'フォルダ',
++  'target.file': 'ファイル',
++  'target.version': 'バージョン',
++  'target.architecture': 'アーキテクチャ',
++  'target.size': 'サイズ',
++  'target.path': 'パス',
++  'target.remote': 'リモートファイルをこの端末で開いたり場所を表示したりすることはできません。',
++  'target.noTree': '現在のワークスペースのツリーにこのフォルダを表示できません。',
++  'error.permissionDenied': 'このパスにアクセスする権限がありません。',
++  'error.inspection': 'ファイル情報を取得できません。もう一度お試しください。',
+   'loading': 'ドキュメントをレンダリング中…',
+   'loadMore': 'さらに読み込む',
+   'changed': 'ファイルが変更されました。以前の内容を表示しています。',
+@@ -89,6 +131,20 @@ export const ja = {
+ 
+ /** Spanish dictionary, checked against the English keys. */
+ export const es = {
++  'target.application': 'Aplicación de macOS',
++  'target.executable': 'Archivo ejecutable',
++  'target.diskImage': 'Imagen de disco',
++  'target.installer': 'Paquete de instalación',
++  'target.directory': 'Carpeta',
++  'target.file': 'Archivo',
++  'target.version': 'Versión',
++  'target.architecture': 'Arquitectura',
++  'target.size': 'Tamaño',
++  'target.path': 'Ruta',
++  'target.remote': 'Los archivos remotos no se pueden abrir ni localizar en este dispositivo.',
++  'target.noTree': 'El árbol del espacio de trabajo actual no puede mostrar esta carpeta.',
++  'error.permissionDenied': 'No tienes permiso para acceder a esta ruta.',
++  'error.inspection': 'No se pudo obtener la información del archivo. Inténtalo de nuevo.',
+   loading: 'Representando documento...',
+   loadMore: 'Cargar más',
+   changed: 'El archivo ha cambiado, mostrando el contenido anterior.',
+@@ -115,6 +171,20 @@ export const es = {
+ 
+ /** French dictionary, checked against the English keys. */
+ export const fr = {
++  'target.application': 'Application macOS',
++  'target.executable': 'Fichier exécutable',
++  'target.diskImage': 'Image disque',
++  'target.installer': 'Paquet d’installation',
++  'target.directory': 'Dossier',
++  'target.file': 'Fichier',
++  'target.version': 'Version',
++  'target.architecture': 'Architecture',
++  'target.size': 'Taille',
++  'target.path': 'Chemin',
++  'target.remote': 'Impossible d’ouvrir ou de localiser les fichiers distants sur cet appareil.',
++  'target.noTree': 'L’arborescence de l’espace de travail actuel ne peut pas afficher ce dossier.',
++  'error.permissionDenied': 'Vous n’avez pas accès à ce chemin.',
++  'error.inspection': 'Impossible de lire les informations du fichier. Réessayez.',
+   loading: 'Rendu du document...',
+   loadMore: 'Charger plus',
+   changed: 'Le fichier a changé, affichant le contenu précédent.',
+@@ -141,6 +211,20 @@ export const fr = {
+ 
+ /** German dictionary, checked against the English keys. */
+ export const de = {
++  'target.application': 'macOS-App',
++  'target.executable': 'Ausführbare Datei',
++  'target.diskImage': 'Festplattenimage',
++  'target.installer': 'Installationspaket',
++  'target.directory': 'Ordner',
++  'target.file': 'Datei',
++  'target.version': 'Version',
++  'target.architecture': 'Architektur',
++  'target.size': 'Größe',
++  'target.path': 'Pfad',
++  'target.remote': 'Remote-Dateien können auf diesem Gerät nicht geöffnet oder angezeigt werden.',
++  'target.noTree': 'Die aktuelle Arbeitsbereichsstruktur kann diesen Ordner nicht anzeigen.',
++  'error.permissionDenied': 'Keine Berechtigung für den Zugriff auf diesen Pfad.',
++  'error.inspection': 'Dateiinformationen konnten nicht abgerufen werden. Versuchen Sie es erneut.',
+   loading: 'Dokument wird gerendert...',
+   loadMore: 'Mehr laden',
+   changed: 'Die Datei wurde geändert und zeigt den vorherigen Inhalt an.',
+@@ -167,6 +251,20 @@ export const de = {
+ 
+ /** Russian dictionary, checked against the English keys. */
+ export const ru = {
++  'target.application': 'Приложение macOS',
++  'target.executable': 'Исполняемый файл',
++  'target.diskImage': 'Образ диска',
++  'target.installer': 'Установочный пакет',
++  'target.directory': 'Папка',
++  'target.file': 'Файл',
++  'target.version': 'Версия',
++  'target.architecture': 'Архитектура',
++  'target.size': 'Размер',
++  'target.path': 'Путь',
++  'target.remote': 'Удалённые файлы нельзя открыть или найти на этом устройстве.',
++  'target.noTree': 'Эту папку нельзя показать в дереве текущей рабочей области.',
++  'error.permissionDenied': 'Нет прав доступа к этому пути.',
++  'error.inspection': 'Не удалось получить сведения о файле. Повторите попытку.',
+   loading: 'Отрисовка документа…',
+   loadMore: 'Загрузить еще',
+   changed: 'Файл изменился, показано предыдущее содержимое.',
+@@ -193,6 +291,20 @@ export const ru = {
+ 
+ /** Portuguese dictionary, checked against the English keys. */
+ export const pt = {
++  'target.application': 'Aplicativo do macOS',
++  'target.executable': 'Arquivo executável',
++  'target.diskImage': 'Imagem de disco',
++  'target.installer': 'Pacote de instalação',
++  'target.directory': 'Pasta',
++  'target.file': 'Arquivo',
++  'target.version': 'Versão',
++  'target.architecture': 'Arquitetura',
++  'target.size': 'Tamanho',
++  'target.path': 'Caminho',
++  'target.remote': 'Não é possível abrir ou localizar arquivos remotos neste dispositivo.',
++  'target.noTree': 'A árvore do espaço de trabalho atual não pode mostrar esta pasta.',
++  'error.permissionDenied': 'Você não tem permissão para acessar este caminho.',
++  'error.inspection': 'Não foi possível obter os dados do arquivo. Tente novamente.',
+   loading: 'Renderizando documento...',
+   loadMore: 'Carregar mais',
+   changed: 'O arquivo foi alterado, mostrando o conteúdo anterior.',
+diff --git a/packages/client/ui-sidebar-documentpreview/tests/document-toolbar.client.spec.tsx b/packages/client/ui-sidebar-documentpreview/tests/document-toolbar.client.spec.tsx
+index b007922682bcef1e9c93613de3df171ec19ccfc2..83326614af5d8e2abf5a75c6e7802f3ebe9b8582 100644
+--- a/packages/client/ui-sidebar-documentpreview/tests/document-toolbar.client.spec.tsx
++++ b/packages/client/ui-sidebar-documentpreview/tests/document-toolbar.client.spec.tsx
+@@ -310,10 +310,10 @@ describe('document toolbar', () => {
+     expect(view.container.querySelector('[data-textpreview-unsupported]')?.textContent).toContain('unsupportedFile')
+     expect(view.container.querySelector('[data-textpreview-path]')).not.toBeNull()
+     expect(view.container.querySelector('[data-document-viewer-menu]')).toBeNull()
+-    expect(view.container.querySelector('[data-textpreview-tool="reload"]')).toBeNull()
+-    // Both handoff seats receive the file once its Host path is known.
++    expect(view.getByRole('button', { name: 'reload' })).toBeDefined()
++    // The information page owns the sole action area, even on older Hosts.
+     const header = view.container.querySelector('[data-textpreview-path]')?.parentElement
+-    expect(header?.querySelector('[data-slot="sidebar.right.tab.document.actions"]')?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
++    expect(header?.querySelector('[data-slot="sidebar.right.tab.document.actions"]')).toBeNull()
+     const empty = view.container.querySelector('[data-textpreview-unsupported]')
+     expect(empty?.querySelector('[data-slot="sidebar.right.tab.document.unpreviewable"]')?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
+     expect(h.read).not.toHaveBeenCalled()
+diff --git a/packages/client/ui-sidebar-documentpreview/tests/text-preview.client.spec.tsx b/packages/client/ui-sidebar-documentpreview/tests/text-preview.client.spec.tsx
+index fdf1d8e6ffcd6f247bbb6b5c61eea4f360ec5838..6f38d8ff0b49d6e9e0055887d1ff3db4ae3da4c3 100644
+--- a/packages/client/ui-sidebar-documentpreview/tests/text-preview.client.spec.tsx
++++ b/packages/client/ui-sidebar-documentpreview/tests/text-preview.client.spec.tsx
+@@ -13,6 +13,10 @@ import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
++import type { WorkspaceFileTarget } from '@deepseek-ai/dsh-api-workspace-files/types'
++import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
++import type { InspectTarget } from '../src/client/FileTarget.tsx'
++import { en, zh } from '../src/client/locales.ts'
+ import type { FileNavigatorInput } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
+ import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+ import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
+@@ -116,6 +120,176 @@ function click(container: HTMLElement, selector: string): void {
+   fireEvent.click(button)
+ }
+ 
++describe('TextPreview — local targets', () => {
++  const regular: WorkspaceFileTarget = { kind: 'file', absolutePath: ABSOLUTE_PATH, open: 'association', reveal: true, bytes: 4096 }
++  const inspected = (value: WorkspaceFileTarget): InspectTarget => async () => ({ ok: true, value })
++  const translate = (dict: Record<string, string>): TextPreviewProps['t'] => key => dict[key] ?? key
++  const recordSlots = () => vi.fn((key: string) => <div data-slot={key} />)
++
++  it.each([false, true])('shows the application itself even when stat reports a directory (floating: %s)', async (isFloating) => {
++    const path = `${ROOT}/VoiceStudio.app`
++    const h = harness({}, TAB_ID, `dsh-resource://file/session/${SESSION}/${path}`)
++    h.setVersion(undefined)
++    h.setFailure(new RemoteError('workspace-file/not-regular-file', 'directory', { path, kind: 'directory' }))
++    const target: WorkspaceFileTarget = {
++      kind: 'application', absolutePath: path, name: 'VoiceStudio', version: '2.3', architecture: 'arm64',
++      icon: 'data:image/png;base64,iVBORw0KGgo=', open: 'launch', reveal: true,
++    }
++    const props = h.props()
++    const info = props.useTabInfo()
++    const inspectTarget = vi.fn(async () => ({ ok: true as const, value: target }))
++    const renderSlot = recordSlots()
++    const view = render(<TextPreview {...props} inspectTarget={inspectTarget} renderSlot={renderSlot}
++      useTabInfo={() => ({ ...info, panel: { ...info.panel, isFloating } })} />)
++    await settle()
++    expect(h.tabActions.openTab).not.toHaveBeenCalled()
++    expect(h.read).not.toHaveBeenCalled()
++    expect(view.getByRole('heading', { name: 'VoiceStudio' })).toBeDefined()
++    expect(view.getByText('target.application')).toBeDefined()
++    expect(view.getByText('2.3')).toBeDefined()
++    expect(view.getByText('arm64')).toBeDefined()
++    expect(view.getByText(path)).toBeDefined()
++    expect(view.container.querySelector('img')?.src).toBe(target.icon)
++    expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.document.unpreviewable', { absolutePath: path, target })
++    expect(view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')).toBeNull()
++  })
++
++  it.each(['bytes-complete', 'renderer'] as const)('keeps an executable disguised as a document out of %s', async (loading) => {
++    const name = `${'long-name-'.repeat(18)}report.png`
++    const path = `${ROOT}/${name}`
++    const h = harness({}, TAB_ID, `dsh-resource://file/session/${SESSION}/${path}`)
++    const props = h.props()
++    const renderSlot = recordSlots()
++    const target: WorkspaceFileTarget = { ...regular, absolutePath: path, kind: 'executable', open: 'none' }
++    const view = render(<TextPreview {...props} renderSlot={renderSlot} inspectTarget={inspected(target)} t={translate(zh)}
++      useDocumentPreviews={select => select([{ id: 'image', extensions: ['png'], title: () => 'Image', loading }])} />)
++    await settle()
++    expect(h.bytes).not.toHaveBeenCalled()
++    expect(h.read).not.toHaveBeenCalled()
++    expect(renderSlot.mock.calls.every(([key]) => key === 'sidebar.right.tab.document.unpreviewable')).toBe(true)
++    expect(view.getByRole('heading', { name })).toBeDefined()
++    expect(view.getByText('可执行文件')).toBeDefined()
++    expect(view.getByText('4 KB')).toBeDefined()
++    expect(view.getByText(path)).toBeDefined()
++  })
++
++  it.each(['diskImage', 'installer'] as const)('shows a %s without reading or opening it', async (kind) => {
++    const h = harness()
++    const target: WorkspaceFileTarget = { ...regular, kind, open: 'system' }
++    const view = render(<TextPreview {...h.props()} inspectTarget={inspected(target)} t={translate(en)} />)
++    await settle()
++    expect(view.getByText(kind === 'diskImage' ? 'Disk image' : 'Installer package')).toBeDefined()
++    expect(h.read).not.toHaveBeenCalled()
++    expect(h.bytes).not.toHaveBeenCalled()
++  })
++
++  it('shows inspected details after a binary read failure and keeps only one action area', async () => {
++    const h = harness({ 1: failure('workspace-file/not-text', { path: PATH }) })
++    const props = h.props()
++    const renderSlot = recordSlots()
++    const view = render(<TextPreview {...props} inspectTarget={inspected(regular)} renderSlot={renderSlot} />)
++    await settle()
++    expect(view.getByText('4 KB')).toBeDefined()
++    expect(view.getByText('error.notText')).toBeDefined()
++    expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.document.unpreviewable', { absolutePath: ABSOLUTE_PATH, target: regular })
++    expect(view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')).toBeNull()
++  })
++
++  it('does not let an obsolete stat or a late inspection hand an application to the file tree', async () => {
++    const h = harness()
++    const pending = Promise.withResolvers<RemoteResult<WorkspaceFileTarget>>()
++    const inspectTarget = vi.fn<InspectTarget>().mockReturnValueOnce(pending.promise).mockImplementation(inspected({ ...regular, kind: 'application', open: 'none' }))
++    const view = render(<TextPreview {...h.props()} inspectTarget={inspectTarget} />)
++    expect(h.read).not.toHaveBeenCalled()
++    const actions = vi.mocked(h.props().useTabInfo().tab.actions)
++    act(() => { actions.bindCommands.mock.calls[0]![0].refresh?.() })
++    await settle()
++    expect(inspectTarget.mock.calls[0]![1].aborted).toBe(true)
++    await act(async () => { pending.resolve({ ok: true, value: { ...regular, kind: 'directory', open: 'none' } }); await pending.promise })
++    expect(h.tabActions.openTab).not.toHaveBeenCalled()
++    expect(view.getByText('target.application')).toBeDefined()
++  })
++
++  it.each([
++    ['workspace-file/not-found', 'error.notFound'],
++    ['workspace-file/permission-denied', 'error.permissionDenied'],
++  ] as const)('reports %s before suffix matching and offers only the requested path', async (code, key) => {
++    const path = '/Applications/obsolete.zip'
++    const h = harness({}, TAB_ID, `dsh-resource://file/session/${SESSION}/${path}`)
++    h.setFailure(new RemoteError('workspace-file/not-regular-file', 'directory', { path, kind: 'directory' }))
++    const renderSlot = recordSlots()
++    const inspectTarget: InspectTarget = async () => ({ ok: false, error: new RemoteError(code, 'unavailable', { path }) })
++    const view = render(<TextPreview {...h.props()} inspectTarget={inspectTarget} renderSlot={renderSlot} />)
++    await settle()
++    expect(view.getByText(key)).toBeDefined()
++    expect(view.queryByText('unsupportedFile')).toBeNull()
++    expect(h.tabActions.openTab).not.toHaveBeenCalled()
++    expect(h.read).not.toHaveBeenCalled()
++    expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.document.unpreviewable', { absolutePath: path })
++  })
++
++  it('rechecks a rejected inspection before reading and locating the requested line', async () => {
++    const h = harness({ 1: page(1, ['alpha', 'bravo'], true) })
++    const inspectTarget = vi.fn<InspectTarget>().mockRejectedValueOnce(new Error('unavailable')).mockImplementation(inspected(regular))
++    const view = render(<TextPreview {...h.props({ params: { line: 2 }, revision: 1 })} inspectTarget={inspectTarget} />)
++    await settle()
++    expect(view.getByText('error.inspection')).toBeDefined()
++    expect(h.read).not.toHaveBeenCalled()
++    const retry = view.getByRole('button', { name: 'retry' })
++    retry.focus()
++    expect(document.activeElement).toBe(retry)
++    fireEvent.click(retry)
++    await settle()
++    expect(inspectTarget).toHaveBeenCalledTimes(2)
++    expect(h.read).toHaveBeenCalledTimes(1)
++    expect(target(view.container)).toBe('2')
++  })
++
++  it('rechecks automatic refresh before a replacement file can reach the renderer', async () => {
++    const h = harness({ 1: page(1, ['previous contents'], true) })
++    const inspectTarget = vi.fn<InspectTarget>().mockImplementationOnce(inspected(regular))
++      .mockImplementation(inspected({ ...regular, kind: 'executable', open: 'none' }))
++    const props = { ...h.props(), inspectTarget }
++    const view = render(<TextPreview {...props} />)
++    await settle()
++    expect(view.getByText('previous contents')).toBeDefined()
++    h.setVersion('v2')
++    view.rerender(<TextPreview {...props} />)
++    await settle()
++    expect(view.getByText('target.executable')).toBeDefined()
++    expect(h.read).toHaveBeenCalledTimes(1)
++  })
++
++  it.each([`${ROOT}/docs`, '/outside/docs'])('hands off only a browsable, inspected folder: %s', async (path) => {
++    const h = harness({}, TAB_ID, `dsh-resource://file/session/${SESSION}/${path}`)
++    const folder: WorkspaceFileTarget = { kind: 'directory', absolutePath: path, open: 'none', reveal: true }
++    const renderSlot = recordSlots()
++    const view = render(<TextPreview {...h.props()} inspectTarget={inspected(folder)} renderSlot={renderSlot} />)
++    await settle()
++    expect(h.read).not.toHaveBeenCalled()
++    if (path.startsWith(ROOT)) {
++      expect(h.tabActions.openTab).toHaveBeenCalledWith('files', { params: { path }, replaceTab: true })
++    } else {
++      expect(h.tabActions.openTab).not.toHaveBeenCalled()
++      expect(view.getByText('target.noTree')).toBeDefined()
++      expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.document.unpreviewable', { absolutePath: path, target: folder })
++    }
++  })
++
++  it('never inspects a remote archive locally, even before metadata arrives', async () => {
++    const path = '/remote/release.zip'
++    const h = harness({}, TAB_ID, `dsh-resource://file/session/${SESSION}/${path}?host=build`)
++    h.setVersion(undefined)
++    const renderSlot = recordSlots()
++    const inspectTarget = vi.fn<InspectTarget>()
++    const view = render(<TextPreview {...h.props()} inspectTarget={inspectTarget} renderSlot={renderSlot} />)
++    await settle()
++    expect(inspectTarget).not.toHaveBeenCalled()
++    expect(view.getByText('target.remote')).toBeDefined()
++    expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.document.unpreviewable', { absolutePath: path, hostId: 'build' })
++  })
++})
++
+ describe('TextPreview — pages', () => {
+   it.each([ABSOLUTE_PATH, 'C:\\work\\project\\notes.md', '\\\\host\\share\\notes.md'])(
+     'shows the Host path %s in the header and tooltip even when text cannot be read',
+@@ -231,9 +405,7 @@ describe('TextPreview — pages', () => {
+     expect(view.container.querySelector('[data-textpreview-retry]')).toBeNull()
+     const seat = failed?.querySelector('[data-slot="sidebar.right.tab.document.unpreviewable"]')
+     expect(seat?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
+-    // The header's own handoff seat receives the same file.
+-    const actions = view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')
+-    expect(actions?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
++    expect(view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')).toBeNull()
+   })
+ 
+   it.each(['build', 'other'])('checks the active host before handing a directory on %s to the tree', async (hostId) => {
+@@ -887,10 +1059,14 @@ describe('TextPreview — workspace navigator Factories', () => {
+ 
+   it('keeps the Factory positions\' and the handoff\'s DOM identity while the preview goes from waiting to loaded', async () => {
+     const h = harness({ 1: page(1, ['a'], true) })
+-    const props = h.props()
++    const inspectTarget: InspectTarget = async () => ({ ok: true, value: {
++      absolutePath: ABSOLUTE_PATH, kind: 'file', open: 'association', reveal: true,
++    } })
++    const props = { ...h.props(), inspectTarget }
+     const renderFactorySlot = vi.fn(props.renderFactorySlot)
+     const none: TextPreviewProps['useDocumentPreviews'] = select => select([])
+     const view = render(<TextPreview {...props} renderFactorySlot={renderFactorySlot} useDocumentPreviews={none} />)
++    await settle()
+     expect(renderFactorySlot.mock.calls).toEqual([
+       ['sidebar.files.navigator.toggle', { useTabInfo: props.useTabInfo }],
+       ['sidebar.files.navigator', { useTabInfo: props.useTabInfo, page: false, onOpen: expect.any(Function) as FileNavigatorInput['onOpen'] }],
+diff --git a/packages/util/native-command/src/file-applications.ts b/packages/util/native-command/src/file-applications.ts
+index ef212d788b0c5d7f7aaa70706d40984706b7b4ce..4c97b934b97f44765121f2b03a583388890160e8 100644
+--- a/packages/util/native-command/src/file-applications.ts
++++ b/packages/util/native-command/src/file-applications.ts
+@@ -6,9 +6,34 @@ import { nativeFileManager } from './path-opener.ts'
+ import type { PathOpenerInternals } from './path-opener.ts'
+ import { parseNativeFileApplications, type NativeFileApplication } from './types.ts'
+ 
+-/** AppKit runs inside the system JXA host; paths arrive as argv, never executable source. */
+-const MAC_APPLICATIONS = `
++const MAC_THUMBNAIL = `
+ ObjC.import('AppKit');
++function thumbnail(icon, size) {
++  if (icon.isNil()) return null;
++  var image = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));
++  image.lockFocus;
++  icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, size, size), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1);
++  image.unlockFocus;
++  var bitmap = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
++  var png = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
++  return png.isNil() ? null : 'data:image/png;base64,' + ObjC.unwrap(png.base64EncodedStringWithOptions(0));
++}`
++
++/**
++ * Render a verified local icon resource without loading the application bundle.
++ * @param path - absolute path to an authorized ICNS resource.
++ * @param signal - caller lifetime.
++ * @returns a bounded PNG data URL, or undefined when the icon is unavailable.
++ */
++export async function macApplicationIcon(path: string, signal: AbortSignal): Promise<string | undefined> {
++  const script = `${MAC_THUMBNAIL}\nfunction run(argv) { return thumbnail($.NSImage.alloc.initWithContentsOfFile(argv[0]), 96); }`
++  const { stdout } = await runNativeCommand('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, path], signal, 'hidden')
++  const icon = stdout.trim()
++  return icon.length <= 256 * 1024 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/u.test(icon) ? icon : undefined
++}
++
++/** AppKit runs inside the system JXA host; paths arrive as argv, never executable source. */
++const MAC_APPLICATIONS = `${MAC_THUMBNAIL}
+ function run(argv) {
+   var workspace = $.NSWorkspace.sharedWorkspace;
+   var file = $.NSURL.fileURLWithPath(argv[0]);
+@@ -19,17 +44,7 @@ function run(argv) {
+   for (var i = 0; i < urls.count; i++) {
+     var url = urls.objectAtIndex(i);
+     var path = ObjC.unwrap(url.path);
+-    var image = null;
+-    if (argv[1] === 'icons') {
+-      var icon = workspace.iconForFile(path);
+-      var thumbnail = $.NSImage.alloc.initWithSize($.NSMakeSize(32, 32));
+-      thumbnail.lockFocus;
+-      icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 32, 32), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1);
+-      thumbnail.unlockFocus;
+-      var bitmap = $.NSBitmapImageRep.imageRepWithData(thumbnail.TIFFRepresentation);
+-      var png = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+-      image = png.isNil() ? null : 'data:image/png;base64,' + ObjC.unwrap(png.base64EncodedStringWithOptions(0));
+-    }
++    var image = argv[1] === 'icons' ? thumbnail(workspace.iconForFile(path), 32) : null;
+     var bundle = $.NSBundle.bundleWithURL(url);
+     var bundleId = bundle.isNil() || bundle.bundleIdentifier.isNil() ? null : ObjC.unwrap(bundle.bundleIdentifier);
+     var version = bundle.isNil() ? null : bundle.objectForInfoDictionaryKey('CFBundleShortVersionString');
+@@ -72,7 +87,7 @@ async function queryFileApplications(
+   if (target.platform === 'linux') return linuxFileApplications(path, signal, run, internals.env ?? process.env)
+   if (target.platform === 'darwin') {
+     const { stdout } = await run('osascript', ['-l', 'JavaScript', '-e', MAC_APPLICATIONS, target.path, display ? 'icons' : 'handlers'], signal, 'hidden')
+-    const applications = parseMacApplications(JSON.parse(stdout))
++    const applications = parseMacApplications(JSON.parse(stdout)).filter(isDocumentApplication)
+     return display ? dedupeMacApplications(applications) : applications
+   }
+   if (target.platform !== 'win32') return []
+@@ -86,6 +101,21 @@ interface MacApplication extends NativeFileApplication {
+   readonly version: string | null
+ }
+ 
++const RUNNER = new RegExp([
++  '(?:^|[^a-z0-9])(?:terminal|iterm2?|ghostty|warp|alacritty|kitty|wezterm|konsole|xterm|windowsTerminal|',
++  'cmd|powershell|pwsh|wscript|cscript|mshta|sh|bash|zsh|fish|python(?:w|launcher|[0-9.]+)?|ruby|perl|node|',
++  'javaw?|jarlauncher|osascript|automator|applicationstub|wine)(?:[^a-z0-9]|$)',
++].join(''), 'iu')
++
++/**
++ * Exclude execution handlers even when their localized display name or bundle path changes.
++ * @param app - registered handler and, on macOS, the bundle identifier before display deduplication.
++ * @returns false for known terminals, script runners and interpreters.
++ */
++export function isDocumentApplication(app: NativeFileApplication & { readonly bundle?: string | null }): boolean {
++  return !RUNNER.test(app.bundle ?? '') && !RUNNER.test(app.id.split(/[/\\]/u).at(-1) ?? '') && !RUNNER.test(app.name)
++}
++
+ /**
+  * Validate every entry of the decoded macOS query output, base fields and grouping metadata alike.
+  * @param value - decoded application list from the macOS query.
+@@ -156,23 +186,28 @@ function compareVersions(left: string | null, right: string | null): number {
+ /**
+  * Open a file in a currently registered handler; stale or arbitrary application identifiers are rejected.
+  * Validation checks the complete registered list, so macOS copies collapsed out of the display list stay openable.
++ * The optional path check runs once before handoff, is not retained, and rejects the operation on failure.
+  * @param path - verified absolute local file path.
+  * @param application - identifier returned by the file association query.
+  * @param signal - caller lifetime, propagated to query and launch.
+- * @param internals - platform and command adapter for deterministic tests.
++ * @param internals - platform, command adapter, and the caller's last path check after handler discovery.
+  * @returns after the system launcher accepts the file.
+  */
+ export async function openNativeFileApplication(
+-  path: string, application: string, signal: AbortSignal, internals: PathOpenerInternals = {},
++  path: string, application: string, signal: AbortSignal,
++  internals: PathOpenerInternals & { readonly beforeHandoff?: () => Promise<void> } = {},
+ ): Promise<void> {
+   const target = await desktopTarget(path, signal, internals)
+   const run = internals.run ?? runNativeCommand
+   if (target.platform === 'win32') {
++    await internals.beforeHandoff?.()
+     await windowsFileApplications(target.path, application, signal, run)
+     return
+   }
+   const apps = await queryFileApplications(path, signal, internals, false)
+   if (!apps.some(app => app.id === application)) throw new Error('Application is not registered for this file')
++  await internals.beforeHandoff?.()
++  signal.throwIfAborted()
+   if (target.platform === 'linux') await run('gio', ['launch', application, path], signal, 'hidden')
+   else await run('open', ['-a', application, path], signal, 'hidden')
+ }
+diff --git a/packages/util/native-command/src/index.ts b/packages/util/native-command/src/index.ts
+index 1eeee31bb37e9a998a20a2e0f1740ceb55c4f88f..1641a37a57f52cbbdbd1f83685a90387a21c3b27 100644
+--- a/packages/util/native-command/src/index.ts
++++ b/packages/util/native-command/src/index.ts
+@@ -22,7 +22,7 @@ export type {
+   PathOpenerRunner,
+ } from './path-opener.ts'
+ 
+-export { nativeFileApplications, openNativeFileApplication } from './file-applications.ts'
++export { isDocumentApplication, macApplicationIcon, nativeFileApplications, openNativeFileApplication } from './file-applications.ts'
+ export type { NativeFileApplication } from './types.ts'
+ 
+ export { desktopEntryFields, desktopDataDirectories, desktopApplicationIcon } from './desktop-entry.ts'
+diff --git a/packages/util/native-command/tests/file-applications.spec.ts b/packages/util/native-command/tests/file-applications.spec.ts
+index f14d299d73e8844f924b1d691a3c30064925f96b..a3c121c383c903022189157239f72634c7c50e92 100644
+--- a/packages/util/native-command/tests/file-applications.spec.ts
++++ b/packages/util/native-command/tests/file-applications.spec.ts
+@@ -8,6 +8,15 @@ const application = { id: '/Applications/Music.app', name: 'Music', default: tru
+ const signal = new AbortController().signal
+ 
+ describe('native file associations', () => {
++  it('refuses a renamed Terminal bundle in discovery and explicit launch', async () => {
++    const stdout = JSON.stringify([{ ...application, bundle: 'com.apple.Terminal' }])
++    const run = vi.fn(async () => ({ stdout, stderr: '' }))
++    const facts = { platform: 'darwin' as const, run }
++    await expect(nativeFileApplications('/file.txt', signal, facts)).resolves.toEqual([])
++    await expect(openNativeFileApplication('/file.txt', application.id, signal, facts)).rejects.toThrow('not registered')
++    expect(run).toHaveBeenCalledTimes(2)
++  })
++
+   it('passes file paths as arguments and preserves the desktop default', async () => {
+     const run = vi.fn(async () => ({ stdout: JSON.stringify([application]), stderr: '' }))
+     const path = '/tmp/中文 $(touch nope).mp3'
+diff --git a/snapshots/web/document-preview/document.expected.md b/snapshots/web/document-preview/document.expected.md
+index d1b24d812a94d51723951f543c37367cbbf268d7..cc1cc4bd2ccb37b0f8b5913fd9d295d372027a53 100644
+--- a/snapshots/web/document-preview/document.expected.md
++++ b/snapshots/web/document-preview/document.expected.md
+@@ -123,5 +123,5 @@
+ 
+ - State: unsupported
+ - Line: Preview is not available for this file type yet.
+-- Header control has no text: true
+-- Empty-state control has text: true
++- Copy action: Copy file path
++- Size: 8 B

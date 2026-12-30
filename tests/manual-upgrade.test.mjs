@@ -3,11 +3,11 @@ import { execFileSync, spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { upgrade } from '../scripts/manual-upgrade.mjs'
-import { observeExits, waitForOwner, writers } from '../scripts/manual-macos.mjs'
+import { inventory, upgrade } from '../scripts/manual-upgrade.mjs'
+import { observeExits, occupied, waitForOwner, writers } from '../scripts/manual-macos.mjs'
 
 const sql = (file, query) => execFileSync('/usr/bin/sqlite3', ['-init', '/dev/null', file, query], { encoding: 'utf8' }).trim()
 const mac = process.platform === 'darwin'
@@ -49,12 +49,28 @@ test('manual exit: preserve last writes, previous app and candidate; reopen once
   await upgrade(io)
   assert.equal(launches(), 1)
   assert.equal(build(io.source), 'new')
-  assert.equal(build(join(io.record, 'exchange.app')), 'old')
+  assert.equal(build(join(io.record, 'previous.app')), 'old')
+  assert.equal(fs.existsSync(join(io.record, 'exchange.app')), false)
+  assert.equal(fs.existsSync(join(io.record, 'scratch')), false)
   const manifest = JSON.parse(fs.readFileSync(join(io.record, 'snapshot.json')))
   assert.deepEqual(manifest.builds, io.builds)
   assert.equal(sql(join(io.record, manifest.databases[0].file), 'select sum(v) from items'), '3')
   assert.equal(fs.readlinkSync(join(io.record, 'data/link')), '../external')
   assert.equal(JSON.parse(fs.readFileSync(join(io.record, 'success.json'))).pid, 42)
+})
+
+test('a replaced scratch file during launch prevents removal and rotation', { skip: !mac }, async t => {
+  const { io, build } = fixture(t)
+  const path = join(io.record, 'scratch/0.sqlite')
+  const launch = io.launch
+  io.launch = () => {
+    fs.writeFileSync(path, 'unexpected')
+    return launch()
+  }
+  assert.equal(await upgrade(io), false)
+  assert.equal(fs.readFileSync(path, 'utf8'), 'unexpected')
+  assert.equal(build(join(io.record, 'exchange.app')), 'old')
+  assert.ok(fs.existsSync(join(io.record, 'success.json')))
 })
 
 test('a cancelled prompt must disarm the waiter before any later exit', async () => {
@@ -80,6 +96,56 @@ test('waiter rejects timeout and unknown states', async () => {
   for (const state of ['ready', 'closing', 'unknown']) {
     await assert.rejects(waitForOwner({ poll: () => false, status: async () => state }, 20), /时限|未知/)
   }
+})
+
+for (const state of ['idle', 'reader', 'uncertain', 'replaced', 'busy', 'closing']) {
+  test(`timeout before swap: ${state}`, { skip: !mac }, async t => {
+    const { io, build, launches } = fixture(t)
+    const staged = join(io.record, 'exchange.app')
+    let reader
+    io.confirmRunning = async () => { if (state === 'uncertain') throw Error('lost host') }
+    io.wait = async () => {
+      if (state === 'reader') reader = fs.openSync(join(staged, 'build'), 'r')
+      if (state === 'replaced') {
+        fs.renameSync(staged, join(io.record, 'moved.app'))
+        fs.cpSync(io.source, staged, { recursive: true })
+      }
+      // A quit dialog or disconnect can straddle the deadline. Even if the
+      // original Host is ready again afterwards, this was not an idle timeout.
+      const last = ['busy', 'closing'].includes(state) ? state : 'ready'
+      await waitForOwner({ poll: () => false, status: async () => last }, 10)
+    }
+    try { await assert.rejects(upgrade(io), /时限/) }
+    finally { if (reader !== undefined) fs.closeSync(reader) }
+    assert.equal(build(io.app), 'old')
+    assert.equal(launches(), 0)
+    assert.equal(fs.existsSync(staged), state !== 'idle')
+    assert.equal(fs.existsSync(join(io.record, 'success.json')), false)
+  })
+}
+
+test('database discovery never follows directory links or promotes a file link', { skip: !mac }, t => {
+  const { io, db } = fixture(t)
+  const storages = join(io.roots.data, '..', 'storage')
+  fs.mkdirSync(storages)
+  fs.symlinkSync('../data', join(storages, 'link'))
+  assert.deepEqual(inventory({ storages }, []), [])
+  fs.symlinkSync(db, join(storages, 'external.sqlite'))
+  assert.deepEqual(inventory({ storages }, []), [])
+})
+
+test('state archives stay in the cold tree without extra SQLite exports; explicit databases win', { skip: !mac }, t => {
+  const { io } = fixture(t)
+  const state = io.roots.data
+  const paths = ['backup-123456789abc', 'install-worker-isolation-123456789abc-r2', 'backup-service', 'superagent-desktop']
+    .map(name => {
+      fs.mkdirSync(join(state, name))
+      const file = join(state, name, 'orchestrator.sqlite')
+      fs.writeFileSync(file, 'fixture')
+      return file
+    })
+  assert.deepEqual(inventory({ state }, [paths[0]]), [paths[0], paths[2], paths[3], join(state, 'state.sqlite')].sort())
+  assert.deepEqual(inventory({ state }, []), [paths[2], paths[3], join(state, 'state.sqlite')].sort())
 })
 
 test('discover a plugin database created after the initial inventory', { skip: !mac }, async t => {
@@ -173,6 +239,7 @@ test('directory occupancy and read-only files are harmless, not a process exempt
   try {
     process.chdir(io.roots.data)
     assert.deepEqual(writers([io.roots.data]), [])
+    assert.ok(occupied([db]).includes(process.pid))
     const write = fs.openSync(db, 'r+')
     try { assert.ok(writers([io.roots.data]).includes(process.pid)) } finally { fs.closeSync(write) }
   } finally { fs.closeSync(read); process.chdir(previous) }
@@ -215,7 +282,8 @@ test('Darwin exit events and real atomic swap on isolated bundles', {
   }
   assert.equal(launches(), 1)
   assert.equal(build(io.app), 'new')
-  assert.equal(build(join(io.record, 'exchange.app')), 'old')
+  assert.equal(build(join(io.record, 'previous.app')), 'old')
+  assert.equal(fs.existsSync(join(io.record, 'exchange.app')), false)
 })
 
 for (const outcome of ['ready', 'wrong version', 'wrong service']) {
@@ -229,13 +297,16 @@ async function exerciseDeployment(t, outcome) {
   fs.mkdirSync(join(home, 'Applications'))
   fs.renameSync(io.app, app)
   fs.mkdirSync(join(home, '.dsh/profiles/desktop'), { recursive: true })
-  const old = { version: '1.0.0', commit: 'a'.repeat(40), digest: '1'.repeat(64) }
-  const target = { version: '2.0.0', commit: 'b'.repeat(40), digest: '2'.repeat(64) }
+  const builds = ['old', 'new', 'third', 'fourth', 'fifth'].map((name, i) => [name, {
+    version: `${i + 1}.0.0`, commit: String(i).repeat(40), digest: String(i).repeat(64),
+  }])
+  const versions = new Map(builds)
+  let old = versions.get('old'), target = versions.get('new')
   const product = 'c'.repeat(40)
   let pid = 10, launches = 0, closed = false
   const hosts = []
   const request = { source: io.source, target, product, directories: [io.roots.data], databases: [db],
-    inspectBundle: path => build(path) === 'old' ? old : target, recheck() {}, check: true }
+    inspectBundle: path => versions.get(build(path)), recheck() {}, check: true }
   const platform = {
     home, installedMacOSApp: () => app, runningPid: () => pid,
     status: async n => ({ pid: n, hostPid: n + 1, port: 1234, version: n === 10 ? old.version : target.version,
@@ -256,7 +327,7 @@ async function exerciseDeployment(t, outcome) {
       } }
     },
     async reopen(path, previous) {
-      assert.equal(pid, undefined); assert.equal(previous, 10); assert.equal(build(path), 'new')
+      assert.equal(pid, undefined); assert.equal(previous, 10); assert.equal(build(path), build(io.source))
       launches++; return pid = 20
     },
   }
@@ -271,9 +342,14 @@ async function exerciseDeployment(t, outcome) {
     const parent = join(home, '.dsh/backups')
     const [run] = fs.readdirSync(parent)
     assert.equal(build(join(parent, run, 'previous.app')), 'old')
+    assert.equal(build(join(parent, run, 'exchange.app')), 'old')
+    assert.ok(fs.existsSync(join(parent, run, 'scratch')))
     assert.equal(fs.existsSync(join(parent, run, 'success.json')), false)
     return
   }
+  const attachment = join(home, '.dsh/attachments')
+  fs.mkdirSync(attachment)
+  fs.writeFileSync(join(attachment, 'asset'), Buffer.alloc(1024 * 1024, 7))
   const record = await deployLocal(request, platform)
   assert.equal(closed, true)
   assert.equal(launches, 1)
@@ -281,4 +357,33 @@ async function exerciseDeployment(t, outcome) {
   const ready = JSON.parse(fs.readFileSync(join(record, 'success.json')))
   assert.deepEqual(ready, { ...await platform.status(20), app, product, digest: target.digest })
   assert.equal(sql(join(record, 'verified-0.sqlite'), 'select sum(v) from items'), '4')
+  const cli = (...args) => JSON.parse(execFileSync(process.execPath, [join(import.meta.dirname, '../scripts/backups.mjs'), ...args], {
+    env: { HOME: home }, encoding: 'utf8', stdio: 'pipe',
+  }))
+  assert.ok(fs.existsSync(join(record, 'seal.json')))
+  const retained = []
+  for (const [name, next] of builds.slice(2)) {
+    pid = 10
+    old = target
+    request.target = target = next
+    fs.writeFileSync(join(io.source, 'build'), name)
+    fs.writeFileSync(join(attachment, 'note'), name)
+    retained.push(await deployLocal(request, platform))
+  }
+  fs.writeFileSync(join(attachment, 'asset'), 'changed')
+  assert.equal(fs.existsSync(record), false)
+  assert.equal(cli('list').records.length, 3)
+  for (const [i, path] of retained.entries()) {
+    const info = cli('check', basename(path))
+    assert.equal(info.previous.version, builds[i + 1][1].version)
+    assert.ok(info.reusedBytes >= 1024 * 1024)
+    assert.equal(fs.readFileSync(join(path, 'attachments/note'), 'utf8'), builds[i + 2][0])
+    assert.equal(fs.statSync(join(path, 'attachments/asset')).size, 1024 * 1024)
+    assert.equal(sql(join(path, 'verified-0.sqlite'), 'select sum(v) from items'), String(7 + i * 3))
+  }
+  const keep = basename(retained[0])
+  assert.deepEqual(cli('keep', keep), { kept: keep })
+  const plan = cli('preview')
+  assert.match(plan.records.find(item => item.name === keep).reasons.join(), /KEEP/)
+  assert.deepEqual(cli('apply', plan.token), { removed: [] })
 }

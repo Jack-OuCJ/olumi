@@ -1,40 +1,29 @@
 // One local transaction. No quit IPC, process termination or resume path.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { copyRoot } from './backup-copy.mjs'
+import { digest } from './backup-digest.mjs'
+import { occupied, QuitTimeout } from './manual-macos.mjs'
 
 function run(file, args) {
   return execFileSync(file, args, { encoding: 'utf8', env: {}, stdio: 'pipe', timeout: 120_000 }).trim()
 }
 
-// APFS clonefile emits source-side metadata events, indistinguishable from
-// concurrent changes. Use regular copies for the monitored data directories.
+// App bundles are independent of the incremental cold data roots.
 const copy = (src, dest) => run('/bin/cp', ['-Rp', src, dest])
 const save = (path, value) => fs.writeFileSync(path, JSON.stringify(value, null, 2) + '\n', {
   flag: 'wx', mode: 0o600, flush: true,
 })
 
-// Hash link text, never the external plugin directory it may point to.
-function digest(root) {
-  const hash = createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024)
-  function visit(name) {
-    const path = join(root, name), stat = fs.lstatSync(path)
-    hash.update(JSON.stringify([name, stat.mode, stat.isFile() ? stat.size : null]))
-    if (stat.isDirectory()) {
-      for (const child of fs.readdirSync(path).sort()) visit(join(name, child))
-    } else if (stat.isSymbolicLink()) hash.update(JSON.stringify(fs.readlinkSync(path)))
-    else if (stat.isFile()) {
-      const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-      try {
-        for (let n; (n = fs.readSync(fd, buffer));) hash.update(buffer.subarray(0, n))
-      } finally { fs.closeSync(fd) }
-    } else throw Error('数据目录含未关闭的特殊文件')
+// Node's recursive readdir can descend into directory links on macOS.
+function* regularFiles(root) {
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (entry.isDirectory()) yield* regularFiles(join(root, entry.name))
+    else if (entry.isFile()) yield entry
   }
-  visit('')
-  return hash.digest('hex')
 }
 
 // Include databases created during shutdown. Nested state archives and Chromium
@@ -43,12 +32,16 @@ export function inventory(roots, known) {
   const files = new Set(known)
   for (const [key, root] of Object.entries(roots)) {
     if (!['state', 'search', 'electron', 'storages'].includes(key) && !key.startsWith('extra-')) continue
-    for (const entry of fs.readdirSync(root, { recursive: true, withFileTypes: true })) {
-      if (entry.isDirectory()) continue
+    for (const entry of regularFiles(root)) {
       const file = entry.name, path = join(entry.parentPath, file)
       if (key === 'electron' ? file !== 'declarative_performance_observer.db' : !/\.(sqlite3?|db3?)$/i.test(file)) continue
-      if (key === 'state' && (relative(root, path).split(sep).length > 2 ||
-        (file === 'state.db' && fs.lstatSync(path).size === 0))) continue
+      if (key === 'state') {
+        const parts = relative(root, path).split(sep)
+        // Keep archived bytes, but don't promote old install snapshots to live
+        // databases. Explicit paths and open Host databases remain in `files`.
+        if (parts.length > 2 || /^(backup|install-worker-isolation)-[a-f0-9]{12}(-r\d+)?$/.test(parts[0]) ||
+            (file === 'state.db' && fs.lstatSync(path).size === 0)) continue
+      }
       files.add(path)
     }
   }
@@ -72,20 +65,61 @@ function snapshot(record, roots, source, index) {
   const dest = join(record, file)
   assert.ok(!dest.includes("'"))
   sql(work, `.backup '${dest}'`)
-  assert.equal(sql(dest, 'PRAGMA journal_mode=DELETE; PRAGMA integrity_check;'), 'delete\nok')
+  assert.equal(sql(dest, 'PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=DELETE; PRAGMA integrity_check;'), 'exclusive\ndelete\nok')
   assert.ok(Number(sql(dest, 'SELECT count(*) FROM sqlite_schema')) > 0)
   return { source, file, digest: digest(dest) }
+}
+
+function identity(path) {
+  const stat = fs.lstatSync(path, { bigint: true })
+  assert.ok(stat.isDirectory() && fs.realpathSync(path) === path)
+  return [stat.dev, stat.ino]
+}
+
+function workFiles(scratch, count) {
+  return fs.readdirSync(scratch).sort().map(name => {
+    const match = /^(\d+)\.sqlite(?:-wal|-shm|-journal)?$/.exec(name)
+    const stat = fs.lstatSync(join(scratch, name), { bigint: true })
+    assert.ok(stat.isFile() && stat.nlink === 1n && match && Number(match[1]) < count)
+    return [name, stat.dev, stat.ino, stat.size, stat.ctimeNs]
+  })
+}
+
+function verifyArchive(record, manifest, verify) {
+  const file = join(record, 'snapshot.json')
+  assert.ok(fs.lstatSync(file).isFile())
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), manifest)
+  verify(join(record, 'previous.app'), 'old')
+  for (const { file, digest: expected } of manifest.databases) assert.equal(digest(join(record, file)), expected)
+  for (const [name, hash] of Object.entries(manifest.hashes)) {
+    assert.equal(digest(join(record, name)), hash, `备份不一致：${name}`)
+  }
 }
 
 export async function upgrade(io) {
   const { app, source, record, roots, verify, stopped } = io
   assert.ok(io.builds?.old && io.builds.new)
   fs.mkdirSync(record, { mode: 0o700 }) // Exclusive: never resume a previous attempt.
-  assert.equal(fs.realpathSync(record), record)
+  const owner = identity(record)
   const staged = join(record, 'exchange.app')
   verify(app, 'old'); verify(source, 'new')
   copy(source, staged); verify(staged, 'new')
-  await io.wait()
+  const before = identity(app), pending = identity(staged)
+  try { await io.wait() } catch (error) {
+    if (error instanceof QuitTimeout) {
+      try {
+        await io.confirmRunning()
+        verify(app, 'old'); verify(staged, 'new')
+        assert.equal(occupied([staged]).length, 0)
+        assert.deepEqual(identity(record), owner)
+        assert.deepEqual(identity(app), before)
+        assert.deepEqual(identity(staged), pending)
+        fs.rmSync(staged, { recursive: true })
+        console.log('未发生交换，已回收本轮暂存应用。')
+      } catch { console.warn('暂存应用未确认回收，请保留现场。') }
+    }
+    throw error
+  }
   stopped()
   // lsof cannot see a writer that already closed its file. Keep recursive
   // macOS change notifications active throughout the cold copy and swap.
@@ -112,13 +146,35 @@ export async function upgrade(io) {
     await delay(500)
     assert.ok(!changed, '停机数据或备份发生变化，或文件监测已失效')
   }
+  let published
   try {
     await arm(Object.values(roots))
-    await publish(io, staged, arm, fence)
+    published = await publish(io, staged, arm, fence)
   } finally { for (const watcher of watches) watcher.close() }
   const ready = await io.launch()
+  assert.deepEqual(identity(record), owner)
+  const { manifest, original, candidate, scratch, work } = published
+  assert.deepEqual(identity(app), candidate)
+  verify(app, 'new')
+  verifyArchive(record, manifest, verify)
+  verify(staged, 'old')
   save(join(record, 'success.json'), ready)
   console.log('已重开一次，版本和本机服务核验通过。')
+  // Only now are the swapped-out original and WAL work area redundant.
+  // Never resume interrupted housekeeping or enroll it in automatic rotation.
+  try {
+    assert.equal(occupied([scratch, staged]).length, 0)
+    assert.deepEqual(identity(record), owner)
+    assert.deepEqual(identity(staged), original)
+    assert.deepEqual(identity(scratch), work)
+    assert.deepEqual(workFiles(scratch, manifest.databases.length), published.files)
+    fs.rmSync(scratch, { recursive: true })
+    fs.rmSync(staged, { recursive: true })
+    return true
+  } catch {
+    console.warn('未完成备份收尾，保留现场，不参与轮换。')
+    return false
+  }
 }
 
 async function publish(io, staged, arm, fence) {
@@ -126,32 +182,32 @@ async function publish(io, staged, arm, fence) {
   console.log('已退出，正在核对停机备份…')
   const databases = inventory(roots, io.databases)
   const hashes = {}
+  let reusedBytes = 0
   for (const [name, path] of Object.entries(roots)) {
     assert.equal(fs.realpathSync(path), path)
     hashes[name] = digest(path)
-    copy(path, join(record, name))
+    const basis = io.basis && join(io.basis, name)
+    reusedBytes += copyRoot(path, join(record, name), basis, databases).reusedBytes
     assert.equal(digest(join(record, name)), hashes[name], `备份不一致：${name}`)
   }
-  fs.mkdirSync(join(record, 'scratch'), { mode: 0o700 })
+  const scratch = join(record, 'scratch')
+  fs.mkdirSync(scratch, { mode: 0o700 })
+  const work = identity(scratch)
   assert.ok(databases.length)
   const copies = databases.map((path, i) => snapshot(record, roots, path, i))
+  const files = workFiles(scratch, copies.length)
   const previous = join(record, 'previous.app')
   copy(app, previous); verify(previous, 'old')
-  const manifest = { app, source, roots, hashes, databases: copies, builds: io.builds }
+  const manifest = {
+    app, source, roots, hashes, databases: copies, builds: io.builds,
+    previousDigest: digest(previous), installedDigest: digest(staged), reusedBytes,
+  }
   save(join(record, 'snapshot.json'), manifest)
   const archived = [...Object.keys(roots), 'snapshot.json', 'previous.app', ...copies.map(c => c.file)]
   await arm(archived.map(name => join(record, name)))
-  assert.deepEqual(JSON.parse(fs.readFileSync(join(record, 'snapshot.json'))), manifest)
-  verify(previous, 'old')
-  for (const { file, digest: expected } of copies) assert.equal(digest(join(record, file)), expected)
+  verifyArchive(record, manifest, verify)
   for (const [name, path] of Object.entries(roots)) {
-    assert.equal(digest(join(record, name)), hashes[name], `备份不一致：${name}`)
     assert.equal(digest(path), hashes[name], `数据发生变化：${name}`)
-  }
-  function identity(path) {
-    const stat = fs.lstatSync(path, { bigint: true })
-    assert.ok(stat.isDirectory())
-    return [stat.dev, stat.ino]
   }
   const original = identity(app), candidate = identity(staged)
   verify(staged, 'new'); verify(app, 'old')
@@ -173,4 +229,5 @@ async function publish(io, staged, arm, fence) {
   await fence()
   assert.deepEqual(identity(app), candidate)
   assert.deepEqual(identity(staged), original)
+  return { manifest, original, candidate, scratch, work, files }
 }

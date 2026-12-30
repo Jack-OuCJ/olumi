@@ -7,6 +7,8 @@ import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { latest, preview, rotate, seal } from './backup-rotation.mjs'
+import { withBackupLock } from './backups.mjs'
 import { observeExits, waitForOwner, waitForRelease, writers } from './manual-macos.mjs'
 import { inventory, upgrade } from './manual-upgrade.mjs'
 
@@ -127,20 +129,26 @@ export async function deployLocal(request, platform) {
       verify(app, 'old'); verify(source, 'new')
       writers(watched)
       assert.ok(!events.poll())
+      console.log('成功后自动轮换受管备份，默认保留最近三次。需长期保留的版本请在部署前用 backups keep 标记。')
       console.log('只读预检通过。请先保存工作，退出会中断运行中的任务。')
       return
     }
     fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
     owned(parent)
     assert.equal(fs.statSync(parent).dev, fs.statSync(app).dev, '备份与应用必须在同一卷')
-    const guard = join(parent, 'olumi-deploy.lock')
-    const record = join(parent, `olumi-${randomUUID()}`)
-    fs.writeFileSync(guard, `${process.pid}\n${record}\n`, { flag: 'wx', mode: 0o600 })
-    try {
+    const record = join(parent, `olumi-v2-${randomUUID()}`)
+    return await withBackupLock(parent, record, async () => {
       console.log('正在校验版本并准备副本，请先不要退出。备份目录：', record)
+      const basis = latest(parent)
+      let complete = false
       await platform.withStagedMacOSBuild(dirname(dirname(source)), async pending => {
         assert.equal(pending, source)
-        await upgrade({ app, source, roots, record, builds, verify, databases, exchange: platform.exchange,
+        complete = await upgrade({ app, source, roots, record, basis, builds, verify, databases, exchange: platform.exchange,
+          async confirmRunning() {
+            assert.equal(runningPid(app), pid)
+            assert.deepEqual(await currentHost(), original)
+            assert.ok(!events.poll())
+          },
           async wait() {
             recheck()
             assert.deepEqual(await currentHost(), original)
@@ -163,7 +171,16 @@ export async function deployLocal(request, platform) {
           },
         })
       })
+      if (complete) {
+        try {
+          seal(record)
+          const plan = preview(parent, app)
+          if (plan.candidates.length) console.log('已轮换受管备份：', rotate(parent, app, plan.token))
+        } catch (error) {
+          console.warn('部署已成功，备份登记或轮换中止，请核对备份列表。', error.message.split('\n')[0])
+        }
+      }
       return record
-    } finally { fs.unlinkSync(guard) }
+    })
   } finally { events.close() }
 }

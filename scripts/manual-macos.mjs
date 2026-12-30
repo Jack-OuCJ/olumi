@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
+export class QuitTimeout extends Error {}
+
 // The old Desktop refuses read-only status during quit confirmation. A return
 // to ready means the quit was abandoned. A closed socket is NOT proof of exit.
 export async function waitForOwner(observer, timeout = 120_000) {
@@ -16,7 +18,8 @@ export async function waitForOwner(observer, timeout = 120_000) {
     else if (pending) throw Error('退出已取消，已停止等待')
     await delay(150)
   }
-  throw Error('未在时限内完成退出，已停止等待')
+  if (pending) throw Error('等待已达时限，退出状态未确认，保留现场')
+  throw new QuitTimeout('未在时限内完成退出，已停止等待')
 }
 
 // Darwin <sys/event.h>: kevent64_s, EVFILT_PROC, EV_ADD|EV_ONESHOT,
@@ -50,8 +53,17 @@ export function observeExits(koffi, pids) {
   return { poll, close }
 }
 
-// Keep an open canary so a missing/incomplete lsof response cannot look idle.
 export function writers(paths, details = []) {
+  return openProcesses(paths, details, true)
+}
+
+// Removal must also respect readers and working directories.
+export function occupied(paths, details = []) {
+  return openProcesses(paths, details, false)
+}
+
+// Keep an open canary so a missing/incomplete lsof response cannot look idle.
+function openProcesses(paths, details, writableOnly) {
   const fd = fs.openSync(import.meta.filename, 'r')
   try {
     const result = execFileSync('/usr/sbin/lsof', ['-nP', '-u', String(process.getuid()), '-Fpftan0'], {
@@ -70,7 +82,7 @@ export function writers(paths, details = []) {
       if (pid === process.pid && file === import.meta.filename && mode === 'r') canary = true
       // A process's working directory has a blank access field. Ignore only
       // this record, not other descriptors (including WALs) of the same PID.
-      if (mode === 'r' || (descriptor === 'cwd' && type === 'DIR' && mode === ' ')) continue
+      if (writableOnly && (mode === 'r' || (descriptor === 'cwd' && type === 'DIR' && mode === ' '))) continue
       const root = paths.find(path => file === path || file.startsWith(path + '/'))
       if (!root) continue
       found.add(pid)

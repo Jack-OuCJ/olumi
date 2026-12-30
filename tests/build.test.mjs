@@ -99,7 +99,7 @@ function fixture(t) {
     const args = process.argv.slice(2)
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, env: process.env })+'\\n')
     if (args[0] === '--version') console.log('11.28.5')
-    if (args.join(' ') === 'store path') console.log(process.env.HOME + '/shared/store/v11')
+    if (args.join(' ') === 'store path') console.log((process.env.PNPM_CONFIG_STORE_DIR || process.env.HOME + '/shared/store') + '/v11')
     if (args[0] === 'install' && fs.existsSync('../fail-install')) process.exit(2)
     if (args[0] === 'install') put('../installed', 'ok')
     if (args[1] === 'build:check' && fs.existsSync('../switch-cc')) {
@@ -217,6 +217,26 @@ test('install queries the user store without exposing user settings to the engin
   assert.match(run('web').stderr, /absolute pnpm store/)
 })
 
+test('a workspace store cannot be part of the desktop package being rotated', { skip: process.platform !== 'darwin' }, t => {
+  const { root, engine, env, run, calls } = fixture(t)
+  put(join(root, '.olumi/stage'), '')
+  assert.equal(run('prepare').status, 0)
+  const cache = join(engine, 'apps/desktop/.desktop-build')
+  const store = join(cache, 'pnpm-store')
+  put(join(store, 'marker'), 'keep')
+  env.OLUMI_PNPM_STORE_DIR = store
+  const explicit = run('mac', '--development', '--full')
+  assert.match(explicit.stderr, /desktop package cache/)
+  assert.equal(readFileSync(join(store, 'marker'), 'utf8'), 'keep')
+  assert.ok(!calls().some(c => c.args[0] === 'install'))
+  delete env.OLUMI_PNPM_STORE_DIR
+  env.PNPM_CONFIG_STORE_DIR = join(cache, 'another-store')
+  const automatic = run('mac', '--development', '--full')
+  assert.equal(automatic.status, 0, automatic.stderr)
+  assert.match(automatic.stderr, /using project pnpm store/)
+  assert.equal(calls().find(c => c.args[1] === 'package:desktop:mac:local').env.OLUMI_REGISTRY_STORE, join(root, '.olumi/pnpm-store'))
+})
+
 test('a linked content shard forces fallback unless the user explicitly chose the store', t => {
   const { dir, root, env, calls, run } = fixture(t)
   const shared = join(dir, 'shared/store')
@@ -285,6 +305,8 @@ test('install and package downloads receive explicit proxy settings but dev stay
     const mac = run('mac')
     assert.equal(mac.status, 0, mac.stderr)
     const pack = calls().find(c => c.args.includes('package:desktop:mac:local'))
+    assert.equal(pack.env.OLUMI_REGISTRY_STORE, env.OLUMI_PNPM_STORE_DIR)
+    assert.ok(calls().every(c => !c.env.OLUMI_REGISTRY_STORE || c.args.includes('package:desktop:mac:local')))
     assert.equal(pack.env.HTTPS_PROXY, env.https_proxy)
     assert.equal(pack.env.NODE_USE_ENV_PROXY, '1')
     assert.equal(pack.env.NO_PROXY, pack.env.no_proxy)
@@ -778,6 +800,30 @@ test('changes to runtime builder sources cannot reuse native or packaged outputs
   }
   assert.equal(calls().at(-1).env.OLUMI_REUSE_NATIVE, undefined)
 })
+
+test('deployment and backup changes refresh the source receipt without rebuilding the app',
+  { skip: process.platform !== 'darwin' }, t => {
+    const { root, run, calls } = fixture(t)
+    put(join(root, '.olumi/stage'), '')
+    const pack = () => {
+      const result = run('mac', '--development')
+      assert.equal(result.status, 0, result.stderr)
+      return result.stdout
+    }
+    pack()
+    const receipt = () => json(join(root, '.olumi/build.json'))
+    const before = receipt()
+    put(join(root, 'scripts/backup-copy.py'), '# changed')
+    put(join(root, 'scripts/deploy.mjs'), '// changed')
+    assert.notEqual(run('trace').status, 0)
+    assert.match(pack(), /reuse: staged app/)
+    assert.notEqual(receipt().source.sha256, before.source.sha256)
+    assert.deepEqual(receipt().artifacts, before.artifacts)
+    assert.equal(run('trace').status, 0)
+    put(join(root, 'scripts/build.mjs'), readFileSync(join(root, 'scripts/build.mjs'), 'utf8') + '// changed\n')
+    assert.match(pack(), /rebuild: artifacts/)
+    assert.equal(calls().filter(c => c.args[1] === 'package:desktop:mac:local').length, 2)
+  })
 
 test('mac defaults to a verified staged app, refuses a mixed mode and supports a forced rebuild',
   { skip: process.platform !== 'darwin' }, t => {

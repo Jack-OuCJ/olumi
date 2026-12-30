@@ -281,7 +281,7 @@ index e90fafe2e00c1eadda8c17875ca94a3fdf48c948..509d7c31194d5ed08403bfb100255fea
        readonly CFBundleLocalizations: readonly string[]
        readonly NSMicrophoneUsageDescription: string
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index eb91c2da66d4debed3a7754604f60d9d5fbd08c7..9e711f45588b959509e34b73d277f526722a64c5 100644
+index eb91c2da66d4debed3a7754604f60d9d5fbd08c7..d89b09054f9aaca01561202cdf523216721983d3 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -66,6 +66,15 @@
@@ -300,6 +300,14 @@ index eb91c2da66d4debed3a7754604f60d9d5fbd08c7..9e711f45588b959509e34b73d277f526
      "@deepseek-ai/dsh-shared-texture": "workspace:*",
      "@deepseek-ai/dsh-brand": "workspace:*",
      "@deepseek-ai/dsh-app-boot": "workspace:*",
+@@ -90,6 +99,7 @@
+     "extract-zip": "^2.0.1",
+     "js-yaml": "^4.3.2",
+     "koffi": "3.1.1",
++    "msgpackr": "2.1.0",
+     "node-api-headers": "1.9.0",
+     "playwright": "^1.49.0",
+     "pnpm": "11.28.5",
 diff --git a/apps/desktop/renderer/welcome.css b/apps/desktop/renderer/welcome.css
 index c3f67b73cd4bdd64c20d057e8710623487ac090e..bc17e5b7cee32f9fc2064bda702a9a21d887392a 100644
 --- a/apps/desktop/renderer/welcome.css

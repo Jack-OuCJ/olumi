@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -16,6 +18,63 @@ const release = { schemaVersion: 1, version: '1.0.0', hostProtocolVersion: 5, no
 const target = { platform: 'darwin', arch: 'arm64' }
 const cli = '@deepseek-ai/dsh'
 const host = '@deepseek-ai/dsh-desktop-host'
+
+test('seed only intact locked registry packages into the private desktop store', async t => {
+  const { seedRegistryStore } = await import(new URL('scripts/registry-store.ts', desktop))
+  const { Packr } = createRequire(new URL('package.json', desktop))('msgpackr')
+  const codec = new Packr({ useRecords: true, moreTypes: true })
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'olumi-store-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const shared = join(root, 'shared'), local = join(root, 'local')
+  const index = base => join(base, 'v11/index.db')
+  for (const base of [shared, local]) {
+    mkdirSync(join(base, 'v11/files'), { recursive: true })
+    const db = new DatabaseSync(index(base))
+    db.exec('CREATE TABLE package_index (key TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID')
+    db.close()
+  }
+  const packages = {}
+  const db = new DatabaseSync(index(shared))
+  for (const name of ['ok', 'old', 'bad', 'linked', 'local', 'wrong', 'incomplete']) {
+    const integrity = `sha512-${createHash('sha512').update(name).digest('base64')}`
+    const digest = createHash('sha512').update(name).digest('hex')
+    const path = join(shared, 'v11/files', digest.slice(0, 2), digest.slice(2) + '-exec')
+    put(path, name === 'bad' ? 'corrupt' : name, 0o755)
+    if (name === 'linked') {
+      renameSync(path, join(root, name))
+      symlinkSync(join(root, name), path)
+    }
+    const files = new Map([['bin', { digest, mode: 0o755, size: name.length }]])
+    const manifest = { name, version: '1.0.0' }
+    if (name !== 'incomplete') {
+      const body = JSON.stringify(manifest)
+      const hash = createHash('sha512').update(body).digest('hex')
+      put(join(shared, 'v11/files', hash.slice(0, 2), hash.slice(2)), body)
+      files.set('package.json', { digest: hash, mode: 0o644, size: body.length })
+    }
+    const data = codec.pack({ algo: 'sha512', manifest, files, requiresBuild: false, sideEffects: { old: {} } })
+    db.prepare('INSERT INTO package_index VALUES (?, ?)').run(`${integrity}\t${name}@1.0.0`, data)
+    const resolution = { integrity }
+    if (name === 'local') resolution.tarball = 'file:desktop-packages/local.tgz'
+    if (name === 'wrong') resolution.integrity = `sha512-${Buffer.alloc(64).toString('base64')}`
+    packages[`${name}@${name === 'old' ? '2.0.0' : '1.0.0'}`] = { resolution }
+  }
+  db.close()
+  const before = readFileSync(index(shared))
+  const lock = JSON.stringify({ packages })
+  assert.equal(seedRegistryStore(shared, local, lock), 1)
+  const output = new DatabaseSync(index(local), { readOnly: true })
+  const seeded = output.prepare('SELECT key, data FROM package_index').all()
+  assert.deepEqual(seeded.map(r => r.key.split('\t')[1]), ['ok@1.0.0'])
+  assert.equal(codec.unpack(seeded[0].data).sideEffects, undefined)
+  output.close()
+  const hash = createHash('sha512').update('ok').digest('hex')
+  const path = join('v11/files', hash.slice(0, 2), hash.slice(2) + '-exec')
+  assert.equal(readFileSync(join(local, path), 'utf8'), 'ok')
+  assert.notEqual(statSync(join(local, path)).ino, statSync(join(shared, path)).ino)
+  assert.deepEqual(readFileSync(index(shared)), before)
+  assert.equal(seedRegistryStore(join(root, 'absent'), local, lock), 0)
+})
 
 function put(path, body, mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true })

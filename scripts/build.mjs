@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtins, dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
-import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
+import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, packageCache, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
 import { compileDelta } from './compile-delta.mjs'
 import { fingerprint, nativeToolchain, planBuild, restorePackages, seedRuntimeDownloads, takePreviousBuild } from './incremental.mjs'
 import { seedElectron } from './electron-cache.mjs'
@@ -128,6 +128,9 @@ function isolatedEnvironment(home) {
 function checkedStore(store) {
   if (!isAbsolute(store)) throw Error('Expected an absolute pnpm store directory')
   if (resolve(store) !== store || basename(store) === 'v11') throw Error('Invalid pnpm store root; omit the v11 suffix')
+  // retainPackage rotates the entire directory, including the private installer store.
+  const key = path => path.normalize('NFC').toLowerCase() + sep
+  if (key(store).startsWith(key(join(engine, packageCache)))) throw Error('Workspace pnpm store inside desktop package cache')
   let parent = store
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = dirname(parent)
   if (realpathSync(parent) !== parent) throw Error('Redirected pnpm store')
@@ -182,7 +185,7 @@ function install(env) {
   function run(...args) {
     const script = args[0] === 'run' && args[1]
     let network
-    if (script === 'package:desktop:mac:local') network = packagingDownloads(downloads)
+    if (script === 'package:desktop:mac:local') network = { ...packagingDownloads(downloads), OLUMI_REGISTRY_STORE: store }
     if (script === 'build:artifacts' || script === 'build:desktop') network = downloads
     execFileSync(bin, args, { cwd: engine, env: { ...env, ...network }, stdio: 'inherit' })
   }

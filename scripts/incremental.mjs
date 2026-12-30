@@ -144,14 +144,20 @@ export function nativeToolchain() {
   return hash.digest('hex')
 }
 
-// The integration tree owns the workspace manifests, lockfile, tool configuration and sources.
-// Bind the product driver separately: it is not part of that tree.
+// Only the deploy and backups commands load these. Keep unknown scripts in
+// the build fingerprint and all scripts in the independent source receipt.
+const operations = new Set([
+  'backup-copy.mjs', 'backup-copy.py', 'backup-digest.mjs', 'backup-rotation.mjs', 'backups.mjs',
+  'deploy.mjs', 'manual-local.mjs', 'manual-macos.mjs', 'manual-upgrade.mjs',
+])
+
 export function fingerprint(command, native, priorStore) {
   const hash = createHash('sha256')
   checkWorkspace(hash)
+  const scripts = readdirSync(join(root, 'scripts')).sort().filter(name => !operations.has(name))
   return {
     target: `${process.platform}-${process.arch}`,
-    driver: digest(root, ['package.json', 'scripts']),
+    driver: digest(root, ['package.json', ...scripts.map(name => join('scripts', name))]),
     checkout: createHash('sha256').update(engine).digest('hex'),
     outputs: hash.digest('hex'),
     ...(isMac(command) && {

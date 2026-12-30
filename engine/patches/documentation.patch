@@ -4973,7 +4973,7 @@ index ae083a3e22243b20b80ecb260294346e48ec7abe..b7e232b8a9ae86985a23b2c81b1c8e34
 +4. 原来靠加入会话来判断「会话是否属于某个目录」的代码，改为自己比较目录；原来依赖「一个目录只有一个工作区」的代码，应检查 `registry.findByMainDirectory(path)` 是否恰好返回一个工作区。
  5. 用 `pnpm run typecheck` 确认，然后启动一次应用：侧边栏列出的工作区和会话与之前相同，`workspace.json` 里是 `"version": 3`，并且每个工作区的 `defaultEnvironmentId` 指向一条 `environments` 记录。
 diff --git a/docs/user/guide/providers.i18n.yaml b/docs/user/guide/providers.i18n.yaml
-index 2441740ad78133a43064be7b8bfb673d3005542c..b5e368b3ca3507f6b7bccb00c125bb732b49028d 100644
+index 2441740ad78133a43064be7b8bfb673d3005542c..397d8f4e8d659f416c1e6e5654b7329fbae194be 100644
 --- a/docs/user/guide/providers.i18n.yaml
 +++ b/docs/user/guide/providers.i18n.yaml
 @@ -11,6 +11,9 @@
@@ -4981,16 +4981,16 @@ index 2441740ad78133a43064be7b8bfb673d3005542c..b5e368b3ca3507f6b7bccb00c125bb73
    en: 1043fe672fc51d1a
    zh: fdf7974f32be6096
 +/configure-models/add-a-third-party-provider/sign-in-to-codex:
-+  en: d69169c774443d01
-+  zh: b27204eb2cc54afc
++  en: 7eecbdc4aca075bc
++  zh: 4825992e2f0dc2f4
  /configure-models/add-a-custom-model-api:
    en: 1f55d7d94cbfbd80
    zh: 94e5a8bc7625d760
 diff --git a/docs/user/guide/providers.md b/docs/user/guide/providers.md
-index ab05eb7df5b83d3b206a47b086af5616f9ae58d2..a520e992e4aa5db6441ddbb9d70e1c60dd946fb3 100644
+index ab05eb7df5b83d3b206a47b086af5616f9ae58d2..df726717dfe90da653da3d4f4c2a8486fba6f79b 100644
 --- a/docs/user/guide/providers.md
 +++ b/docs/user/guide/providers.md
-@@ -24,6 +24,14 @@ A saved key appears as read-only text: its masked preview, followed by the **Rep
+@@ -24,6 +24,16 @@ A saved key appears as read-only text: its masked preview, followed by the **Rep
  
  An editable, nonempty key draft has an eye button. Select **Show secret** to check what you typed, and **Hide secret** to mask it again. Changing the input or returning to read-only text masks it again. Native password fields do not offer cut; select the draft and press Backspace to erase it, or reveal it before cutting. Stored credentials remain write-only.
  
@@ -5000,16 +5000,18 @@ index ab05eb7df5b83d3b206a47b086af5616f9ae58d2..a520e992e4aa5db6441ddbb9d70e1c60
 +
 +The green dot beside `openai-codex` means DSH has saved a ChatGPT credential. To switch accounts or reauthorize after a subscription change, edit the provider, select **Sign out** beside **Signed in**, then sign in again. This removes DSH's saved credential without changing the model settings or signing you out of ChatGPT in the browser.
 +
-+For a Codex Responses model, open **Speed** in the model menu to choose **Standard**, **Fast**, or **Ultrafast**. DSH remembers your choice separately for each provider and model and restores it when you start a conversation or switch back to that model. This does not change your default model. The adapter requests the corresponding service tier (`default`, `priority`, or `ultrafast`). The provider decides whether to accept it and how to bill it.
++On `openai-codex`, `gpt-6.2-sol` and `gpt-6.3-astra` offer Standard and Fast. Only Sol also offers Ultrafast. The same model IDs on `openai` have no speed control. The provider decides which tiers to accept and how to bill them.
++
++New conversations and model switches restore the saved speed for each provider and model. Unavailable speeds fall back to Standard. Changing speed leaves your default model unchanged.
 +
  ## Add a custom model API
  
  Switch the card to **Custom model API** for a relay, a company gateway, a self-hosted server, or any provider absent from the installed catalog. Supply a lowercase Provider ID, base URL, API protocol, credential, and at least one model. The **API protocol** must be the one your gateway speaks, and the picker offers four: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini API, stored in the active profile's `cordis.patch.yml` as `openai-completions`, `openai-responses`, `anthropic-messages`, and `google-generative-ai`. A Gemini API base URL includes the API version, such as `https://gateway.example/v1beta`. A provider speaks one protocol, so a gateway that serves two needs two providers.
 diff --git a/docs/user/guide/providers.zh.md b/docs/user/guide/providers.zh.md
-index 7bcdba3f338dbd3f02c4459d3fb5dcd6917a40b4..79447f5f4a0f7f779a1fda5891ddc4565988b830 100644
+index 7bcdba3f338dbd3f02c4459d3fb5dcd6917a40b4..29a828262fb53c33535934f53760f219e861771d 100644
 --- a/docs/user/guide/providers.zh.md
 +++ b/docs/user/guide/providers.zh.md
-@@ -24,6 +24,14 @@
+@@ -24,6 +24,16 @@
  
  可编辑的密钥草稿非空时，输入框内显示眼睛按钮。选择**显示密钥**检查当前输入，选择**隐藏密钥**重新遮住输入。修改输入或恢复为只读文字后会重新遮住密钥。原生密码框不提供剪切；可选中草稿后按 Backspace 清空，或显示明文后再剪切。已保存凭据仍保持只写。
  
@@ -5019,7 +5021,9 @@ index 7bcdba3f338dbd3f02c4459d3fb5dcd6917a40b4..79447f5f4a0f7f779a1fda5891ddc456
 +
 +`openai-codex` 旁的绿点表示 DSH 已保存 ChatGPT 凭据。切换账号或在订阅变化后重新授权时，编辑提供商，选择**已登录**旁的**退出登录**，再重新登录。退出只移除 DSH 保存的凭据，不修改模型设置，也不会退出浏览器中的 ChatGPT 账号。
 +
-+使用 Codex Responses 模型时，在模型菜单打开**速度**，选择**标准**、**快速**或**极速**。DSH 按提供商和模型分别记住你的选择，新建会话或切回该模型时自动恢复。选择速度不会更改默认模型。适配器分别请求 `default`、`priority` 或 `ultrafast` 服务档位。提供商决定是否接受请求及如何计费。
++`openai-codex` 的 `gpt-6.2-sol` 和 `gpt-6.3-astra` 都支持标准和快速档，只有 Sol 还支持 `ultrafast`。`openai` 的同名模型不提供调速选项。提供商决定接受哪些档位及如何计费。
++
++新建会话或切回模型时，DSH 会恢复该提供商和模型的速度偏好。已保存的档位不再可用时，下一次请求使用标准档。调速不改变默认模型。
 +
  ## 添加自定义模型 API
  
@@ -7211,7 +7215,7 @@ index 7b33aa7f39558417a9906ba3219202f13ed4290f..05758821aa917308b9fa1f654093464b
  #### Token 影响
  
 diff --git a/packages/llm/llm-pi-ai/README.i18n.yaml b/packages/llm/llm-pi-ai/README.i18n.yaml
-index cf61c9cfdef433841a45d8213cce384babea3ca5..42802658352607ed12535a0a49ff31e7168c381d 100644
+index cf61c9cfdef433841a45d8213cce384babea3ca5..be65adba50bac5540a111374418f6b17b281f021 100644
 --- a/packages/llm/llm-pi-ai/README.i18n.yaml
 +++ b/packages/llm/llm-pi-ai/README.i18n.yaml
 @@ -33,8 +33,8 @@
@@ -7220,8 +7224,8 @@ index cf61c9cfdef433841a45d8213cce384babea3ca5..42802658352607ed12535a0a49ff31e7
  /deepseek-ai-dsh-llm-pi-ai/use-this-package/run-with-reasoning-and-wire-compatibility:
 -  en: 601559827df16a9a
 -  zh: b0eb8c74be757289
-+  en: 0216368e701f9466
-+  zh: de88a56c3f62631e
++  en: cf06b57443df66c7
++  zh: 071805f2b0ad408e
  /deepseek-ai-dsh-llm-pi-ai/use-this-package/change-configuration-at-runtime:
    en: 841bbf7d06489b57
    zh: 93e6bfa1dcb694a6
@@ -7248,19 +7252,21 @@ index cf61c9cfdef433841a45d8213cce384babea3ca5..42802658352607ed12535a0a49ff31e7
    en: 3678dd0f6642c2a5
    zh: 75cbdd064cc64282
 diff --git a/packages/llm/llm-pi-ai/README.md b/packages/llm/llm-pi-ai/README.md
-index 56636626a65890804caabdb861c6403d9ba6c312..962a8ff9b9787bb29f0d2aa55fb408fedc2e9816 100644
+index 56636626a65890804caabdb861c6403d9ba6c312..1694475b6627f5afe1a31a40866d9d194c7170f3 100644
 --- a/packages/llm/llm-pi-ai/README.md
 +++ b/packages/llm/llm-pi-ai/README.md
-@@ -145,6 +145,8 @@ For self-hosted Chat Completions endpoints, `thinkingTokenBudgetField` selects t
+@@ -145,6 +145,10 @@ For self-hosted Chat Completions endpoints, `thinkingTokenBudgetField` selects t
  
  An `anthropic-messages` route whose endpoint accepts them can declare `supportsMidConvoSystemMessages` and `supportsMidConvoToolChanges`. Declared together, they keep the request's `tools` list unchanged while tools are added or removed during a conversation: the route sends each change as a `tool_addition` or `tool_removal` block in a later `system` message, with the `inline-tools-2026-09-15` beta. A model the installed catalog does not list needs this declaration on every route, because it has no catalog entry to inherit the capabilities from. `supportsMidConvoToolChanges` alone has no effect. A catalog route whose endpoint does not accept these request forms sets the field to `false` and then sends the current tools in `tools`. A route that sets its own `anthropic-beta` header must name that beta there, because the configured header replaces the list pi-ai computes.
  
-+The adapter offers three speeds for models using `openai-codex-responses`, including configured Codex models and endpoint overrides. Standard (the default) sends `service_tier: default`, Fast sends `priority`, and Ultrafast sends `ultrafast`. SSE and WebSocket keep the selected model ID. If the endpoint rejects a tier, the request reports the error and the Session retains its selection.
++For Codex Responses, the adapter matches the full provider and model IDs against the speed table in `src/catalog.ts`. It omits `service_tier` for unlisted pairs and other protocols. A saved Ultrafast preference on `gpt-6.3-astra` resolves to Standard.
++
++SSE and WebSocket retain the model ID. Standard sends `default`, Fast sends `priority` and Ultrafast sends `ultrafast`. If the endpoint rejects a tier, the request reports the error and the Session retains its selection.
 +
  A Gemini route takes `thinkingConfig` and `requiresToolCallId`. The installed catalog sets both on its Google models. For a model it does not list, pi-ai decides from the model id, so a Gemini 3 or later model under an id that pi-ai does not recognize, such as `gemini-helium` on a hand-declared route, receives a token budget and no tool call ids until the route or model sets `thinkingConfig: level` and `requiresToolCallId: true`.
  
  ### Change configuration at runtime
-@@ -275,7 +277,7 @@ Later system messages supplied to the adapter stay out of the initial prompt, pr
+@@ -275,7 +279,7 @@ Later system messages supplied to the adapter stay out of the initial prompt, pr
  
  #### What the model sees
  
@@ -7269,7 +7275,7 @@ index 56636626a65890804caabdb861c6403d9ba6c312..962a8ff9b9787bb29f0d2aa55fb408fe
  
  #### Token effect
  
-@@ -317,6 +319,7 @@ These limits define where the adapter stops and future work begins. They are cur
+@@ -317,6 +321,7 @@ These limits define where the adapter stops and future work begins. They are cur
  - **Failure facts come from the last response pi-ai reports** — the adapter classifies a failure by the HTTP status of the last response pi-ai reported for the call through `onResponse`, and copies that response's status, its `retry-after-ms` or `retry-after` delay, and its `request-id`, `x-request-id`, or `x-amzn-requestid` header into the failure. pi-ai's Gemini implementation reports an error status without headers and does not report a successful response, so its failures carry no retry delay or request identifier. A failure without a reported error response, such as a refused connection, a timeout, or a stream cut after a successful response, is classified from pi-ai's error text and keeps only the successful response's request identifier. So is a transport or timeout wording that does not name the reported status, because pi-ai can send the request again within one call after an error response. In text, the status rules read only a leading 4xx or 5xx status when the message has one and otherwise match a status quoted anywhere. The quota, rate-limit, and invalid-request wording rules read the whole message in either case, so a gateway 5xx that relays an upstream `insufficient_quota` or `invalid_request_error` becomes a non-retryable `QUOTA` or `INVALID_REQUEST` failure. pi-ai's context-overflow detection is consulted first and treats an error text that states 413 as the response's own status as overflow, so that failure is `CONTEXT_WINDOW_EXCEEDED`. Five failures without a reported error response have their own rules, each with a code the default retry policy retries: a native Gemini `MALFORMED_RESPONSE` stop is `SERVER`; the `returned an empty response` wording, which pi-ai gives the same stop when OpenRouter relays it, is `EMPTY_RESPONSE`; Bedrock's `Throttling error:` prefix is `RATE_LIMIT`; a Claude `schema_enforcement_failed` stop, which reports output that cannot match a strict schema, is `SERVER`; and a gateway's `upstream SSE stream failed` wording is `TRANSPORT`. A Gemini `MALFORMED_FUNCTION_CALL` stop stays `PI_AI_ERROR`.
  - **Retry policy is provider-owned, not an SDK retry** — pi-ai SDK retries stay disabled so durable agent steps and `llm/retry` events own every visible attempt, and direct `ctx.llm.stream()` calls remain single-attempt.
  - **Message-thread state lasts for the process, not the Session** — pi-ai keeps the last answered reply of each Session id in process memory, for at most 10,000 Sessions, and the adapter does not release an entry when a Session ends. Another process, or the same one after a restart, starts a new thread with the whole conversation. Requests of one Session that carry different conversations, such as a summarization between two steps, each start a new thread.
@@ -7278,19 +7284,21 @@ index 56636626a65890804caabdb861c6403d9ba6c312..962a8ff9b9787bb29f0d2aa55fb408fe
  - **A manual-thinking tool round that spans a prefix change can still be rejected** — its open assistant message must keep its stale thinking to satisfy manual thinking, so an endpoint that enforces the prefix check rejects each request until a user message ends the round. Models that enforce the check use adaptive thinking in the installed catalog. Adding or removing a tool does not reach this case on a route that declares tool changes, because its `tools` list stays the same.
  - **Gemini tool-call thought signatures are patched into Chat Completions** — the installed pi-ai carries [`patches/@earendil-works__pi-ai@1.11.0.patch`](../../../patches/@earendil-works__pi-ai@1.11.0.patch), which reads `tool_calls[].extra_content.google.thought_signature` from a streamed OpenAI-compatible response into the tool call's replay signature and sends it back as `extra_content` when the same model resumes (upstream [earendil-works/pi#10157](https://github.com/earendil-works/pi/issues/10157)); unpatched, Gemini rejects the next step of a tool-calling turn with HTTP 400. Encrypted OpenRouter reasoning details keep their `reasoning_details` replay. Re-apply or retire the patch on every pi-ai upgrade.
 diff --git a/packages/llm/llm-pi-ai/README.zh.md b/packages/llm/llm-pi-ai/README.zh.md
-index 325c79decedbf8db12ccdf6fb90f6a764ce4989a..a978b2493d426d4ac46c35a33c6b1702605b2729 100644
+index 325c79decedbf8db12ccdf6fb90f6a764ce4989a..daa8b334c6557b9d44988b2445ae348311d470f0 100644
 --- a/packages/llm/llm-pi-ai/README.zh.md
 +++ b/packages/llm/llm-pi-ai/README.zh.md
-@@ -145,6 +145,8 @@ profile 的 `models` 列表会替换而非扩展路由的已安装目录；每
+@@ -145,6 +145,10 @@ profile 的 `models` 列表会替换而非扩展路由的已安装目录；每
  
  端点接受时，`anthropic-messages` 路由可以声明 `supportsMidConvoSystemMessages` 和 `supportsMidConvoToolChanges`。两者同时声明后，对话期间添加或移除工具时，请求的 `tools` 列表保持不变：路由把每次变化作为 `tool_addition` 或 `tool_removal` 块放在后续 `system` 消息中发送，并携带 `inline-tools-2026-09-15` beta。已安装目录未收录的模型在任何路由上都需要这项声明，因为它没有可继承这些能力的目录条目。只声明 `supportsMidConvoToolChanges` 不产生效果。端点不接受这些请求形式的目录路由把该字段设为 `false`，随后在 `tools` 中发送当前工具。路由自行设置 `anthropic-beta` 请求头时，必须在其中写出该 beta，因为配置的请求头会替换 pi-ai 计算出的列表。
  
-+适配器为使用 `openai-codex-responses` 的模型提供三档速度，包括配置中新增的 Codex 模型和使用自定义端点的模型。标准档（默认）发送 `service_tier: default`，快速档发送 `priority`，极速档发送 `ultrafast`。SSE 和 WebSocket 均保留所选模型 ID。端点拒绝档位时，请求会报告错误，会话会保留已选档位。
++使用 Codex Responses 时，适配器用完整的提供方和模型 ID 查询 `src/catalog.ts` 中的速度表。未列出的组合和其他协议不发送 `service_tier`。`gpt-6.3-astra` 保存的 `ultrafast` 按标准档处理。
++
++SSE 和 WebSocket 均保留模型 ID。标准档发送 `default`，快速档发送 `priority`，超快档发送 `ultrafast`。端点拒绝档位时，请求报错且会话保留已选档位。
 +
  Gemini 路由可设置 `thinkingConfig` 和 `requiresToolCallId`。已安装目录为其中的 Google 模型设置了这两项。对于目录未收录的模型，pi-ai 根据模型 id 判断，因此使用 pi-ai 无法识别的 id 的 Gemini 3 或更新模型（例如手工声明路由上的 `gemini-helium`）会收到 token 预算且不带工具调用 id，直到路由或模型设置 `thinkingConfig: level` 和 `requiresToolCallId: true`。
  
  ### 运行时更改配置
-@@ -275,7 +277,7 @@ Anthropic 可以将每个已签名 thinking 块绑定到生成它时的请求前
+@@ -275,7 +279,7 @@ Anthropic 可以将每个已签名 thinking 块绑定到生成它时的请求前
  
  #### 模型看到什么
  
@@ -7299,7 +7307,7 @@ index 325c79decedbf8db12ccdf6fb90f6a764ce4989a..a978b2493d426d4ac46c35a33c6b1702
  
  #### Token 影响
  
-@@ -317,6 +319,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish
+@@ -317,6 +321,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish
  - **失败信息取自 pi-ai 报告的最后一次响应**——适配器按 pi-ai 经 `onResponse` 为本次调用报告的最后一次响应的 HTTP 状态码对失败分类，并把该响应的状态码、`retry-after-ms` 或 `retry-after` 给出的等待时间，以及 `request-id`、`x-request-id` 或 `x-amzn-requestid` 响应头写入失败。pi-ai 的 Gemini 实现报告错误状态码时不带响应头，也不报告成功的响应，因此其失败不带等待时间与请求标识。没有被报告错误响应的失败（如连接被拒绝、超时、成功响应之后流被切断）按 pi-ai 的错误文本分类，只保留成功响应的请求标识。错误文本是传输或超时措辞且未提及已报告的状态码时同样按文本分类，因为 pi-ai 在一次调用内收到错误响应后可能重新发送请求。按文本分类时，信息以 4xx 或 5xx 状态码开头则状态码规则只读取该状态码，否则匹配信息中任意位置引用的状态码。两种情况下，配额、限流与无效请求的措辞规则都读取整条信息，因此网关在 5xx 响应体中转述上游的 `insufficient_quota` 或 `invalid_request_error` 时，会分类为不重试的 `QUOTA` 或 `INVALID_REQUEST`。分类前先查询 pi-ai 的上下文溢出检测，它把以 413 为响应自身状态码的错误文本视为溢出，这类失败为 `CONTEXT_WINDOW_EXCEEDED`。没有被报告错误响应时，有五种失败各有规则，对应的码都由默认重试策略重试：Gemini 原生的 `MALFORMED_RESPONSE` 停止原因为 `SERVER`；`returned an empty response` 措辞为 `EMPTY_RESPONSE`，OpenRouter 转发同一停止原因时 pi-ai 使用这一措辞；Bedrock 的 `Throttling error:` 前缀为 `RATE_LIMIT`；Claude 的 `schema_enforcement_failed` 停止原因为 `SERVER`，它表示输出无法匹配 strict schema；网关的 `upstream SSE stream failed` 措辞为 `TRANSPORT`。Gemini 的 `MALFORMED_FUNCTION_CALL` 停止原因仍为 `PI_AI_ERROR`。
  - **重试策略由提供方自有，而非 SDK 重试**——pi-ai SDK 重试保持禁用，因此持久 agent（智能体）步骤与 `llm/retry` 事件拥有每个可见尝试，直接 `ctx.llm.stream()` 调用仍是单次尝试。
  - **消息线程状态随进程存在，不随 Session 结束**——pi-ai 在进程内存中为每个 Session id 保存最近一次得到应答的回复，最多 10,000 个 Session；Session 结束时适配器不释放对应条目。另一个进程，或重启后的同一进程，会用整段对话开启新线程。同一 Session 中携带不同对话的请求（例如两个步骤之间的摘要请求）各自开启新线程。

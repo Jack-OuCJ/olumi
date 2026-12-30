@@ -13,9 +13,10 @@ it.skipIf(webSnapshotMode() === 'record')('restores each model’s speed in the 
   const scaffold = await launchWebScaffold({
     replayFixture: fixture,
     compareReplaySession: true,
-    replayProviders: [{ id: provider, name: 'OpenAI Codex', models: [first, second].map(({ model }) => ({
-      id: model, name: model, speeds: ['standard', 'fast', 'ultrafast'] as const,
-    })) }],
+    replayProviders: [{ id: provider, name: 'OpenAI Codex', models: [
+      { id: first.model, name: first.model, speeds: ['standard', 'fast'] },
+      { id: second.model, name: second.model, speeds: ['standard', 'fast', 'ultrafast'] },
+    ] }],
   })
   try {
     const { agentDefaultModel, sessionController, agents } = scaffold.ctx
@@ -37,12 +38,36 @@ it.skipIf(webSnapshotMode() === 'record')('restores each model’s speed in the 
     await sessionController.selectModel({ sessionId, ...second })
     expect(agent.model.current()).toEqual({ ...second, speed: 'standard' })
     await sessionController.selectModel({ sessionId, ...second, speed: 'ultrafast' })
+    const sol = await sessionController.create({ cwd: scaffold.workspaceCwd })
+    expect(agents.get(sol.sessionId)?.model.current()).toEqual({ ...second, speed: 'ultrafast' })
     await sessionController.selectModel({ sessionId, ...first })
     expect(agent.model.current()).toEqual({ ...first, speed: 'fast' })
     await sessionController.selectModel({ sessionId, ...second })
     expect(agent.model.current()).toEqual({ ...second, speed: 'ultrafast' })
     await sessionController.selectModel({ sessionId, ...second, speed: 'standard' })
     expect(agentDefaultModel.speedFor(second)).toBeUndefined()
+    expect(agents.get(sol.sessionId)?.model.current()).toEqual({ ...second, speed: 'ultrafast' })
+    await sessionController.selectModel({ sessionId, ...first })
+    expect(agent.model.current()).toEqual({ ...first, speed: 'fast' })
+    expect(agentDefaultModel.speedFor(first)).toBe('fast')
+
+    // Resume a stored selection from a version that allowed Ultrafast on Astra.
+    const legacy = await agents.create({ meta: { cwd: scaffold.workspaceCwd }, agentOptions: agent.options })
+    const legacyId = legacy.agent.id
+    try {
+      legacy.agent.model.select({ ...first, speed: 'ultrafast' })
+    } finally {
+      await legacy.dispose()
+    }
+    await sessionController.resolveAgent(legacyId)
+    const restored = agents.get(legacyId)!.model.current()!
+    expect(restored).toEqual({ ...first, speed: 'ultrafast' })
+    expect((await scaffold.ctx.llm.resolveCallConfig(restored)).speed).toBe('standard')
+    await expect(sessionController.selectModel({ sessionId: legacyId, ...first, speed: 'ultrafast' }))
+      .rejects.toMatchObject({ code: 'model-selection/unsupported-speed' })
+    expect(agentDefaultModel.speedFor(first)).toBe('fast')
+    await sessionController.selectModel({ sessionId: legacyId, ...first, speed: 'fast' })
+    expect(agents.get(legacyId)?.model.current()).toEqual({ ...first, speed: 'fast' })
   } finally {
     await scaffold.close()
   }

@@ -154,7 +154,7 @@ index 4de6b9b8adc42ca648a71780fdf599f6d7f2a316..ad5df662270b9af2a3e1ff7dc5a079b4
        | {
          /** Optional complete output from an unmarked template, remote, or other summarizer. */
 diff --git a/packages/llm/llm-pi-ai/src/adapter.ts b/packages/llm/llm-pi-ai/src/adapter.ts
-index ba701a773e402bb5e87873392c27f7deec5bbddc..419584f1a8a01594055f823f63fb0e49a81ce96f 100644
+index ba701a773e402bb5e87873392c27f7deec5bbddc..1632bf9204c06a78cf50827d15172fb3a5b0859e 100644
 --- a/packages/llm/llm-pi-ai/src/adapter.ts
 +++ b/packages/llm/llm-pi-ai/src/adapter.ts
 @@ -35,6 +35,7 @@ import type {
@@ -225,16 +225,18 @@ index ba701a773e402bb5e87873392c27f7deec5bbddc..419584f1a8a01594055f823f63fb0e49
        ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
        ...reasoningInfo(resolvedModel, defaultLevel),
        ...conversationUpdates(resolvedModel),
-@@ -431,6 +445,8 @@ export class PiAiAdapter extends LlmAdapter {
+@@ -431,6 +445,10 @@ export class PiAiAdapter extends LlmAdapter {
      const profile = this.profileOf(snapshot, options.provider)
      const model = this.modelOf(snapshot, options.provider, options.model)
      const updates = conversationUpdates(model)
++    const speeds = codexSpeeds(model)
 +    const preference = options.speed ?? 'standard'
-+    const speed = codexSpeeds(model) === undefined ? undefined : preference
++    let speed: ModelSpeed | undefined
++    if (speeds !== undefined) speed = speeds.includes(preference) ? preference : 'standard'
      // pi-ai collapses Anthropic tool updates without an initially active declaration.
      const tools = options.tools ?? []
      const needsPlaceholder = model.api === 'anthropic-messages' && updates.toolUpdate === 'in-history'
-@@ -487,6 +503,15 @@ export class PiAiAdapter extends LlmAdapter {
+@@ -487,6 +505,15 @@ export class PiAiAdapter extends LlmAdapter {
        const events = snapshot.models.streamSimple(model, context, {
          ...profileOptions(profile, reasoning, apiKey),
          onResponse: (response) => { lastResponse = response },
@@ -251,7 +253,7 @@ index ba701a773e402bb5e87873392c27f7deec5bbddc..419584f1a8a01594055f823f63fb0e49
          ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
          ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
 diff --git a/packages/llm/llm-pi-ai/src/catalog.ts b/packages/llm/llm-pi-ai/src/catalog.ts
-index f3cd3ada41f010ac93c818307482a4a5436be0bb..9e7528eb88e0a07b565585d17db3f6ec04717182 100644
+index f3cd3ada41f010ac93c818307482a4a5436be0bb..6c7ed89ae89ee6510df54f2d0ce49197978520a1 100644
 --- a/packages/llm/llm-pi-ai/src/catalog.ts
 +++ b/packages/llm/llm-pi-ai/src/catalog.ts
 @@ -7,6 +7,7 @@
@@ -262,25 +264,29 @@ index f3cd3ada41f010ac93c818307482a4a5436be0bb..9e7528eb88e0a07b565585d17db3f6ec
  import type {
    AnthropicMessagesCompat,
    Api,
-@@ -24,6 +25,17 @@ import type {
+@@ -24,6 +25,21 @@ import type {
    ThinkingLevelMap,
  } from '@earendil-works/pi-ai'
  
-+const CODEX_SPEEDS: readonly ModelSpeed[] = ['standard', 'fast', 'ultrafast']
++const CODEX_SPEEDS = [
++  { provider: 'openai-codex', model: 'gpt-6.2-sol', speeds: ['standard', 'fast', 'ultrafast'] },
++  { provider: 'openai-codex', model: 'gpt-6.3-astra', speeds: ['standard', 'fast'] },
++] as const
 +
 +/**
-+ * List the DSH speed tiers for models using the Codex Responses protocol.
++ * List the speed tiers for an exact provider and model pair.
 + * @param model - materialized model after any route overrides.
-+ * @returns selectable tiers, or undefined for other protocols.
++ * @returns selectable tiers in display order, or undefined for unlisted routes or incompatible transports.
 + */
 +export function codexSpeeds(model: Model<Api>): readonly ModelSpeed[] | undefined {
-+  return model.api === 'openai-codex-responses' ? CODEX_SPEEDS : undefined
++  if (model.api !== 'openai-codex-responses') return undefined
++  return CODEX_SPEEDS.find(row => row.provider === model.provider && row.model === model.id)?.speeds
 +}
 +
  /**
   * Pricing for a model the installed catalog does not describe. The harness
   * never reads pi-ai's cost metadata — `replay.ts` zeroes it and no consumer
-@@ -424,11 +436,9 @@ type OfferedCompatField = OfferedIn<
+@@ -424,11 +440,9 @@ type OfferedCompatField = OfferedIn<
   * per model (winning over the route, field by field).
   *
   * pi-ai decides each of these from the provider id and baseURL when no layer

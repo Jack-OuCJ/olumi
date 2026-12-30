@@ -12,9 +12,11 @@ import { PiAiAdapter } from '../src/adapter.ts'
 import { resolveProfiles } from '../src/config.ts'
 import { assemble } from './assemble.ts'
 import { memoryAuth } from './auth-double.ts'
+import { closeMockServers, mockServer } from './mock-server.ts'
 
 const PROVIDER = 'openai-codex'
 const MODEL = 'gpt-6.2-sol'
+const ASTRA = 'gpt-6.3-astra'
 const TOKEN = `test.${btoa(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'test' } }))}.test`
 const item = { type: 'message', id: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'reply', annotations: [] }] }
 function responseEvents(id: string, output: object): string[] {
@@ -31,16 +33,19 @@ function responseEvents(id: string, output: object): string[] {
 const events = responseEvents('response', item)
 
 afterEach(() => { vi.unstubAllGlobals() })
+afterEach(closeMockServers)
 
-function registerCodex(ctx: Context, transport: 'auto' | 'sse' | 'websocket'): void {
+function registerCodex(ctx: Context, transport: 'auto' | 'sse' | 'websocket'): PiAiAdapter {
   const profiles = resolveProfiles({
     [PROVIDER]: { transport, retryPolicy: { mode: 'normal', backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 } } },
   })
-  ctx.effect(() => ctx.llm.registerAdapter([PROVIDER], new PiAiAdapter({
+  const adapter = new PiAiAdapter({
     profiles: () => profiles,
     resolveApiKey: () => Promise.resolve(undefined),
     auth: memoryAuth({ [PROVIDER]: { type: 'oauth', access: TOKEN, refresh: 'unused', expires: Date.now() + 3_600_000 } }),
-  })))
+  })
+  ctx.effect(() => ctx.llm.registerAdapter([PROVIDER], adapter))
+  return adapter
 }
 
 function requestBody(body: RequestInit['body']): object {
@@ -56,11 +61,11 @@ function sseResponse(frames = events): Response {
 }
 
 it.each([
-  ['sse', MODEL],
-  ['sse', 'gpt-6.2-astra'],
-  ['websocket', MODEL],
-  ['websocket', 'gpt-6.2-astra'],
-] as const)('serializes all Codex speeds on %s for %s', async (transport, model) => {
+  ['sse', MODEL, 'ultrafast'],
+  ['sse', ASTRA, 'default'],
+  ['websocket', MODEL, 'ultrafast'],
+  ['websocket', ASTRA, 'default'],
+] as const)('serializes only supported speeds on %s for %s', async (transport, model, savedUltrafastTier) => {
   const payloads: object[] = []
   vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
     if (transport !== 'sse') throw new Error('Expected a WebSocket request')
@@ -89,49 +94,81 @@ it.each([
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
-  registerCodex(ctx, transport)
+  const adapter = registerCodex(ctx, transport)
   const speeds: readonly (ModelSpeed | undefined)[] = [undefined, 'standard', 'fast', 'ultrafast']
   for (const speed of speeds) {
     const prepared = await ctx.llm.prepareCall({ provider: PROVIDER, model, ...speed === undefined ? {} : { speed } })
     const result = await assemble(ctx, { ...prepared.config, messages: [] })
     expect(result.finish).toEqual({ kind: 'stop' })
   }
+  // Direct adapter callers can pass a saved preference without LLM preparation.
+  let last: StreamChunk | undefined
+  for await (const chunk of adapter.stream({ provider: PROVIDER, model, speed: 'ultrafast', messages: [] })) last = chunk
+  expect(last).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
   expect(payloads).toMatchObject([
     { model, service_tier: 'default' },
     { model, service_tier: 'default' },
     { model, service_tier: 'priority' },
-    { model, service_tier: 'ultrafast' },
+    { model, service_tier: savedUltrafastTier },
+    { model, service_tier: savedUltrafastTier },
   ])
 })
 
-it('offers speeds across the Codex catalog and on configured models using the Codex protocol', async () => {
-  const codexModel = 'new-codex-model'
+it('lists and resolves speeds only for exact provider and model IDs, including configured catalogs', async () => {
   let profiles = resolveProfiles({ [PROVIDER]: {}, openai: {} })
   const adapter = new PiAiAdapter({
     profiles: () => profiles,
     resolveApiKey: () => Promise.resolve(undefined),
     auth: memoryAuth(),
   })
-  const speeds = ['standard', 'fast', 'ultrafast']
-
-  const catalog = await adapter.listModels(PROVIDER)
-  expect(catalog.length).toBeGreaterThan(1)
-  for (const model of catalog) {
-    expect(model.speeds).toEqual(speeds)
-    await expect(adapter.resolveModel(PROVIDER, model.id)).resolves.toMatchObject({ speeds })
+  const supported = [
+    { id: MODEL, speeds: ['standard', 'fast', 'ultrafast'] },
+    { id: ASTRA, speeds: ['standard', 'fast'] },
+  ]
+  for (const provider of [PROVIDER, 'openai']) {
+    const catalog = await adapter.listModels(provider)
+    expect(catalog.map(model => model.id)).toEqual(expect.arrayContaining([MODEL, ASTRA]))
+    expect(catalog.filter(model => model.speeds)).toMatchObject(provider === PROVIDER ? supported : [])
+    for (const model of catalog) {
+      expect((await adapter.resolveModel(provider, model.id)).speeds).toEqual(model.speeds)
+    }
   }
-  const [responsesModel] = await adapter.listModels('openai')
-  if (responsesModel === undefined) throw new Error('Expected a non-Codex model')
-  expect(responsesModel).not.toHaveProperty('speeds')
-  await expect(adapter.resolveModel('openai', responsesModel.id)).resolves.not.toHaveProperty('speeds')
 
+  const lookalike = { id: `${MODEL}-preview`, name: ASTRA }
   profiles = resolveProfiles({
-    [PROVIDER]: { baseURL: 'https://gateway.example', models: [{ id: codexModel }] },
+    [PROVIDER]: { baseURL: 'https://gateway.example', models: [{ id: MODEL }, { id: ASTRA }, lookalike] },
   })
-  await expect(adapter.listModels(PROVIDER)).resolves.toMatchObject([
-    { id: codexModel, speeds },
-  ])
-  await expect(adapter.resolveModel(PROVIDER, codexModel)).resolves.toMatchObject({ speeds })
+  const configured = await adapter.listModels(PROVIDER)
+  expect(configured).toMatchObject([...supported, lookalike])
+  expect(configured[2]).not.toHaveProperty('speeds')
+  await expect(adapter.resolveModel(PROVIDER, lookalike.id)).resolves.not.toHaveProperty('speeds')
+})
+
+it.each([
+  { provider: 'openai', model: MODEL }, { provider: 'openai', model: ASTRA },
+  { provider: PROVIDER, model: 'gpt-6.2-astra' }, { provider: PROVIDER, model: `${MODEL}-preview` },
+  { provider: PROVIDER, model: MODEL, api: 'openai-responses' },
+])('omits a saved acceleration tier on $provider/$model outside the Codex speed catalog', async ({ provider, model, api }) => {
+  const server = await mockServer([{ events }])
+  const profiles = resolveProfiles({
+    [provider]: {
+      baseURL: server.url, apiKeyEnv: 'TEST_KEY', transport: 'sse', models: [{ id: model }],
+      ...api === undefined ? {} : { api },
+    },
+  })
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(LlmRuntime)
+  ctx.effect(() => ctx.llm.registerAdapter([provider], new PiAiAdapter({
+    profiles: () => profiles,
+    resolveApiKey: () => Promise.resolve(TOKEN),
+    auth: memoryAuth(),
+  })))
+  const route = { provider, model, speed: 'ultrafast' } as const
+  expect((await assemble(ctx, { ...route, messages: [] })).finish).toEqual({ kind: 'stop' })
+  expect(server.requests).toMatchObject([{ model }])
+  expect(server.requests[0]).not.toHaveProperty('service_tier')
+  expect((await ctx.llm.prepareCall(route)).config).not.toHaveProperty('speed')
 })
 
 it('rejects an invalid Codex payload before sending a tier', async () => {

@@ -5,6 +5,7 @@ import {
   openSync, readFileSync, readSync, realpathSync, renameSync, writeFileSync,
 } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { downloadEnvironment } from './downloads.mjs'
 
 // A missing leaf must not hide a redirected parent, especially in the persistent cache.
 function regularFile(root, path) {
@@ -54,7 +55,7 @@ function fetchPackage(version) {
   const response = execFileSync('/usr/bin/curl', [
     '-q', '--fail', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '10', '--max-time', '30',
     '--max-filesize', '1048576', '--write-out', '%{http_code}', url,
-  ], { env: {} })
+  ], { env: downloadEnvironment() })
   if (response.subarray(-3).toString() !== '200') throw Error('Unexpected Electron npm registry response')
   return response.subarray(0, -3)
 }

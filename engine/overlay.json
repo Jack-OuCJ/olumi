@@ -6,6 +6,7 @@
     "scripts/cli.mjs",
     "scripts/compile-delta.mjs",
     "scripts/deploy.mjs",
+    "scripts/downloads.mjs",
     "scripts/electron-cache.mjs",
     "scripts/engine.mjs",
     "scripts/incremental.mjs",

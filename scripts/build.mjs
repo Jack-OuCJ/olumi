@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtins, dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
 import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
 import { compileDelta } from './compile-delta.mjs'
 import { fingerprint, nativeToolchain, planBuild, restorePackages, seedRuntimeDownloads, takePreviousBuild } from './incremental.mjs'
 import { seedElectron } from './electron-cache.mjs'
+import { downloadEnvironment, packagingDownloads } from './downloads.mjs'
 
 const commands = ['build', 'web', 'desktop', 'mac', 'mac-development', 'verify', 'dev']
 const regressions = [
@@ -124,12 +125,43 @@ function isolatedEnvironment(home) {
   }
 }
 
-function install(env) {
-  const store = process.env.OLUMI_PNPM_STORE_DIR || join(state, 'pnpm-store')
+function checkedStore(store) {
   if (!isAbsolute(store)) throw Error('Expected an absolute pnpm store directory')
-  if (!existsSync(store) && realpathSync(dirname(store)) === dirname(store)) mkdirSync(store, { mode: 0o700 })
+  if (resolve(store) !== store || basename(store) === 'v11') throw Error('Invalid pnpm store root; omit the v11 suffix')
+  let parent = store
+  while (!lstatSync(parent, { throwIfNoEntry: false })) parent = dirname(parent)
+  if (realpathSync(parent) !== parent) throw Error('Redirected pnpm store')
+  mkdirSync(store, { recursive: true, mode: 0o700 })
   if (!lstatSync(store).isDirectory() || realpathSync(store) !== store) throw Error('Invalid pnpm store directory')
-  if (lstatSync(join(store, 'v11'), { throwIfNoEntry: false })?.isSymbolicLink()) throw Error('Redirected pnpm store')
+  const shards = Array.from({ length: 256 }, (_, i) => `v11/files/${i.toString(16).padStart(2, '0')}`)
+  for (const name of ['', 'v11', 'v11/files', 'v11/index.db', ...shards]) {
+    const path = join(store, name)
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (!stat) continue
+    if (name === 'v11/index.db' ? !stat.isFile() : !stat.isDirectory()) throw Error('Redirected pnpm store')
+    accessSync(path, constants.R_OK | constants.W_OK | (stat.isDirectory() ? constants.X_OK : 0))
+  }
+  return store
+}
+
+function installStore(bin) {
+  if (process.env.OLUMI_PNPM_STORE_DIR) return checkedStore(process.env.OLUMI_PNPM_STORE_DIR)
+  // Only this query runs outside the temporary profile. Never install with user config.
+  const { PATH, PNPM_HOME, XDG_DATA_HOME, XDG_CONFIG_HOME, pnpm_config_store_dir, PNPM_CONFIG_STORE_DIR } = process.env
+  try {
+    const path = execFileSync(bin, ['store', 'path'], {
+      cwd: root, encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'],
+      env: { PATH, HOME: homedir(), PNPM_HOME, XDG_DATA_HOME, XDG_CONFIG_HOME, pnpm_config_store_dir, PNPM_CONFIG_STORE_DIR },
+    }).trim()
+    if (basename(path) === 'v11' && !/[\r\n]/.test(path)) return checkedStore(dirname(path))
+  } catch {
+    // Discovery and filesystem failures may fall back, never a failed install.
+  }
+  console.warn('User pnpm store unavailable; using project pnpm store')
+  return checkedStore(join(state, 'pnpm-store'))
+}
+
+function install(env) {
   // An install can replace the engine's own pnpm shim and its dependencies.
   const entry = process.env.npm_execpath
   const caller = entry && /\/pnpm\.[cm]js$/.test(entry) && !entry.startsWith(`${engine}/`) ? realpathSync(entry) : undefined
@@ -140,11 +172,21 @@ function install(env) {
   for (const dir of [root, engine]) {
     if (JSON.parse(readFileSync(join(dir, 'package.json'))).packageManager !== `pnpm@${version}`) throw Error(`Unexpected pnpm ${version}`)
   }
+  const store = installStore(bin)
+  const downloads = downloadEnvironment()
   const cache = join(state, 'pnpm-cache')
   if (lstatSync(cache, { throwIfNoEntry: false })) checkOutput(cache)
-  execFileSync(bin, ['install', '--frozen-lockfile', '--prefer-offline', `--store-dir=${store}`, `--cache-dir=${cache}`, '--package-import-method=copy'],
-    { cwd: engine, env: { ...env, CI: 'true' }, stdio: 'inherit' })
-  return { version, run: (...args) => execFileSync(bin, args, { cwd: engine, env, stdio: 'inherit' }) }
+  execFileSync(bin, ['install', '--frozen-lockfile', '--prefer-offline', `--store-dir=${store}`, `--cache-dir=${cache}`,
+    '--package-import-method=copy', '--config.enable-global-virtual-store=false', '--no-side-effects-cache', '--verify-store-integrity'],
+    { cwd: engine, env: { ...env, ...downloads, CI: 'true' }, stdio: 'inherit' })
+  function run(...args) {
+    const script = args[0] === 'run' && args[1]
+    let network
+    if (script === 'package:desktop:mac:local') network = packagingDownloads(downloads)
+    if (script === 'build:artifacts' || script === 'build:desktop') network = downloads
+    execFileSync(bin, args, { cwd: engine, env: { ...env, ...network }, stdio: 'inherit' })
+  }
+  return { version, run }
 }
 
 export function build(command, args) {

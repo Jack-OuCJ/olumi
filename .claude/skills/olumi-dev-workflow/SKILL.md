@@ -1,6 +1,6 @@
 ---
 name: olumi-dev-workflow
-description: 在 olumi 开发验证、增量构建或打包、排查缓存、升级 DSH、检查插件兼容性、提 PR、合入后同步原仓或部署本机 macOS 版时使用。
+description: 在 olumi 开发验证、增量构建或打包、排查缓存或下载代理、升级 DSH、检查插件兼容性、提 PR、合入后同步原仓或部署本机 macOS 版时使用。
 ---
 
 # olumi 开发与本机交付
@@ -23,6 +23,10 @@ description: 在 olumi 开发验证、增量构建或打包、排查缓存、升
 - 复查 `git status -sb`、`git diff --check` 和待提交差异，包含必要的引擎锁变更，不带生成物。附定向检查结果和未验证项，从工单分支提交 PR。无需为提 PR 在原仓打包。
 
 ### 缓存判断与恢复
+
+人工和 Worker 直接用产品仓命令。脚本默认查询当前用户的共享 pnpm store，不可用时回退到 `.olumi/pnpm-store`。仅在需要覆盖时设置 `OLUMI_PNPM_STORE_DIR`，不要搬移缓存或共用 `node_modules`。用 `pnpm store path` 对照安装记录的 `storeDir`，报告实际 `reused` 和 `downloaded`。
+
+下载优先用显式 HTTP(S) 代理，未配置时在 macOS 读取已启用的本机回环代理。按[本地开发](../../../README.md#本地开发)设置代理和 `NO_PROXY`。有缺包时核对代理日志中的时间与目标域名；区分包下载和元数据请求。只报告脱敏结果，未观察到请求就注明未验证。
 
 macOS 打包默认增量，旧参数 `--incremental` 仍有效。连续提交沿用同一检出、同一入口和 `.olumi/`。直接打包即可，脚本已组装引擎、判断缓存、核验成品并写回执。不要预跑 `build:desktop`、`verify` 或单包命令来预热，它们会替换或使上轮回执失效。
 

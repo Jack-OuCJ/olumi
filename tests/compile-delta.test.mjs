@@ -12,7 +12,7 @@ const profileArgs = ['--profile', 'local', '--stage-dsh-docs']
 async function fixture(t, packages) {
   const dir = mkdtempDisposableSync(join(realpathSync(tmpdir()), 'olumi-compile-'))
   t.after(() => dir.remove())
-  for (const name of ['scripts/engine.mjs', 'scripts/compile-delta.mjs', 'package.json', 'product/product.json',
+  for (const name of ['scripts/engine.mjs', 'scripts/downloads.mjs', 'scripts/compile-delta.mjs', 'package.json', 'product/product.json',
     'engine/overlay.json', 'engine/engine.lock.json']) {
     cpSync(join(import.meta.dirname, '..', name), join(dir.path, name))
   }

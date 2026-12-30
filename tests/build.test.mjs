@@ -4,6 +4,7 @@ import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, read
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { downloadEnvironment } from '../scripts/downloads.mjs'
 
 const source = join(import.meta.dirname, '..')
 const json = path => JSON.parse(readFileSync(path))
@@ -98,6 +99,7 @@ function fixture(t) {
     const args = process.argv.slice(2)
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, env: process.env })+'\\n')
     if (args[0] === '--version') console.log('11.28.5')
+    if (args.join(' ') === 'store path') console.log(process.env.HOME + '/shared/store/v11')
     if (args[0] === 'install' && fs.existsSync('../fail-install')) process.exit(2)
     if (args[0] === 'install') put('../installed', 'ok')
     if (args[1] === 'build:check' && fs.existsSync('../switch-cc')) {
@@ -192,6 +194,102 @@ test('plugin rebuild targets one mapped package, isolates credentials and cannot
   assert.equal(existsSync(join(root, '.olumi/build.json')), false)
   put(join(root, '.olumi/skip'), '')
   assert.match(run('plugin', 'example').stderr, /missing artifact/i)
+})
+
+test('install queries the user store without exposing user settings to the engine', t => {
+  const { dir, root, env, calls, run } = fixture(t)
+  delete env.OLUMI_PNPM_STORE_DIR
+  const shared = join(dir, 'shared/store')
+  const result = run('web')
+  assert.equal(result.status, 0, result.stderr)
+  const install = calls().find(c => c.args[0] === 'install')
+  assert.ok(install.args.includes(`--store-dir=${shared}`))
+  assert.ok(install.args.includes('--prefer-offline') && install.args.includes('--package-import-method=copy'))
+  assert.ok(install.args.includes('--no-side-effects-cache') && install.args.includes('--verify-store-integrity'))
+  assert.notEqual(install.env.HOME, dir)
+  assert.ok(calls().every(c => !Object.values(c.env).includes('private')))
+  symlinkSync(dir, join(shared, 'v11'))
+  assert.equal(run('web').status, 0)
+  assert.ok(calls().filter(c => c.args[0] === 'install').at(-1).args.includes(`--store-dir=${root}/.olumi/pnpm-store`))
+  env.OLUMI_PNPM_STORE_DIR = shared
+  assert.match(run('web').stderr, /Redirected pnpm store/)
+  env.OLUMI_PNPM_STORE_DIR = 'relative'
+  assert.match(run('web').stderr, /absolute pnpm store/)
+})
+
+test('a linked content shard forces fallback unless the user explicitly chose the store', t => {
+  const { dir, root, env, calls, run } = fixture(t)
+  const shared = join(dir, 'shared/store')
+  const target = join(dir, 'outside')
+  mkdirSync(target)
+  mkdirSync(join(shared, 'v11/files'), { recursive: true })
+  symlinkSync(target, join(shared, 'v11/files/aa'))
+  delete env.OLUMI_PNPM_STORE_DIR
+  const result = run('web')
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(calls().find(c => c.args[0] === 'install').args.includes(`--store-dir=${root}/.olumi/pnpm-store`))
+  env.OLUMI_PNPM_STORE_DIR = shared
+  assert.match(run('web').stderr, /Redirected pnpm store/)
+  assert.equal(calls().filter(c => c.args[0] === 'install').length, 1)
+  assert.deepEqual(readdirSync(target), [])
+})
+
+test('only enabled local macOS proxies are discovered and caller settings win', () => {
+  const settings = () => `
+  ExceptionsList : <array> {
+    0 : localhost
+    1 : *.example.org
+  }
+  HTTPEnable : 1
+  HTTPProxy : 127.0.0.1
+  HTTPPort : 8123
+  HTTPSEnable : 1
+  HTTPSProxy : ::1
+  HTTPSPort : 8124`
+  const system = downloadEnvironment({}, settings)
+  assert.equal(system.HTTP_PROXY, 'http://127.0.0.1:8123')
+  assert.equal(system.https_proxy, 'http://[::1]:8124')
+  assert.equal(system.NO_PROXY, 'localhost,.example.org')
+  assert.deepEqual(downloadEnvironment({ NO_PROXY: '*' }, settings), { NO_PROXY: '*', no_proxy: '*' })
+  assert.deepEqual(downloadEnvironment({}, () => ''), {})
+  const disabled = () => settings().replace('HTTPEnable : 1', 'HTTPEnable : 0').replace('::1', 'remote.invalid')
+  assert.equal(downloadEnvironment({}, disabled).HTTP_PROXY, undefined)
+  assert.equal(downloadEnvironment({}, disabled).HTTPS_PROXY, undefined)
+  const explicit = downloadEnvironment({ all_proxy: 'http://localhost:8125', HTTPS_PROXY: 'http://localhost:8126' }, settings)
+  assert.equal(explicit.http_proxy, 'http://localhost:8125')
+  assert.equal(explicit.pnpm_config_http_proxy, 'http://localhost:8125')
+  assert.equal(explicit.https_proxy, 'http://localhost:8126')
+  assert.throws(() => downloadEnvironment({ HTTPS_PROXY: 'http://user:secret@localhost:8127' }),
+    error => /without credentials/.test(error.message) && !error.message.includes('secret'))
+})
+
+test('install and package downloads receive explicit proxy settings but dev stays isolated', t => {
+  const { root, env, calls, run } = fixture(t)
+  env.https_proxy = 'http://127.0.0.1:18888'
+  env.http_proxy = 'http://127.0.0.1:18889'
+  env.NO_PROXY = 'example.org'
+  env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+  env.NODE_EXTRA_CA_CERTS = 'private'
+  const result = run('dev')
+  assert.equal(result.status, 0, result.stderr)
+  const install = calls().find(c => c.args[0] === 'install')
+  assert.equal(install.env.https_proxy, env.https_proxy)
+  assert.equal(install.env.HTTPS_PROXY, env.https_proxy)
+  assert.equal(install.env.pnpm_config_http_proxy, env.http_proxy)
+  assert.equal(install.env.no_proxy, env.NO_PROXY)
+  assert.equal(install.env.NODE_TLS_REJECT_UNAUTHORIZED, undefined)
+  assert.ok(calls().every(c => !Object.values(c.env).includes('private')))
+  assert.equal(calls().at(-1).env.HTTPS_PROXY, undefined)
+  if (process.platform === 'darwin') {
+    put(join(root, '.olumi/stage'), '')
+    const mac = run('mac')
+    assert.equal(mac.status, 0, mac.stderr)
+    const pack = calls().find(c => c.args.includes('package:desktop:mac:local'))
+    assert.equal(pack.env.HTTPS_PROXY, env.https_proxy)
+    assert.equal(pack.env.NODE_USE_ENV_PROXY, '1')
+    assert.equal(pack.env.NO_PROXY, pack.env.no_proxy)
+    for (const host of [env.NO_PROXY, 'localhost', '127.0.0.1', '::1']) assert.ok(pack.env.NO_PROXY.split(',').includes(host))
+  }
 })
 
 test('dev isolates the profile and credentials while forwarding only an explicit patch', t => {

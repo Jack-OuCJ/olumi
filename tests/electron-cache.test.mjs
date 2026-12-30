@@ -56,7 +56,7 @@ function registry(t, response) {
     assert.ok(args.includes('https://registry.npmjs.org/electron/-/electron-44.11.5.tgz'))
     assert.ok(!args.includes('--location') && !args.includes('-L'))
     assert.ok(args.includes('%{http_code}'))
-    return response()
+    return response(options.env)
   })
   syncBuiltinESMExports()
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports() })
@@ -66,7 +66,16 @@ test('a cold start fetches only the locked npm package and rechecks it offline o
   const { engine, state, cachedPackage, tgz } = fixture(t)
   renameSync(join(state, 'electron-cache'), join(state, 'old-cache'))
   let calls = 0
-  registry(t, () => { calls++; return Buffer.concat([tgz, Buffer.from('200')]) })
+  const before = process.env
+  process.env = { PATH: before.PATH, HTTPS_PROXY: 'http://localhost:8111', NO_PROXY: 'example.org', PRIVATE_KEY: 'private' }
+  t.after(() => { process.env = before })
+  registry(t, env => {
+    assert.equal(env.https_proxy, 'http://localhost:8111')
+    assert.equal(env.no_proxy, 'example.org')
+    assert.equal(env.PRIVATE_KEY, undefined)
+    calls++
+    return Buffer.concat([tgz, Buffer.from('200')])
+  })
   seedElectron(engine)
   assert.deepEqual(readFileSync(cachedPackage), tgz)
   seedElectron(engine)

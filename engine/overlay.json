@@ -43,6 +43,10 @@
       "to": "apps/desktop/scripts/archive-reuse.ts"
     },
     {
+      "from": "desktop/registry-store.ts",
+      "to": "apps/desktop/scripts/registry-store.ts"
+    },
+    {
       "from": "desktop/runtime-reuse.ts",
       "to": "apps/desktop/scripts/runtime-reuse.ts"
     },
@@ -1146,7 +1150,7 @@
     {
       "id": "runtime-reuse",
       "patch": "engine/patches/runtime-reuse.patch",
-      "purpose": "生产依赖不变时仅刷新本地应用中变更的包并重建运行时清单",
+      "purpose": "生产依赖不变时仅刷新变化包；重新安装时从主工程缓存预填锁定的注册表依赖",
       "test": "tests/runtime-reuse.integration.mjs",
       "retire": "上游支持已安装生产依赖的增量更新",
       "files": 1,

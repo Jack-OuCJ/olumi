@@ -995,10 +995,10 @@
     {
       "id": "workspace",
       "patch": "engine/patches/workspace.patch",
-      "purpose": "工作区分区、日期、置顶及搜索入口",
+      "purpose": "工作区分区、日期、置顶、搜索入口和按访问顺序保留会话历史",
       "test": "ui-workspace",
       "retire": "官方支持分区策略与归档菜单",
-      "files": 17,
+      "files": 18,
       "dependsOn": [
         "sessions"
       ]
@@ -1173,7 +1173,7 @@
       "purpose": "既有定制的回归与测试适配",
       "test": "vitest",
       "retire": "对应行为由上游测试覆盖",
-      "files": 204,
+      "files": 205,
       "dependsOn": [
         "workspace",
         "models",

@@ -1,6 +1,6 @@
 # olumi-conversation
 
-主面板通过 `conversation.panel` 工厂呈现会话。插件在 `conversation.presentation` 中为最近访问的会话保留独立视图，切换回来时恢复编辑器和阅读位置。`detachedViewLimit` 仍由原会话配置提供，默认最多保留 5 个后台视图。
+主面板通过 `conversation.panel` 工厂呈现会话。插件在 `conversation.presentation` 中为最近访问的会话保留独立视图，切换回来时恢复编辑器和阅读位置。悬停不预加载会话。`detachedViewLimit` 和工作区的 `recentViewLimit` 默认均为 10，保留同一批最近访问的后台会话，不含当前会话。置顶和运行状态不改变淘汰顺序。
 
 后台视图只保留组装结果，不要求额外连接。会话移除、超出容量或卸载插件时，视图释放自己的引用。没有该插件时，主面板继续呈现当前会话。
 

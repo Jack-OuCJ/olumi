@@ -363,7 +363,7 @@ index fa715eb70ece7546045d28c36ab8f39c1d3567ff..f8afb286381af5f2b7c10d07bc8c233f
  }
  
 diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
-index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..79597990505e2c360958659206ba84e63810e14a 100644
+index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..148ae02ca04925c82b93cea1518bdd3d8237b2a1 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
 +++ b/packages/client/ui-conversation/src/client/skeleton/ConversationPanel.tsx
 @@ -1,5 +1,5 @@
@@ -393,7 +393,7 @@ index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..79597990505e2c360958659206ba84e6
 + */
 +export function Presentation({ renderSlot, useDetachedViewLimit }:
 +  PropsRuntime<'main'> & PropsRenderSlots<'conversation.presentation'> & InjectFace<ConversationPanelInjected>) {
-+  const detachedViewLimit = useDetachedViewLimit(limit => limit ?? 0)
++  const detachedViewLimit = useDetachedViewLimit(limit => limit ?? 10)
 +  return renderSlot('conversation.presentation', { detachedViewLimit })
 +}
 +
@@ -405,14 +405,14 @@ index b3da67eeb61ea1b6f570e08ffb5dcf2858366b65..79597990505e2c360958659206ba84e6
 +  return renderFactorySlot('conversation.panel', {})
 +}
 diff --git a/packages/client/ui-conversation/src/index.ts b/packages/client/ui-conversation/src/index.ts
-index 23b557467b3166ce5fa5feb286d26c22a425cd95..9c142446957bd05727b59546bf7b77675f976d10 100644
+index 23b557467b3166ce5fa5feb286d26c22a425cd95..a36208518802b4a859f0bc98b013f7f56e76aa0b 100644
 --- a/packages/client/ui-conversation/src/index.ts
 +++ b/packages/client/ui-conversation/src/index.ts
 @@ -19,6 +19,7 @@ export type Config = ConversationConfig
  /** Live preferences projected to the browser. */
  export const Config = z.object({
    [BUSY_ENTER_FIELD]: ConversationSettingsFields[BUSY_ENTER_FIELD].volatile(),
-+  detachedViewLimit: z.natural().default(5).volatile(),
++  detachedViewLimit: z.natural().default(10).volatile(),
    maxConcurrentFileUploads: z.natural().min(1).default(2).volatile(),
  })
  

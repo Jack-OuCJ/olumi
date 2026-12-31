@@ -92,7 +92,7 @@ async function bench() {
   })
   openSession(SID)
   await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
-  await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', detachedViewLimit: 5, maxConcurrentFileUploads: 2 }))
+  await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', detachedViewLimit: 10, maxConcurrentFileUploads: 2 }))
   const feature = await runtime.mount(views)
   return { runtime, feature }
 }
@@ -173,8 +173,8 @@ describe('main Conversation views', () => {
     try {
       const second = await runtime.sessions.add({ id: 'second' })
       const third = await runtime.sessions.add({ id: 'third' })
-      const more = []
-      for (const id of ['fourth', 'fifth', 'sixth', 'seventh']) more.push(await runtime.sessions.add({ id }))
+      const more: SessionId[] = []
+      for (let i = 4; i <= 12; i++) more.push(await runtime.sessions.add({ id: `session-${i}` }))
       const info = (id: SessionId) => runtime.sessions.retainInfo(id).getSnapshot()
       const select = (id: SessionId) => { act(() => { runtime.ctx.uiWorkspace.openSession(id) }) }
       runtime.sessions.retainFor(runtime.ctx, SID, { source: 'recentViews' })
@@ -187,11 +187,14 @@ describe('main Conversation views', () => {
         retainedBy: { recentViews: 1, conversationView: 1 }, retainedFacets: { conversationCache: 1 }, connectionCount: 1,
       })
       select(third)
-      for (const id of more.slice(0, 3)) select(id)
+      for (const id of more.slice(0, -1)) select(id)
+      for (const id of [SID, second, third, ...more.slice(0, -2)]) {
+        expect(info(id).retainedFacets?.conversationCache).toBe(1)
+      }
       select(SID)
       expect(view.getByRole('textbox')).toBe(firstDraft)
       expect(info(second).retainedBy.conversationView).toBe(1)
-      select(more[3]!)
+      select(more.at(-1)!)
       expect(info(second).retainedBy).toEqual({ recentViews: 1 })
       expect(info(second).retainedFacets).toBeUndefined()
       expect(info(third).connectionCount).toBe(1)

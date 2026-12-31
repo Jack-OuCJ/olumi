@@ -22,7 +22,9 @@ export function ComposerOptions({ workspace, sessionId, useProjection, useWorksp
   const list = useWorkspaces(snapshot => snapshot.items)
   const remote = useProjection('workingDirectoryHost')
   const cwd = useProjection('workingDirectory')
-  if (!workspace || !list.some(item => item.workspaceId === workspace.selectedId)) return null
+  if (!workspace) return null
+  const selected = list.find(item => item.workspaceId === workspace.selectedId)
+  if (!selected) return null
   const items = list.map(item => {
     const current = item.sessionIds.includes(sessionId)
     let path = current ? cwd ?? item.path : item.path
@@ -34,7 +36,9 @@ export function ComposerOptions({ workspace, sessionId, useProjection, useWorksp
   const data = { label: t('directory'), items, selectedId: workspace.selectedId }
   return <div data-olumi-directory="">
     {renderSlot('olumi.composer.directory', data, {
-      fallback: <ComposerDirectory {...data} onPick={workspace.onPick} />,
+      fallback: <span data-olumi-default-folder={!remote && (!cwd || cwd === selected.path) ? '' : undefined}>
+        <ComposerDirectory {...data} onPick={workspace.onPick} />
+      </span>,
     })}
   </div>
 }

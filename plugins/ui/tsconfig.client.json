@@ -5,7 +5,7 @@
     "outDir": "lib/types",
     "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo"
   },
-  "include": ["src/client", "src/preferences.ts", "src/css-modules.d.ts"],
+  "include": ["src/client", "src/feature.ts", "src/preferences.ts", "src/css-modules.d.ts"],
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../api/session-controller/tsconfig.client.json" },

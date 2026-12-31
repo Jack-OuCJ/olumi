@@ -37,7 +37,7 @@ export function SettingsPage({ t, usePreferences, save, dock, fonts, useExternal
     if (key === 'themeEnabled' || key === 'homeStats' || key === 'dockBadge') {
       control = <Switch checked={values[key]} label={label} disabled={busy} onChange={value => { void save(key, value) }} />
     } else if (key === 'mascot' || key === 'motion') {
-      const choices = key === 'mascot' ? ['off', 'claudegirl', 'knitgirl'] as const : ['system', 'off'] as const
+      const choices = key === 'mascot' ? ['off', 'claudegirl', 'knitgirl'] as const : ['system', 'off', 'full'] as const
       control = <Select label={label} busy={busy} value={values[key]}
         options={choices.map(value => ({ value, label: t(value) }))}
         onChange={next => {

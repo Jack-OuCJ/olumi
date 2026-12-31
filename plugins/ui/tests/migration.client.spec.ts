@@ -20,7 +20,8 @@ function fixture(legacy: Record<string, unknown>, explicit: Partial<Preferences>
     }),
   }
   const fetch = vi.fn(async () => Response.json({ ok: true, value: {
-    paletteColorsOverride: 'night', sidebarHidden: ['old'], mascot: 'knitgirl', fontCode: ['Injected'],
+    paletteColorsOverride: 'dusk', sidebarHidden: ['plugins', 'old'], mascot: 'knitgirl', fontCode: ['Injected'],
+    brandingPresetOverride: 'old-art',
   } }))
   const migration = createMigration({ get: () => forms }, store, fetch)
   return { migration, forms, form, fetch, mirror, target, store }
@@ -60,12 +61,13 @@ it('commits the approved whitelist once at its original revision and never overw
   await Promise.all([plan!.confirm(), plan!.confirm()])
   expect(store.save.mock.calls).toEqual([[{
     mascot: 'off', motion: 'off', homeStats: true, homeLayout: 'workbench', codeFont: 'Maple Mono', migrationVersion: 1,
+    paletteColors: 'dusk', sidebarHidden: ['old'],
   }, 7]])
   target.values = { ...target.values, mascot: 'knitgirl', codeFont: 'New' }
   await plan!.confirm()
   expect(await migration.preview()).toBeNull()
   expect(store.save).toHaveBeenCalledTimes(1)
-  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch).toHaveBeenCalledTimes(2)
   expect(target.values).toMatchObject({ mascot: 'knitgirl', codeFont: 'New', dockBadge: false })
 })
 
@@ -86,8 +88,8 @@ it('requires a new preview when either form changes, including after a rejected 
   const latest = await migration.preview()
   await latest!.confirm()
   expect(store.save.mock.calls).toEqual([
-    [{ mascot: 'off', homeStats: false, migrationVersion: 1 }, 7],
-    [{ homeStats: false, migrationVersion: 1 }, 8],
+    [{ mascot: 'off', homeLayout: 'off', homeStats: false, paletteColors: 'dusk', sidebarHidden: ['old'], migrationVersion: 1 }, 7],
+    [{ homeLayout: 'off', homeStats: false, paletteColors: 'dusk', sidebarHidden: ['old'], migrationVersion: 1 }, 8],
   ])
 })
 
@@ -102,7 +104,7 @@ it('refuses stale or malformed reads and skips completed profiles after a fresh 
   expect(store.save).not.toHaveBeenCalled()
   const plan = await migration.preview()
   await plan!.confirm()
-  expect(store.save).toHaveBeenCalledWith({ mascot: 'knitgirl', migrationVersion: 1 }, 7)
+  expect(store.save).toHaveBeenCalledWith({ mascot: 'knitgirl', paletteColors: 'dusk', sidebarHidden: ['old'], migrationVersion: 1 }, 7)
   const restarted = fixture({ mascot: 'off' }, { migrationVersion: 1, mascot: 'claudegirl' })
   expect(await restarted.migration.preview()).toBeNull()
   expect(restarted.fetch).not.toHaveBeenCalled()

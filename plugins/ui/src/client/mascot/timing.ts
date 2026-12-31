@@ -15,7 +15,7 @@ function pair(durations: number[], still: number, frames: number, knitStill: num
   }
 }
 
-const poses = {
+export const poses = {
   'idle': pair([400, 80, 320, 80, 380, 80, 160, 60, 70, 60, 160, 80, 400], 0, 140, 0),
   'thinking': pair([78, 76, 72, 70, 78, 280, 360, 540, 76, 80, 74, 380, 72, 72, 78, 80], 6, 160, 48, [5, 11], [30, 129]),
   'happy': pair([80, 78, 72, 70, 68, 70, 74, 220, 78, 72, 70, 68, 70, 74, 78, 80], 7, 120, 58, [4, 12], [30, 89]),

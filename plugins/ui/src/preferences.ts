@@ -11,9 +11,9 @@ export interface Preferences {
   themeEnabled: boolean
   dockBadge: boolean
   homeStats: boolean
-  homeLayout: 'classic' | 'workbench'
+  homeLayout: 'classic' | 'workbench' | 'off'
   presentationPaused: boolean
-  motion: 'system' | 'off'
+  motion: 'system' | 'off' | 'full'
   mascot: 'off' | 'claudegirl' | 'knitgirl'
   bodyFont: string
   uiFont: string
@@ -22,7 +22,11 @@ export interface Preferences {
 }
 
 /** Each field updates in place, without replacing the plugin or its consumers. */
-export type LivePreferences = { [K in keyof Preferences]: Volatile<Preferences[K]> }
+type HostFields = Omit<Preferences, 'motion' | 'homeLayout'> & {
+  motion: Preferences['motion'] | 'reduced'
+  homeLayout: Preferences['homeLayout'] | 'studio'
+}
+export type LivePreferences = { [K in keyof HostFields]: Volatile<HostFields[K]> }
 
 /** Fallbacks for omitted fields, never a patch to write to the profile. */
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({

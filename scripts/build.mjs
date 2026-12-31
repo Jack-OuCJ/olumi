@@ -300,6 +300,7 @@ export function build(command, args) {
           pnpm('run', 'build:artifacts', ...profileArgs)
         }
         pnpm('run', 'build:check')
+        if (builtins.includes('ui')) pnpm('exec', 'tsc', '-p', 'packages/client/olumi-ui/presentation')
         if (needsDesktop(command) && rebuild) pnpm('run', 'build:desktop')
         if (isMac(command)) {
           if (builtins.includes('ui')) verifyUiAssets(engine, assets)
@@ -313,6 +314,10 @@ export function build(command, args) {
           if (stagedApp() === prior) throw Error('No new staged olumi.app')
         }
         if (command === 'verify') {
+          if (builtins.includes('ui')) {
+            pnpm('exec', 'vitest', 'run', '--maxWorkers=2', '--config', 'packages/client/olumi-ui/presentation/vitest.config.mjs')
+            pnpm('exec', 'node', '--test', 'packages/client/olumi-ui/presentation/scripts/compile.test.mjs')
+          }
           pnpm('exec', 'vitest', 'run', '--maxWorkers=2', ...regressions)
           pnpm('run', 'test:snapshot', 'snapshots/session/headless.snapshot.ts', '-t',
             'replays (subagent-project-directory|bash-execution-env) through dsh')

@@ -81,6 +81,8 @@ test('the browser face emits the verified pack before recording and exposes only
   ]`)
   mkdirSync(join(root, 'modules/src'), { recursive: true })
   writeFileSync(join(root, 'modules/src/assets.ts'), 'export const packageAssetReference = (pkg, file) => `plugins/${pkg}/assets/${file}`')
+  mkdirSync(join(plugin, 'presentation/scripts'), { recursive: true })
+  writeFileSync(join(plugin, 'presentation/scripts/compile.mjs'), 'export const presentationPlugin = () => ({ name: "presentation" })')
   copyFileSync(new URL('../plugins/ui/tsdown.config.ts', import.meta.url), join(plugin, 'tsdown.config.ts'))
   const { default: configure } = await import(pathToFileURL(join(plugin, 'tsdown.config.ts')))
   const original = process.env.OLUMI_UI_ASSET_STAGE

@@ -1029,10 +1029,10 @@
     {
       "id": "conversation",
       "patch": "engine/patches/conversation.patch",
-      "purpose": "页面保留、阅读位置、输入法和快捷键",
+      "purpose": "页面保留、阅读位置、输入法、快捷键及保留欢迎区的会话输入控件插槽",
       "test": "ui-conversation",
-      "retire": "官方缓存与中文输入行为等效",
-      "files": 12,
+      "retire": "官方缓存、中文输入行为及会话输入控件插槽等效",
+      "files": 14,
       "dependsOn": [
         "sessions",
         "input"
@@ -1115,6 +1115,7 @@
       "dependsOn": [
         "sessions",
         "agents",
+        "conversation",
         "models"
       ]
     },
@@ -1162,7 +1163,7 @@
       "purpose": "随行为同步的文档及迁移记录",
       "test": "test:docs",
       "retire": "上游已记录对应接口及迁移",
-      "files": 242,
+      "files": 244,
       "dependsOn": [
         "catalog"
       ]
@@ -1173,7 +1174,7 @@
       "purpose": "既有定制的回归与测试适配",
       "test": "vitest",
       "retire": "对应行为由上游测试覆盖",
-      "files": 204,
+      "files": 205,
       "dependsOn": [
         "workspace",
         "models",

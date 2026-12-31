@@ -85,7 +85,7 @@ index 86f50dee9af61e09071da46b3e0e1bbaaeea794b..04a442b8a6b506e7523a71e1a72f39dd
    }
  }
 diff --git a/packages/client/ui-conversation/src/client/apply.ts b/packages/client/ui-conversation/src/client/apply.ts
-index 51bd13862d69d16344cd8a90179eb16bac3f6a87..85c6c1797fd4f6d6da4eed1fd5c92debf8966494 100644
+index 51bd13862d69d16344cd8a90179eb16bac3f6a87..eed29f732da6bce84fb4348e58963c2649d6f994 100644
 --- a/packages/client/ui-conversation/src/client/apply.ts
 +++ b/packages/client/ui-conversation/src/client/apply.ts
 @@ -44,7 +44,7 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
@@ -97,7 +97,15 @@ index 51bd13862d69d16344cd8a90179eb16bac3f6a87..85c6c1797fd4f6d6da4eed1fd5c92deb
  import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
  import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
  import { InputBar } from './skeleton/InputBar.tsx'
-@@ -584,11 +584,17 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+@@ -347,6 +347,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+     children: {
+       'conversation.session': { kind: 'single', scope: 'session' },
+       'conversation.composer': { kind: 'chain', scope: 'session' },
++      'conversation.composer.controls': { kind: 'chain', scope: 'session' },
+       'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' },
+       'conversation.input.dock': { kind: 'list', scope: 'session' },
+       'conversation.hero.frame': { kind: 'hoc', scope: 'root' },
+@@ -584,11 +585,17 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
    }, InputBar)
  
    slots.inject('main', function* () {
@@ -118,7 +126,7 @@ index 51bd13862d69d16344cd8a90179eb16bac3f6a87..85c6c1797fd4f6d6da4eed1fd5c92deb
      yield registerConversationContent()
      yield registerConversationSession()
 diff --git a/packages/client/ui-conversation/src/client/contract/slots.ts b/packages/client/ui-conversation/src/client/contract/slots.ts
-index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..22a0b5ebaa6b07c75d6a5609b77f64a1e2f3eaae 100644
+index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..c458a3635e179cb997931a7ffc147a0d6911d0ab 100644
 --- a/packages/client/ui-conversation/src/client/contract/slots.ts
 +++ b/packages/client/ui-conversation/src/client/contract/slots.ts
 @@ -227,6 +227,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -130,7 +138,15 @@ index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..22a0b5ebaa6b07c75d6a5609b77f64a1
      /** Strict per-Session Conversation body. */
      'conversation.session': {
        kind: 'single'
-@@ -422,6 +424,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+@@ -419,9 +421,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+      * Fixed overlays must portal to the document body because the docked composer contains them.
+      */
+     'conversation.input.model': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
++    /**
++     * Replace the Hero workspace row or the input bar without replacing the headline or input dock.
++     * Each part elects independently. The outer composer chain takes precedence.
++     */
++    'conversation.composer.controls': { kind: 'chain'; scope: 'session'; owner: ComposerControlsProps }
    }
  
    interface SlotFactoryMap {
@@ -142,6 +158,29 @@ index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..22a0b5ebaa6b07c75d6a5609b77f64a1
      /** Reusable Conversation content instantiated by presentation hosts. */
      'conversation.content': {
        scope: 'session-maybe'
+@@ -429,6 +441,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+       children: {
+         'conversation.session': { kind: 'single'; scope: 'session' }
+         'conversation.composer': { kind: 'chain'; scope: 'session' }
++        'conversation.composer.controls': { kind: 'chain'; scope: 'session' }
+         'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
+         'conversation.input.dock': { kind: 'list'; scope: 'session' }
+         'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
+@@ -780,6 +793,14 @@ export interface ComposerChainProps {
+   pendingInteraction: SessionPendingInteraction | undefined
+ }
+ 
++/** Owner values for the controls inside the resident composer. */
++export interface ComposerControlsProps extends ComposerChainProps {
++  /** Whether the Conversation is showing its blank-session Hero. */
++  hero: boolean
++  /** The workspace row only appears on the Hero. The bar appears in both phases. */
++  part: 'workspace' | 'bar'
++}
++
+ /** Conversation state exposed to scroll-body frame layers. */
+ export interface HeroFrameOwnerProps {
+   /** Whether the body shows the blank home of a standalone, non-embedded Conversation. */
 diff --git a/packages/client/ui-conversation/src/client/conversation/assembly.ts b/packages/client/ui-conversation/src/client/conversation/assembly.ts
 index 43afa51eac0e7a13869474dd37899ffd21d4a5fb..b95d892e03c966507835959984abf7268ac288a3 100644
 --- a/packages/client/ui-conversation/src/client/conversation/assembly.ts
@@ -429,3 +468,48 @@ index e7138d19592a108e721b808ff46be07c0e8e917c..54b7a3bffc74f18e04b1d5d465d9b950
    /** Maximum generic-file uploads allowed to run concurrently in browser Workers. */
    maxConcurrentFileUploads: Volatile<number>
  }
+diff --git a/packages/client/ui-conversation/src/client/index.ts b/packages/client/ui-conversation/src/client/index.ts
+index 2ba63d6820c89296997aa38d190414617c78af1e..f317a49428ac446e6c5467d4a06e249c723a544f 100644
+--- a/packages/client/ui-conversation/src/client/index.ts
++++ b/packages/client/ui-conversation/src/client/index.ts
+@@ -85,7 +85,7 @@ export type { ConversationKey } from './locales.ts'
+ export type {
+   ComposerAttachment, ComposerAttachmentsOwnerProps, ComposerAttachmentsProps,
+   ComposerFileAttachment, ComposerImageAttachment, DraftFileUpload, DraftFileUploads,
+-  ComposerBarInjected, ComposerBarOwnerProps, ComposerBarProps, ComposerChainProps,
++  ComposerBarInjected, ComposerBarOwnerProps, ComposerBarProps, ComposerChainProps, ComposerControlsProps,
+   ConversationHeaderActionOwnerProps, ConversationHeaderCornerOwnerProps, ConversationHeaderLineageOwnerProps,
+   ConversationContentInputProps, ConversationContentProps, ConversationInputReferenceIconOwnerProps,
+   ConversationInjected, ConversationSessionHeaderInjected, ConversationSessionHeaderSlotProps, ConversationShellInjected,
+diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
+index 8ddbba868846f1357b2cb8a1a68729fc6464d122..571c914189b64f23d0ae424b99d00a5e163ed9e0 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
+@@ -174,20 +174,20 @@ export function ConversationContent(props: ConversationContentProps) {
+         : hero ? { placeholder: t('placeholder.hero') } : {}),
+   })
+ 
++  const owner = { sessionId, session, pendingInteraction }
++  const fallbackOnly = sessionId === undefined
+   const composerBar = (
+     <div className={clsx(css.composerStack, hero && css.composerHero)}>
+       {hero && <HeroShell t={t} renderSlot={renderSlot} headline={props.headline} standalone={props.variant !== 'embedded'} />}
+-      {hero && heroWorkspaceRow}
++      {hero && renderSlotChain('conversation.composer.controls',
++        { ...owner, hero, part: 'workspace' }, { fallbackOnly, fallback: heroWorkspaceRow })}
+       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
+-      {inputBar}
++      {renderSlotChain('conversation.composer.controls',
++        { ...owner, hero, part: 'bar' }, { fallbackOnly, fallback: inputBar })}
+     </div>
+   )
+ 
+-  const composer = renderSlotChain(
+-    'conversation.composer',
+-    { sessionId, session, pendingInteraction },
+-    { fallback: composerBar, fallbackOnly: sessionId === undefined, overlay: true },
+-  )
++  const composer = renderSlotChain('conversation.composer', owner, { fallback: composerBar, fallbackOnly, overlay: true })
+ 
+   // Sticky wraps the whole chain output (fallback + elected overlay), not
+   // only `.composerStack`: overlay:true renders those as siblings, and sticky

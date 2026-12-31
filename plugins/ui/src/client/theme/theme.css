@@ -1,0 +1,37 @@
+/* Body is the common owner of page and portal tokens. */
+body[data-olumi-theme] {
+  --dsw-alias-bg-base: #fff;
+  --dsw-alias-bg-layer-1: var(--dsw-alias-bg-base);
+  --dsw-specific-sidebar-fill: #fafafa;
+  --dsw-alias-label-primary: #161616;
+  --dsw-alias-label-secondary: #70696b;
+  --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);
+  --olumi-accent: #d97757;
+  --dsw-alias-brand-primary: color-mix(in srgb, var(--olumi-accent), black 24%);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: color-mix(in srgb, var(--olumi-accent), black 29%);
+  --dsw-alias-label-primary-foreground: #fff;
+  --dsw-alias-settings-card-fill: var(--dsw-alias-bg-base);
+  --dsw-font-family: var(--olumi-ui-font, var(--dsh-font-family-text, var(--dsh-font-family-text-default))), var(--dsh-font-family-text-default);
+  --ds-font-family-code: var(--olumi-code-font, var(--dsh-font-family-code, var(--dsh-font-family-code-default))), var(--dsh-font-family-code, var(--dsh-font-family-code-default)), var(--dsh-font-family-code-default);
+}
+
+body[data-olumi-theme][data-ds-dark-theme] {
+  --dsw-alias-bg-base: #191919;
+  --dsw-specific-sidebar-fill: #1f1f1f;
+  --dsw-alias-label-primary: #fdfdfd;
+  --dsw-alias-label-secondary: #beb6b8;
+  --dsw-alias-brand-primary: var(--olumi-accent);
+  --dsw-alias-button-primary-hover: color-mix(in srgb, var(--olumi-accent), white 12%);
+  --dsw-alias-label-primary-foreground: #161616;
+}
+
+body[data-olumi-still] {
+  --olumi-popup-duration: 0ms;
+  --ds-transition-duration: 0ms;
+  --ds-transition-duration-fast: 0ms;
+  --ds-transition-duration-slow: 0ms;
+}
+
+body[data-olumi-still] [role='switch'] > span { transition: none; }
+body[data-olumi-still] [data-composer-primary][data-sending] > svg { animation: none; }

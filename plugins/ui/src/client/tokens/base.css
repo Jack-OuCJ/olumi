@@ -1,0 +1,19 @@
+/* Inherited by both the page and body portals. Theme colors belong to DSH. */
+:root {
+  --olumi-gap-tight: 4px;
+  --olumi-gap-inline: 8px;
+  --olumi-gap-field: 16px;
+  --olumi-gap-group: 24px;
+  --olumi-gap-section: 32px;
+  --olumi-settings-width: 760px;
+  --olumi-dialog-width: 460px;
+  --olumi-picker-width: 640px;
+  --olumi-composer-width: 720px;
+  --olumi-menu-row-radius: 6px;
+  --olumi-composer-radius: 18px;
+  --olumi-popup-duration: 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --olumi-popup-duration: 0ms; }
+}

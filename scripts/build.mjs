@@ -9,6 +9,7 @@ import { compileDelta } from './compile-delta.mjs'
 import { fingerprint, nativeToolchain, planBuild, restorePackages, seedRuntimeDownloads, takePreviousBuild } from './incremental.mjs'
 import { seedElectron } from './electron-cache.mjs'
 import { downloadEnvironment, packagingDownloads } from './downloads.mjs'
+import { uiAssets, verifyUiAssets } from './ui-assets.mjs'
 
 const commands = ['build', 'web', 'desktop', 'mac', 'mac-development', 'verify', 'dev']
 const regressions = [
@@ -56,10 +57,16 @@ function splitSource() {
   return { split }
 }
 
-function productSource() {
+function assetInput(stage) {
+  const directory = process.env.OLUMI_UI_ASSETS_DIR
+  if (directory !== undefined && !builtins.includes('ui')) throw Error('No mapped UI plugin for mascot assets')
+  return uiAssets(root, directory, stage)
+}
+
+function productSource(assets) {
   const files = ['package.json', 'scripts', 'engine', 'product', 'tests', 'modules', 'plugins', 'desktop', 'docs'].filter(name => existsSync(join(root, name)))
   const sha256 = digest(root, files)
-  const paired = splitSource()
+  const paired = { ...splitSource(), uiAssets: assets.id }
   if (!existsSync(join(root, '.git'))) return { kind: 'snapshot', sha256, ...paired }
   const run = args => git(args, { cwd: root }).trim()
   const commit = run(['rev-parse', '--verify', 'HEAD'])
@@ -68,11 +75,13 @@ function productSource() {
 
 function inspect(command, record, source, pnpm, env, { priorCache, store = priorCache?.store } = {}) {
   const integration = requireIntegration(record.commit)
-  if (!commands.includes(command) || !isDeepStrictEqual(source, productSource())) throw Error('Build inputs changed')
+  const assets = assetInput()
+  if (!commands.includes(command) || !isDeepStrictEqual(source, productSource(assets))) throw Error('Build inputs changed')
   // The fingerprint checks output paths before any inspector can follow a link.
   const cache = fingerprint(command, undefined, store)
   if (priorCache && !isDeepStrictEqual(priorCache, cache)) return
   const artifacts = inspectArtifacts(command, record.commit, env)
+  if (builtins.includes('ui')) verifyUiAssets(engine, assets, artifacts.mac)
   return { command, source, ...integration, node: process.version, pnpm, artifacts, cache }
 }
 
@@ -164,7 +173,7 @@ function installStore(bin) {
   return checkedStore(join(state, 'pnpm-store'))
 }
 
-function install(env) {
+function install(env, assetStage) {
   // An install can replace the engine's own pnpm shim and its dependencies.
   const entry = process.env.npm_execpath
   const caller = entry && /\/pnpm\.[cm]js$/.test(entry) && !entry.startsWith(`${engine}/`) ? realpathSync(entry) : undefined
@@ -187,7 +196,9 @@ function install(env) {
     let network
     if (script === 'package:desktop:mac:local') network = { ...packagingDownloads(downloads), OLUMI_REGISTRY_STORE: store }
     if (script === 'build:artifacts' || script === 'build:desktop') network = downloads
-    execFileSync(bin, args, { cwd: engine, env: { ...env, ...network }, stdio: 'inherit' })
+    const inputs = assetStage && (script === 'build:artifacts' || args.includes('bundle'))
+      ? { OLUMI_UI_ASSET_STAGE: assetStage } : {}
+    execFileSync(bin, args, { cwd: engine, env: { ...env, ...network, ...inputs }, stdio: 'inherit' })
   }
   return { version, run }
 }
@@ -211,7 +222,10 @@ export function build(command, args) {
   try {
     const env = isolatedEnvironment(realpathSync(profile.path))
     if (command === 'trace') return withPrepareLock(() => checkTrace(env))
-    const source = productSource()
+    const stage = join(env.HOME, 'mascots')
+    const assets = assetInput(stage)
+    const assetStage = assets.id === 'none' ? undefined : JSON.stringify({ stage, files: assets.files })
+    const source = productSource(assets)
     if (source.kind === 'development' && (command === 'mac' || (command === 'verify' && !development))) {
       throw Error('Uncommitted product changes. Use verify --development for a non-release check.')
     }
@@ -232,16 +246,26 @@ export function build(command, args) {
             throw Error(`Unexpected built-in plugin: ${name}`)
           }
           const inspectPlugin = quarantinePlugin(dir, previous.path)
-          const tool = install(env)
+          if (args[0] === 'ui') {
+            const path = join(engine, dir, 'lib/assets')
+            if (lstatSync(path, { throwIfNoEntry: false })) {
+              if (realpathSync(path) !== path || git(['ls-files', '--', `${dir}/lib/assets`])) throw Error('Unexpected UI asset output')
+              renameSync(path, join(previous.path, 'assets'))
+            }
+          }
+          const tool = install(env, args[0] === 'ui' ? assetStage : undefined)
           tool.run('--filter', name, '--fail-if-no-match', 'run', 'bundle')
           requireIntegration(record.commit)
-          if (!isDeepStrictEqual(source, productSource())) throw Error('Build inputs changed')
+          if (!isDeepStrictEqual(source, productSource(assetInput()))) throw Error('Build inputs changed')
+          if (args[0] === 'ui') verifyUiAssets(engine, assets)
           console.log(`Built ${name} for ${record.tree} | entry digest ${inspectPlugin()} (not a release build)`)
           return
         }
         checkWorkspace()
-        const saved = takePreviousBuild(previous.path)
-        const tool = install(env)
+        const receipt = takePreviousBuild(previous.path)
+        // A different pack invalidates the whole pipeline, including staged apps and materialized DSH.
+        const saved = receipt?.source?.uiAssets === source.uiAssets ? receipt : undefined
+        const tool = install(env, assetStage)
         if (command === 'verify') execFileSync(process.execPath, ['--test', 'tests/runtime-reuse.integration.mjs'], {
           cwd: root, stdio: 'inherit', env: { ...env, OLUMI_DSH_SOURCE: process.env.OLUMI_DSH_SOURCE },
         })
@@ -278,6 +302,7 @@ export function build(command, args) {
         pnpm('run', 'build:check')
         if (needsDesktop(command) && rebuild) pnpm('run', 'build:desktop')
         if (isMac(command)) {
+          if (builtins.includes('ui')) verifyUiAssets(engine, assets)
           if (!rebuild) env.OLUMI_REUSE_SHELL = '1'
           let releaseBase
           if (plan !== 'full') releaseBase = restorePackages(retained, saved.cache, previous.path, env)

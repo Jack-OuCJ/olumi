@@ -1,0 +1,7 @@
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--olumi-gap-field);
+  font: var(--dsw-font-xs-13);
+}
+.preview > span { color: var(--dsw-alias-label-secondary); }

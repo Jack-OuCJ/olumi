@@ -1,0 +1,44 @@
+diff --git a/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx b/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
+index bea761a6e3148a56306b3efd359ae487b2fb9dc3..02866ec77d81ce11945a3b196fc0fc0837781825 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
+@@ -508,8 +508,8 @@ export const InputBar = memo(function InputBar({
+           hint={hint}
+           showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
+         />
+-        <div ref={rowRef} className={css.row}>
+-          <div className={css.tools} hidden={activity}>
++        <div ref={rowRef} className={css.row} data-composer-toolbar="">
++          <div className={css.tools} data-composer-tools="" hidden={activity}>
+             <Tooltip label={t('input.commands')} side="top" delayMs={500} portal>
+               <button
+                 type="button"
+@@ -541,7 +541,7 @@ export const InputBar = memo(function InputBar({
+               ? null
+               : renderSlot('conversation.input.left', {})}
+           </div>
+-          <div className={clsx(css.trailing, activity && css.trailingActive)}>
++          <div className={clsx(css.trailing, activity && css.trailingActive)} data-composer-trailing="">
+             <div className={css.standardControls} hidden={activity}>
+               {input === undefined || sessionId === undefined
+                 ? null
+@@ -574,6 +574,7 @@ export const InputBar = memo(function InputBar({
+                 <button
+                   type="button"
+                   className={css.primary}
++                  data-composer-primary=""
+                   aria-label={primaryLabel}
+                   aria-busy={sending}
+                   data-sending={sending ? '' : undefined}
+diff --git a/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx b/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+index ce4da7d9cdb2826479a2e301f54c60278830aa90..faf40bd4c8e6461927f11a55332a92cdc319e29b 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+@@ -55,6 +55,7 @@ export function WorkspaceChip({ buttonRef, label, renderSlot, marked = false, me
+       ref={buttonRef}
+       type="button"
+       className={css.workspace}
++      title={label}
+       aria-label={t('hero.chooseWorkspace')}
+       // The name reads the marks and then the button's own label; a list whose marks render nothing adds nothing.
+       {...marked ? { id, 'aria-labelledby': `${markId} ${id}` } : {}}

@@ -1,3 +1,14 @@
+diff --git a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
+--- a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
++++ b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
+@@ -1217,6 +1217,6 @@
+     expect(reopened.getAttribute('aria-activedescendant')).toBe(row.id)
+     fireEvent.keyDown(reopened, { key: 'Tab' })
+     await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
+-    expect(select).toHaveBeenCalledWith({ provider: 'other', model: 'gemini' })
++    expect(select).toHaveBeenCalledExactlyOnceWith({ provider: 'other', model: 'gemini' })
+   })
+ })
 diff --git a/apps/cli/tests/profiles/sdk/parity-exceptions.ts b/apps/cli/tests/profiles/sdk/parity-exceptions.ts
 index 52f2abe3172d42f3e8674f3e4e62dc9ffa02f7b2..751dd9c0709eae8411a0f343331176cb322e2fa5 100644
 --- a/apps/cli/tests/profiles/sdk/parity-exceptions.ts
@@ -8077,7 +8088,7 @@ index 5247a8dce06f1ac3b6d7aa5069c8791e7eb527f3..9312627e2217f5f3639f4ed6e40335a6
        await runtime.dispose()
      }
 diff --git a/packages/client/ui-workspace/tests/apply.client.spec.ts b/packages/client/ui-workspace/tests/apply.client.spec.ts
-index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8df5475fc0 100644
+index 776da4d970ee9dd9766e4775831b6744678877df..a7775d16dd1aa01745a805fa99a9aaa6368a4aef 100644
 --- a/packages/client/ui-workspace/tests/apply.client.spec.ts
 +++ b/packages/client/ui-workspace/tests/apply.client.spec.ts
 @@ -6,6 +6,7 @@ import type {
@@ -8092,7 +8103,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8d
  import type { ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
  import { RemoteError, StaticRemoteAccess, syncedConfig, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
  import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-+import * as desktop from '@deepseek-ai/dsh-client-olumi-desktop-ui/client'
++import * as olumiUi from '@deepseek-ai/dsh-client-olumi-ui/client'
 +import * as sections from '@deepseek-ai/dsh-client-olumi-workspace/client'
 +import type { TaskDayActions } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/task-day-menu.ts'
 +import type { SectionTranslate } from '@deepseek-ai/dsh-client-olumi-workspace/src/client/task-days.ts'
@@ -8202,7 +8213,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8d
 +      b.setWorkspaces({ ...workspaceState([]), phase: 'pending' })
 +      markAll()
 +      await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-+      const fiber = b.ctx.plugin(desktop)
++      const fiber = b.ctx.plugin(olumiUi, syncedConfig({}))
 +      await fiber.await()
 +      b.setSessions(catalog)
 +      expect(setDockUnreadCount.mock.calls).toEqual([[0]])
@@ -8243,7 +8254,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8d
 +        running: false, pendingInteraction: undefined, completionUnread: true, completionFailed: false,
 +      }])))
 +      await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-+      const fiber = b.ctx.plugin(desktop)
++      const fiber = b.ctx.plugin(olumiUi, syncedConfig({}))
 +      await fiber.await()
 +      const muted = createSnapshotStore([sid('one')])
 +      const detached = vi.fn()
@@ -8295,14 +8306,14 @@ index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8d
 +      const remove = b.ctx.uiWorkspace.dockUnreadFilters!.register({ excludes: id => id === sid('one'), subscribe })
 +      expect(subscribe).not.toHaveBeenCalled()
 +      expect(send).not.toHaveBeenCalled()
-+      const first = b.ctx.plugin(desktop)
++      const first = b.ctx.plugin(olumiUi, syncedConfig({}))
 +      await first.await()
 +      expect(send.mock.calls).toEqual([[1]])
 +      await first.dispose()
 +      expect(detach).toHaveBeenCalledOnce()
 +      b.status.setUnread(sid('two'), false)
 +      expect(send.mock.calls).toEqual([[1], [0]])
-+      await b.ctx.plugin(desktop).await()
++      await b.ctx.plugin(olumiUi, syncedConfig({})).await()
 +      expect(subscribe).toHaveBeenCalledTimes(2)
 +      expect(send).toHaveBeenLastCalledWith(0)
 +      remove()
@@ -8324,7 +8335,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8d
 +      b.setWorkspaces(workspaceState([]))
 +      b.status.setUnread(sid('one'), true)
 +      await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-+      const fiber = b.ctx.plugin(desktop)
++      const fiber = b.ctx.plugin(olumiUi, syncedConfig({}))
 +      await fiber.await()
 +      const filters = b.ctx.uiWorkspace.dockUnreadFilters!
 +      const failure = new Error('failed contribution')

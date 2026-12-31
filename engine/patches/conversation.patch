@@ -97,11 +97,12 @@ index 51bd13862d69d16344cd8a90179eb16bac3f6a87..eed29f732da6bce84fb4348e58963c26
  import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
  import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
  import { InputBar } from './skeleton/InputBar.tsx'
-@@ -347,6 +347,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+@@ -347,6 +347,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
      children: {
        'conversation.session': { kind: 'single', scope: 'session' },
        'conversation.composer': { kind: 'chain', scope: 'session' },
 +      'conversation.composer.controls': { kind: 'chain', scope: 'session' },
++      'conversation.hero.footer': { kind: 'list', scope: 'root' },
        'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' },
        'conversation.input.dock': { kind: 'list', scope: 'session' },
        'conversation.hero.frame': { kind: 'hoc', scope: 'root' },
@@ -126,7 +127,7 @@ index 51bd13862d69d16344cd8a90179eb16bac3f6a87..eed29f732da6bce84fb4348e58963c26
      yield registerConversationContent()
      yield registerConversationSession()
 diff --git a/packages/client/ui-conversation/src/client/contract/slots.ts b/packages/client/ui-conversation/src/client/contract/slots.ts
-index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..c458a3635e179cb997931a7ffc147a0d6911d0ab 100644
+index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..43a615e847f715e0a09eb917d320d699fa661956 100644
 --- a/packages/client/ui-conversation/src/client/contract/slots.ts
 +++ b/packages/client/ui-conversation/src/client/contract/slots.ts
 @@ -227,6 +227,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -138,7 +139,21 @@ index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..c458a3635e179cb997931a7ffc147a0d
      /** Strict per-Session Conversation body. */
      'conversation.session': {
        kind: 'single'
-@@ -419,9 +421,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+@@ -334,7 +336,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+      */
+     'conversation.hero.workspace.mark': { kind: 'list'; scope: 'session'; inline: true }
+     /** Compact options right-aligned in the New Session row after the workspace and preset controls; rendered only with a Session. */
+-    'conversation.hero.options': { kind: 'list'; scope: 'session' }
++    'conversation.hero.options': {
++      kind: 'list'; scope: 'session'
++      /** Standalone options share the Hero picker's pending selection, navigation and draft transfer. */
++      owner: { workspace?: Pick<EmptyWorkspaceOwnerProps, 'selectedId' | 'onPick'> }
++    }
++    'conversation.hero.footer': { kind: 'list'; scope: 'root' }
+     /**
+      * Full-width entries above the composer card; fixed overlays must portal to the document body
+      * because the docked composer contains them.
+@@ -419,9 +425,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       * Fixed overlays must portal to the document body because the docked composer contains them.
       */
      'conversation.input.model': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
@@ -158,15 +173,16 @@ index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..c458a3635e179cb997931a7ffc147a0d
      /** Reusable Conversation content instantiated by presentation hosts. */
      'conversation.content': {
        scope: 'session-maybe'
-@@ -429,6 +441,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+@@ -429,6 +446,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
        children: {
          'conversation.session': { kind: 'single'; scope: 'session' }
          'conversation.composer': { kind: 'chain'; scope: 'session' }
 +        'conversation.composer.controls': { kind: 'chain'; scope: 'session' }
++        'conversation.hero.footer': { kind: 'list'; scope: 'root' }
          'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
          'conversation.input.dock': { kind: 'list'; scope: 'session' }
          'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
-@@ -780,6 +793,14 @@ export interface ComposerChainProps {
+@@ -780,6 +797,14 @@ export interface ComposerChainProps {
    pendingInteraction: SessionPendingInteraction | undefined
  }
  
@@ -482,10 +498,55 @@ index 2ba63d6820c89296997aa38d190414617c78af1e..f317a49428ac446e6c5467d4a06e249c
    ConversationContentInputProps, ConversationContentProps, ConversationInputReferenceIconOwnerProps,
    ConversationInjected, ConversationSessionHeaderInjected, ConversationSessionHeaderSlotProps, ConversationShellInjected,
 diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
-index 8ddbba868846f1357b2cb8a1a68729fc6464d122..571c914189b64f23d0ae424b99d00a5e163ed9e0 100644
+index 8ddbba868846f1357b2cb8a1a68729fc6464d122..bfcf23985dc5276113cefa0c0f7c1cee30936045 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
 +++ b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
-@@ -174,20 +174,20 @@ export function ConversationContent(props: ConversationContentProps) {
+@@ -115,8 +115,18 @@ export function ConversationContent(props: ConversationContentProps) {
+     : workspaceDisplayTitle(storedChipTitle, t('workspace.defaultName'))
+ 
+   const toggleWorkspacePicker = useCallback((): void => { setPickerOpen(open => !open) }, [])
++  const workspace = {
++    selectedId: pendingWorkspaceId ?? sessionWorkspace?.workspaceId,
++    onPick: (workspaceId: WorkspaceId) => {
++      setPickerOpen(false)
++      setPendingWorkspaceId(workspaceId)
++      void props.onWorkspaceSelected(workspaceId, moveDraft).catch(() => {
++        setPendingWorkspaceId(current => current === workspaceId ? undefined : current)
++      })
++    },
++  }
+   const heroWorkspaceRow = (
+-    <div className={css.heroWorkspaceRow}>
++    <div className={css.heroWorkspaceRow} data-composer-context="">
+       <WorkspaceChip
+         buttonRef={pickerAnchor}
+         label={chipTitle}
+@@ -129,20 +139,15 @@ export function ConversationContent(props: ConversationContentProps) {
+         t={t}
+       />
+       {renderSlot('conversation.hero.workspace', {
++        ...workspace,
+         open: pickerOpen,
+         anchorRef: pickerAnchor,
+-        selectedId: pendingWorkspaceId ?? sessionWorkspace?.workspaceId,
+-        onPick: (workspaceId) => {
+-          setPickerOpen(false)
+-          setPendingWorkspaceId(workspaceId)
+-          void props.onWorkspaceSelected(workspaceId, moveDraft).catch(() => {
+-            setPendingWorkspaceId(current => current === workspaceId ? undefined : current)
+-          })
+-        },
+         onClose: () => { setPickerOpen(false) },
+       })}
+       {renderSlot('conversation.hero.agentPreset', {})}
+-      {sessionId === undefined ? null : <div className={css.heroOptions}>{renderSlot('conversation.hero.options', {})}</div>}
++      {sessionId !== undefined && <div className={css.heroOptions} data-composer-options="">
++        {renderSlot('conversation.hero.options', props.variant === 'main' ? { workspace } : {})}
++      </div>}
+     </div>
+   )
+ 
+@@ -174,20 +179,21 @@ export function ConversationContent(props: ConversationContentProps) {
          : hero ? { placeholder: t('placeholder.hero') } : {}),
    })
  
@@ -501,6 +562,7 @@ index 8ddbba868846f1357b2cb8a1a68729fc6464d122..571c914189b64f23d0ae424b99d00a5e
 -      {inputBar}
 +      {renderSlotChain('conversation.composer.controls',
 +        { ...owner, hero, part: 'bar' }, { fallbackOnly, fallback: inputBar })}
++      {hero && props.variant === 'main' && renderSlot('conversation.hero.footer', {})}
      </div>
    )
  

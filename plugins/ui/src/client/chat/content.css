@@ -1,0 +1,23 @@
+/* Keep code and tool controls on their own font stacks. */
+body[data-olumi-theme] [data-chat-turn] {
+  --dsw-specific-bubble: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, var(--dsw-alias-bg-base));
+}
+
+body[data-olumi-theme] {
+  --olumi-prose: var(--olumi-body-font, var(--dsh-font-family-text, var(--dsh-font-family-text-default))), var(--dsh-font-family-text-default);
+}
+
+/* The selection marker exists only after a successful reply. Typography applies in all states. */
+body[data-olumi-theme] [data-chat-flow-kind='assistant-step'] {
+  --dsw-font-markdown-base: var(--dsw-font-markdown-base-font-size) / var(--dsw-font-markdown-base-line-height) var(--olumi-prose);
+}
+
+body[data-olumi-theme] [data-message-bubble],
+body[data-olumi-theme] [data-chat-flow-kind='assistant-step'] :is(h1, h2, h3, h4, h5, h6, th, td) {
+  font-family: var(--olumi-prose);
+}
+
+body[data-olumi-theme] [data-message-bubble] {
+  border-radius: var(--dsw-radius-lg);
+  padding-inline: var(--olumi-gap-field);
+}

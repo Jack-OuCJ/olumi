@@ -1,0 +1,76 @@
+/** Real and injected settings pages use the same slot component. */
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { DEFAULT_PREFERENCES } from '../../preferences.ts'
+import { Button, Feedback, Select, SettingsRow, StatusIndicator, Switch } from '../components/index.ts'
+import { SettingsGroup, SettingsLayout } from '../layouts/index.ts'
+import type { createEditor, Field } from './editor.ts'
+import type { SettingsLocale } from './locales.ts'
+import { FontPicker, FontSample } from './FontPicker.tsx'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { Migration } from './migration/service.ts'
+import { MigrationGroup } from './migration/MigrationGroup.tsx'
+import { MascotPreview } from '../mascot/MascotPreview.tsx'
+
+type Editor = ReturnType<typeof createEditor>
+type Props = PropsRuntime<'settings.section'> & PropsLocale<SettingsLocale> & InjectFace<{
+  hooks: { preferences: Editor['source']; external: ObservableSnapshot<boolean> }
+  migration: Migration | undefined
+  setPaused: (value: boolean) => Promise<void>
+  save: Editor['save']
+  dock: boolean
+  fonts: readonly string[] | undefined
+}>
+
+/**
+ * @param props - Bound settings source and available platform features.
+ * @returns The settings column in the host scroll container.
+ */
+export function SettingsPage({ t, usePreferences, save, dock, fonts, useExternal, migration, setPaused }: Props) {
+  const { values, requests, saved } = usePreferences(value => value)
+  const external = useExternal(value => value)
+  function row(key: Exclude<Field, 'homeLayout'>) {
+    const label = t(key)
+    const state = requests[key]?.state
+    const busy = state === 'saving'
+    let control
+    let sample
+    if (key === 'themeEnabled' || key === 'homeStats' || key === 'dockBadge') {
+      control = <Switch checked={values[key]} label={label} disabled={busy} onChange={value => { void save(key, value) }} />
+    } else if (key === 'mascot' || key === 'motion') {
+      const choices = key === 'mascot' ? ['off', 'claudegirl', 'knitgirl'] as const : ['system', 'off'] as const
+      control = <Select label={label} busy={busy} value={values[key]}
+        options={choices.map(value => ({ value, label: t(value) }))}
+        onChange={next => {
+          const selected = choices.find(value => value === next)
+          if (selected) void save(key, selected)
+        }} />
+    } else {
+      control = <FontPicker field={key} name={values[key]} fonts={fonts} t={t} busy={busy}
+        onSave={name => { void save(key, name) }} />
+      sample = <FontSample field={key} name={values[key]} fonts={fonts} t={t} />
+    }
+    return <SettingsRow label={label} description={t(`${key}Hint`)}>
+      {control}
+      <Button size="sm" aria-label={t('resetField', { field: key === 'dockBadge' ? label : label.toLowerCase() })}
+        disabled={busy || (state !== 'failed' && values[key] === DEFAULT_PREFERENCES[key])}
+        onClick={() => { void save(key, DEFAULT_PREFERENCES[key]) }}>{t('reset')}</Button>
+      {sample}
+      {busy && <StatusIndicator state="ongoing" label={t('saving')} />}
+      {state === 'failed' && <Feedback title={t('failed')} description={t('retryHint')}
+        action={{ label: t('retry'), onClick: () => { void save(key, values[key]) } }} />}
+    </SettingsRow>
+  }
+  return <SettingsLayout key={saved.resetKey} title={t('title')}>
+    {migration && <MigrationGroup t={t} migration={migration} external={external} paused={saved.presentationPaused}
+      setPaused={setPaused} version={saved.migrationVersion} />}
+    <SettingsGroup title={t('appearance')}>{row('themeEnabled')}</SettingsGroup>
+    <SettingsGroup title={t('fonts')}>{row('bodyFont')}{row('uiFont')}{row('codeFont')}</SettingsGroup>
+    <SettingsGroup title={t('character')}>
+      {row('mascot')}
+      {!external && !saved.presentationPaused && <MascotPreview mascot={values.mascot} motion={values.motion} t={t} />}
+      {row('motion')}
+    </SettingsGroup>
+    <SettingsGroup title={t('home')}>{row('homeStats')}</SettingsGroup>
+    {dock && <SettingsGroup title={t('desktop')}>{row('dockBadge')}</SettingsGroup>}
+  </SettingsLayout>
+}

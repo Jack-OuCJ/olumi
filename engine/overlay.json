@@ -18,6 +18,8 @@
     "scripts/manual-local.mjs",
     "scripts/manual-macos.mjs",
     "scripts/manual-upgrade.mjs",
+    "scripts/ui-assets.json",
+    "scripts/ui-assets.mjs",
     "scripts/upgrade.mjs",
     "tests/archive-reuse.test.mjs",
     "tests/backup-copy.test.mjs",
@@ -35,6 +37,8 @@
     "tests/search-failures.mjs",
     "tests/search-intelligence.mjs",
     "tests/search-presets.mjs",
+    "tests/ui-assets.test.mjs",
+    "tests/ui.test.mjs",
     "tests/upgrade.test.mjs"
   ],
   "files": [
@@ -687,32 +691,288 @@
       "to": "packages/client/olumi-conversation/tsdown.config.ts"
     },
     {
-      "from": "plugins/desktop-ui/README.md",
-      "to": "packages/client/olumi-desktop-ui/README.md"
+      "from": "plugins/ui/NOTICE.md",
+      "to": "packages/client/olumi-ui/NOTICE.md"
     },
     {
-      "from": "plugins/desktop-ui/package.json",
-      "to": "packages/client/olumi-desktop-ui/package.json"
+      "from": "plugins/ui/README.md",
+      "to": "packages/client/olumi-ui/README.md"
     },
     {
-      "from": "plugins/desktop-ui/src/client/dock-unread.ts",
-      "to": "packages/client/olumi-desktop-ui/src/client/dock-unread.ts"
+      "from": "plugins/ui/package.json",
+      "to": "packages/client/olumi-ui/package.json"
     },
     {
-      "from": "plugins/desktop-ui/src/client/index.ts",
-      "to": "packages/client/olumi-desktop-ui/src/client/index.ts"
+      "from": "plugins/ui/src/client/assets/olumi.svg",
+      "to": "packages/client/olumi-ui/src/client/assets/olumi.svg"
     },
     {
-      "from": "plugins/desktop-ui/src/index.ts",
-      "to": "packages/client/olumi-desktop-ui/src/index.ts"
+      "from": "plugins/ui/src/client/chat/content.css",
+      "to": "packages/client/olumi-ui/src/client/chat/content.css"
     },
     {
-      "from": "plugins/desktop-ui/tsconfig.json",
-      "to": "packages/client/olumi-desktop-ui/tsconfig.json"
+      "from": "plugins/ui/src/client/components/controls.module.css",
+      "to": "packages/client/olumi-ui/src/client/components/controls.module.css"
     },
     {
-      "from": "plugins/desktop-ui/tsdown.config.ts",
-      "to": "packages/client/olumi-desktop-ui/tsdown.config.ts"
+      "from": "plugins/ui/src/client/components/fields.tsx",
+      "to": "packages/client/olumi-ui/src/client/components/fields.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/components/index.ts",
+      "to": "packages/client/olumi-ui/src/client/components/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/components/overlays.tsx",
+      "to": "packages/client/olumi-ui/src/client/components/overlays.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/components/selection.tsx",
+      "to": "packages/client/olumi-ui/src/client/components/selection.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/ComposerDirectory.tsx",
+      "to": "packages/client/olumi-ui/src/client/composer/ComposerDirectory.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/ComposerOptions.tsx",
+      "to": "packages/client/olumi-ui/src/client/composer/ComposerOptions.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/index.ts",
+      "to": "packages/client/olumi-ui/src/client/composer/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/workbench.css",
+      "to": "packages/client/olumi-ui/src/client/composer/workbench.css"
+    },
+    {
+      "from": "plugins/ui/src/client/desktop/dock-unread.ts",
+      "to": "packages/client/olumi-ui/src/client/desktop/dock-unread.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/feature.ts",
+      "to": "packages/client/olumi-ui/src/client/feature.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/home/Home.module.css",
+      "to": "packages/client/olumi-ui/src/client/home/Home.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/home/Home.tsx",
+      "to": "packages/client/olumi-ui/src/client/home/Home.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/home/index.ts",
+      "to": "packages/client/olumi-ui/src/client/home/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/index.ts",
+      "to": "packages/client/olumi-ui/src/client/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/ComposerLayout.tsx",
+      "to": "packages/client/olumi-ui/src/client/layouts/ComposerLayout.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/ListRow.tsx",
+      "to": "packages/client/olumi-ui/src/client/layouts/ListRow.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/SettingsLayout.tsx",
+      "to": "packages/client/olumi-ui/src/client/layouts/SettingsLayout.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/index.ts",
+      "to": "packages/client/olumi-ui/src/client/layouts/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/layouts.module.css",
+      "to": "packages/client/olumi-ui/src/client/layouts/layouts.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/ComposerMascot.tsx",
+      "to": "packages/client/olumi-ui/src/client/mascot/ComposerMascot.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/MascotPreview.tsx",
+      "to": "packages/client/olumi-ui/src/client/mascot/MascotPreview.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/Sprite.tsx",
+      "to": "packages/client/olumi-ui/src/client/mascot/Sprite.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/assets.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/assets.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/index.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/locales.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/locales.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/mascot.module.css",
+      "to": "packages/client/olumi-ui/src/client/mascot/mascot.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/player.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/player.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/timing.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/timing.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/FontPicker.tsx",
+      "to": "packages/client/olumi-ui/src/client/settings/FontPicker.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/SettingsPage.tsx",
+      "to": "packages/client/olumi-ui/src/client/settings/SettingsPage.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/editor.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/editor.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/fonts.module.css",
+      "to": "packages/client/olumi-ui/src/client/settings/fonts.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/index.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/locales.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/locales.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/MigrationGroup.tsx",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/MigrationGroup.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/locales.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/locales.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/migration.module.css",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/migration.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/service.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/service.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/preferences.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/preferences.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/sidebar/sidebar.css",
+      "to": "packages/client/olumi-ui/src/client/sidebar/sidebar.css"
+    },
+    {
+      "from": "plugins/ui/src/client/theme/BrandMark.tsx",
+      "to": "packages/client/olumi-ui/src/client/theme/BrandMark.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/theme/presentation.ts",
+      "to": "packages/client/olumi-ui/src/client/theme/presentation.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/theme/theme.css",
+      "to": "packages/client/olumi-ui/src/client/theme/theme.css"
+    },
+    {
+      "from": "plugins/ui/src/client/tokens/base.css",
+      "to": "packages/client/olumi-ui/src/client/tokens/base.css"
+    },
+    {
+      "from": "plugins/ui/src/css-modules.d.ts",
+      "to": "packages/client/olumi-ui/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/ui/src/index.ts",
+      "to": "packages/client/olumi-ui/src/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/preferences.ts",
+      "to": "packages/client/olumi-ui/src/preferences.ts"
+    },
+    {
+      "from": "plugins/ui/tests/composer.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/composer.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/controls.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/controls.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/desktop.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/desktop.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/home.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/home.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/isolation.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/isolation.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/mascot-player.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/mascot-player.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/mascot-ui.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/mascot-ui.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/mascot.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/mascot.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/migration-ui.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/migration-ui.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/migration.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/migration.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/preferences.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/preferences.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/preferences.host.spec.ts",
+      "to": "packages/client/olumi-ui/tests/preferences.host.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/settings.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/settings.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/theme.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/theme.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tsconfig.client.json",
+      "to": "packages/client/olumi-ui/tsconfig.client.json"
+    },
+    {
+      "from": "plugins/ui/tsconfig.host.json",
+      "to": "packages/client/olumi-ui/tsconfig.host.json"
+    },
+    {
+      "from": "plugins/ui/tsconfig.json",
+      "to": "packages/client/olumi-ui/tsconfig.json"
+    },
+    {
+      "from": "plugins/ui/tsdown.config.ts",
+      "to": "packages/client/olumi-ui/tsdown.config.ts"
     },
     {
       "from": "plugins/input/README.md",
@@ -1039,6 +1299,17 @@
       ]
     },
     {
+      "id": "ui-composer",
+      "patch": "engine/patches/ui-composer.patch",
+      "purpose": "向新会话提供稳定的输入区布局标记，保持原编辑器和提交回调",
+      "test": "olumi-ui composer、ui-conversation input-bar",
+      "retire": "官方公开等效的工作区和工具栏布局标记",
+      "files": 2,
+      "dependsOn": [
+        "conversation"
+      ]
+    },
+    {
       "id": "layout",
       "patch": "engine/patches/layout.patch",
       "purpose": "侧栏开合与焦点",
@@ -1137,7 +1408,9 @@
       "test": "tests/build.test.mjs",
       "retire": "上游提供按目标复用构建和运行时的入口",
       "files": 2,
-      "dependsOn": ["desktop"]
+      "dependsOn": [
+        "desktop"
+      ]
     },
     {
       "id": "archive-reuse",
@@ -1146,7 +1419,9 @@
       "test": "tests/archive-reuse.test.mjs",
       "retire": "上游提供本地增量归档",
       "files": 2,
-      "dependsOn": ["incremental"]
+      "dependsOn": [
+        "incremental"
+      ]
     },
     {
       "id": "runtime-reuse",
@@ -1155,7 +1430,9 @@
       "test": "tests/runtime-reuse.integration.mjs",
       "retire": "上游支持已安装生产依赖的增量更新",
       "files": 1,
-      "dependsOn": ["archive-reuse"]
+      "dependsOn": [
+        "archive-reuse"
+      ]
     },
     {
       "id": "documentation",
@@ -1174,7 +1451,7 @@
       "purpose": "既有定制的回归与测试适配",
       "test": "vitest",
       "retire": "对应行为由上游测试覆盖",
-      "files": 206,
+      "files": 207,
       "dependsOn": [
         "workspace",
         "models",
@@ -1197,12 +1474,21 @@
       ]
     },
     {
+      "id": "ui-config",
+      "patch": "engine/patches/ui-config.patch",
+      "purpose": "保护常驻 UI 入口，按原配置的角标停用记录设置独立开关",
+      "test": "config-editor profile-rows、plugin-manager manager",
+      "retire": "上游支持跨插件配置迁移与产品级常驻插件声明",
+      "files": 4,
+      "dependsOn": []
+    },
+    {
       "id": "integration",
       "patch": "engine/patches/integration.patch",
       "purpose": "引擎组装、构建及跨服务接入",
       "test": "build:check",
       "retire": "上游原生构建及相关接入满足产品需求",
-      "files": 55,
+      "files": 56,
       "dependsOn": [
         "sessions",
         "inference"

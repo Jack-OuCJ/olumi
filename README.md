@@ -81,11 +81,15 @@ Web 和 Desktop 共用 `web-app` 组合。下列客户端插件各有独立的 C
 | [models](plugins/models/) | 模型快捷键和速度控件 | 保留普通模型选择和宿主速度协议。 |
 | [preferences](plugins/preferences/) | 工作区直接打开与编辑器偏好 | 保留文件管理器和共享默认值。 |
 | [workspace](plugins/workspace/) | 侧栏分区、拖排与按日归档 | 仍可浏览工作区，归档权限由宿主判断。 |
-| [desktop-ui](plugins/desktop-ui/) | Dock 未读数和排除规则 | 清除角标，不修改已读状态。 |
+| [ui](plugins/ui/) | 常驻公共控件、界面偏好和 Dock 未读数 | 各项增强单独关闭。关闭角标清零，不修改已读状态。 |
 | [input](plugins/input/) | Skill 查询优先和显式选择 | 候选回到来源声明的顺序。 |
 | [agents](plugins/agents/) | 子 Agent 角色编辑 | 保留已保存的角色及执行限制。 |
 | [codex](plugins/codex/) | Codex 授权界面 | 关闭授权交互，不删除凭据。 |
 | [conversation](plugins/conversation/) | 保留最近的会话视图，控制侧栏开合 | 只呈现前台会话。 |
+
+开发页面时，按 [olumi UI 指引](.agents/skills/olumi-ui/SKILL.md)选择模板并运行隔离示例。[设计规范](DESIGN.md)说明公共控件的布局与状态。
+
+公开构建默认不包含角色图集。仅官方免费版本可按[单独许可](plugins/ui/NOTICE.md)使用图集。获授权的构建者须将 `OLUMI_UI_ASSETS_DIR` 指向仓库外的原图目录（绝对路径）。构建和 `build:trace` 使用相同的输入，只读取 `claudegirl` 和 `knitgirl` 两个子目录，并按[摘要清单](scripts/ui-assets.json)核对每张图。切回公开构建前，执行 `unset OLUMI_UI_ASSETS_DIR`。
 
 宿主插件 [search](plugins/search/) 通过预设加载。它让本地 `glob` 跳过不可能命中的目录，`glob` 和 `grep` 都读取工作区的 `.dshignore`。它随宿主构建，不用下方的客户端单包命令。
 

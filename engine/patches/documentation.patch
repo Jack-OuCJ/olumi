@@ -5417,10 +5417,10 @@ index 88e00e1ba947ed0663c00be7a737c26cbc957f70..bc384fd14601c40816328c3a2a27e42d
  - **开场回显预测本地顺序**——运行状态更新前连续发出的多条消息可能都留在 Chat。初始排列遵循本地提交顺序，而非 Host 队列顺序；Host 按不同顺序接收请求时，入档可能调整它们的位置。
  
 diff --git a/packages/client/ui-conversation/README.i18n.yaml b/packages/client/ui-conversation/README.i18n.yaml
-index 06506440f91ea1ec18c60dd69044bfbd86173a5f..03e3a2119ea9933379091eb34e7e0d1c6833c375 100644
+index 06506440f91ea1ec18c60dd69044bfbd86173a5f..05d02b8ab6c61b29adc44703c2d17279e38aad59 100644
 --- a/packages/client/ui-conversation/README.i18n.yaml
 +++ b/packages/client/ui-conversation/README.i18n.yaml
-@@ -15,14 +15,14 @@
+@@ -15,20 +15,20 @@
    en: eef4f18c3972ccc4
    zh: 6be65c6ac84ce497
  /deepseek-ai-dsh-client-ui-conversation/conversation-assembly:
@@ -5439,8 +5439,16 @@ index 06506440f91ea1ec18c60dd69044bfbd86173a5f..03e3a2119ea9933379091eb34e7e0d1c
  /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props/control-geometry:
    en: 876be274c65b56d9
    zh: c3adbf5a16e0e38e
+ /deepseek-ai-dsh-client-ui-conversation/temporary-composer-entries:
+-  en: 59cd63057dfb6eeb
+-  zh: b2e2c86e810b7bb8
++  en: 10ac6c29a2b77c4f
++  zh: 745a93673279cfc6
+ /deepseek-ai-dsh-client-ui-conversation/model-experience:
+   en: 215e7ba838619b7b
+   zh: a311da3843709f90
 diff --git a/packages/client/ui-conversation/README.md b/packages/client/ui-conversation/README.md
-index e7aa26a5eeeedc92090704717fc378a2e419116c..31592d563cf60d388eaac12405676da08626640e 100644
+index e7aa26a5eeeedc92090704717fc378a2e419116c..31a5b36e4c07c9ce068330a6c6bd19f082eab77f 100644
 --- a/packages/client/ui-conversation/README.md
 +++ b/packages/client/ui-conversation/README.md
 @@ -30,13 +30,13 @@ Desktop and Web interactions follow the [product analytics policy](../product-an
@@ -5477,8 +5485,19 @@ index e7aa26a5eeeedc92090704717fc378a2e419116c..31592d563cf60d388eaac12405676da0
  Clicking unused space inside an editable composer preserves its current caret or selection when focused, or restores its previous caret or selection when unfocused. Text selection, scrollbars, controls, and embedded overlays keep their own pointer behavior.
  
  Each composer attempt carries its original occurrence time, gesture, delivery intent, and Session model/run-state snapshot through asynchronous command arbitration. The snapshot also records whether the Session is still blank and the Agent preset id the Session records. The ordinary-message notification fires once before reference serialization, including attachment-only submissions; handled or claimed commands do not notify. Snapshot and notification failures cannot block sending. On Desktop, the notification reports `send_button_click`, which carries `is_new_session` (true while the Session is blank) and `agent_preset`, the preset category: `creator` for `cordis`; `ptc`, `minimal`, and `standard` under their own ids; `other` for any other preset. `agent_preset` is omitted while the Session records no preset. Custom preset ids are not sent.
+@@ -224,6 +228,10 @@ try {
+ 
+ The selector must be a pure function of the owner currency. Its non-null return is delivered to the component as `matched`; `PropsRuntime<'conversation.composer'>` supplies the standard Session and global props. Chain order remains ascending `priority`, then registration order, and the first non-null selector wins. The shell keeps the default composer mounted beneath a takeover. Request state, listeners, response encoding, and any request-specific child slots belong to the business package; they are not carried by `SessionSnapshot` or declared by this core package.
+ 
++Check `ctx.slots.spec('conversation.composer.controls')` for a Session-scoped chain. Its selector receives `ComposerControlsProps`, which adds `hero: boolean` and `part: 'workspace' | 'bar'` to `ComposerChainProps`. The shell elects each part independently: the workspace row on the Hero only, and the input bar in both blank and active Sessions. The welcome area and `conversation.input.dock` remain outside both elections.
++
++Return `null` from the selector to keep the native part. To omit the workspace row, match `workspace` and return `null` from the component. The elected component replaces the native part rather than hiding it. The Session retains the draft when the editor unmounts. Before Session selection the shell skips both elections. The outer `conversation.composer` chain takes precedence.
++
+ `InputActions.captureInsertion()` captures the draft selection and revision; `insertText(text, span)` inserts one undoable plain-text edit only while that revision is current and the editor permits editing. Asynchronous consumers retain rejected results for user action.
+ 
+ `conversation.input.activity` hosts one control between the model selector and Send. Its `onActiveChange` callback expands that control across the toolbar and hides ordinary accessory controls and the context meter while preserving the editor and submit action. Closing the activity restores those controls with context details closed. The empty hero dock remains collapsed when it has no content. The occupant releases expansion on unmount and owns any activity-specific feedback.
 diff --git a/packages/client/ui-conversation/README.zh.md b/packages/client/ui-conversation/README.zh.md
-index 4f9ee889638c22d7ee5dc1e7826dd8c772fc40d6..46f0f4570e6227f7cc2b3ac102408ae7f5d6875c 100644
+index 4f9ee889638c22d7ee5dc1e7826dd8c772fc40d6..a4f9412c246301ddf1469501f89349cd9eb1be67 100644
 --- a/packages/client/ui-conversation/README.zh.md
 +++ b/packages/client/ui-conversation/README.zh.md
 @@ -30,13 +30,13 @@ kind: "package-reference"
@@ -5515,6 +5534,19 @@ index 4f9ee889638c22d7ee5dc1e7826dd8c772fc40d6..46f0f4570e6227f7cc2b3ac102408ae7
  点击可编辑输入框内的留白时，已聚焦的输入框保留当前光标或选区，未聚焦的输入框恢复上次的光标或选区。文本选择、滚动条、控件和内嵌浮层保持各自的指针交互行为。
  
  每次输入框提交都携带原始发生时间、操作来源、投递意图以及会话模型和运行状态快照，贯穿异步命令裁决。快照还记录会话是否仍为空白，以及会话记录的 Agent preset id。普通消息通知在引用序列化前发出一次，纯附件提交也遵循这一规则；已处理或认领的命令不发出通知。快照读取与通知消费异常不能阻断发送。在桌面端，该通知报告 `send_button_click`，携带 `is_new_session`（会话为空白时为 true）和表示 preset 类别的 `agent_preset`：`cordis` 记为 `creator`；`ptc`、`minimal` 与 `standard` 沿用各自的 id；其他 preset 记为 `other`。会话未记录 preset 时省略 `agent_preset`。不发送自定义 preset 的 id。
+@@ -224,6 +228,12 @@ try {
+ 
+ selector 必须是 owner currency 的纯函数。非 null 返回值作为 `matched` 传给组件；`PropsRuntime<'conversation.composer'>` 提供标准 Session 与 global props。Chain 顺序仍按 `priority` 升序，再按注册顺序；首个返回非 null 的 selector 获选。Shell 会在 takeover 下保持默认 composer 挂载。Request 状态、listener、response encoding 和任何 request-specific child slot 都属于业务 package，不进入 `SessionSnapshot`，也不由 core 包声明。
+ 
++用 `ctx.slots.spec('conversation.composer.controls')` 检查宿主是否提供 Session 级 chain。selector 接收 `ComposerControlsProps`，即 `ComposerChainProps` 加上 `hero: boolean` 和 `part: 'workspace' | 'bar'`。
++
++宿主按位置独立选举。工作区行（`workspace`）仅在首页出现，输入栏（`bar`）也用于活跃会话。宿主保留欢迎区和两者之间的 `conversation.input.dock`。未选择会话时不选举。外层 `conversation.composer` 优先。
++
++selector 返回 `null` 表示放弃接管。要省略工作区行，请匹配 `workspace` 并由组件返回 `null`。宿主卸载被替换的原生控件，会话保留草稿。
++
+ `InputActions.captureInsertion()` 捕获草稿选区与版本；`insertText(text, span)` 仅在版本未变且编辑器允许编辑时，插入一次可撤销的纯文本编辑。异步消费者在插入被拒绝后负责保留结果，等待用户操作。
+ 
+ `conversation.input.activity` 在模型选择器与发送按钮之间承载一个控件。其 `onActiveChange` 回调将控件展开至整条工具栏并隐藏普通辅助控件和上下文用量按钮，同时保留编辑器与提交按钮。关闭活动后恢复这些控件，上下文详情保持关闭。首页输入框下方没有内容时，该区域保持收起。占用者在卸载时释放展开状态，并拥有活动专属反馈。
 diff --git a/packages/client/ui-layout/README.i18n.yaml b/packages/client/ui-layout/README.i18n.yaml
 index 773876232d200caab72ad356c78ef142264d56b1..f3fb834739ba040151f56a37999811327ae01079 100644
 --- a/packages/client/ui-layout/README.i18n.yaml
@@ -9721,3 +9753,27 @@ index c0b0415963bbbfb594a0389d7591c4547d1c1233..b9d4bdee53b51ee0151765d6b90946eb
  
  随附的 `sdk-minimal` profile 是独立显式配置树，而不是 `dsh-base` 上的 overlay。使用 `profile="sdk-minimal"` 选择它；普通 `model` 参数是唯一运行时模型选择，也适用于不在适配器建议目录中的模型 ID。它提供按平台选择的持久 shell、`read_image`、本地执行、JSONL 会话和自动压缩。文本文件工具、设置、托管凭据、遥测、Web 工具与完整默认工具清单仍由独立的完整 `sdk` 与 `web` profile 提供。`sdk-minimal` profile 将不支持的斜杠输入保留在普通提示词路径上。
  
+diff --git a/docs/subsystems/slots.md b/docs/subsystems/slots.md
+index f581776b605e1799faf7b9e2773cac139039f707..accd58a482346a82eec4487f03c5d030cf2a5e4f 100644
+--- a/docs/subsystems/slots.md
++++ b/docs/subsystems/slots.md
+@@ -254,6 +254,7 @@ Factory: conversation.content [ConversationContent]
+ ├─ conversation.composer
+ │  ├─ conversation.approval.detail
+ │  └─ conversation.plan-review.actions
++├─ conversation.composer.controls [chain]
+ ├─ conversation.composer.bar [InputBar]
+ │  ├─ conversation.input.attachments
+ │  ├─ conversation.input.placeholder
+diff --git a/docs/subsystems/slots.zh.md b/docs/subsystems/slots.zh.md
+index 16c5af6d9b5ca9be4f153db99fe4f970cbdc61f8..fb55319c43761242248cc00e5f56e86955e2062f 100644
+--- a/docs/subsystems/slots.zh.md
++++ b/docs/subsystems/slots.zh.md
+@@ -254,6 +254,7 @@ Factory: conversation.content [ConversationContent]
+ ├─ conversation.composer
+ │  ├─ conversation.approval.detail
+ │  └─ conversation.plan-review.actions
++├─ conversation.composer.controls [chain]
+ ├─ conversation.composer.bar [InputBar]
+ │  ├─ conversation.input.attachments
+ │  ├─ conversation.input.placeholder

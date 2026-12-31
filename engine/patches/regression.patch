@@ -6632,7 +6632,7 @@ index df53c12742c02b54a262cd7b6ee6412cf34d6fbb..636204e2c427c134240bd7dd0fdd6159
    runtime.renderRoot()
    const entryOf = (key: 'main.conversation' | 'conversation.session' | 'conversation.session.header' | 'conversation.composer.bar') =>
 diff --git a/packages/client/ui-conversation/tests/apply-wiring.client.spec.tsx b/packages/client/ui-conversation/tests/apply-wiring.client.spec.tsx
-index ebb9b120a2442ae6fa14d826cbb2f1b68caef329..0ca35345eab6a9e557e2245ad3dff3d0cea74880 100644
+index ebb9b120a2442ae6fa14d826cbb2f1b68caef329..f16b66d039307d43b727fb078192cd3f9d8febbe 100644
 --- a/packages/client/ui-conversation/tests/apply-wiring.client.spec.tsx
 +++ b/packages/client/ui-conversation/tests/apply-wiring.client.spec.tsx
 @@ -37,7 +37,7 @@ async function bench(options: { declareConversation?: boolean } = {}) {
@@ -6644,10 +6644,33 @@ index ebb9b120a2442ae6fa14d826cbb2f1b68caef329..0ca35345eab6a9e557e2245ad3dff3d0
    if (options.declareConversation !== false) runtime.renderRoot()
    return { runtime, feature, developerTools }
  }
+@@ -136,6 +136,8 @@ describe('target-neutral Conversation apply wiring', () => {
+     expect(header?.store).toBe(session?.store)
+     expect(b.runtime.slots.spec('conversation.composer'))
+       .toEqual({ kind: 'chain', scope: 'session' })
++    expect(b.runtime.ctx.slots.spec('conversation.composer.controls'))
++      .toEqual({ kind: 'chain', scope: 'session' })
+     expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
+       .toEqual(['composer-enter'])
+     await b.runtime.dispose()
 diff --git a/packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx b/packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx
-index a23d2192ba7b45dc7bf3eadbbec7b83626fb5317..9ad2dc27cb520c2bf4db241078d186efc0ef7002 100644
+index a23d2192ba7b45dc7bf3eadbbec7b83626fb5317..cab50224a89c956877e74f1636e0071f01a1a4fb 100644
 --- a/packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx
 +++ b/packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx
+@@ -5,11 +5,11 @@ import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-cli
+ import './control-row-dom.ts'
+ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+-import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
++import { act, cleanup, fireEvent, isInaccessible, waitFor, within } from '@testing-library/react'
+ import { useState } from 'react'
+ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+ import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
+-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
++import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import {
+   RemoteError, SlotTestRuntime, usePinnedBrowserLanguages, stubConfigForm,
+ } from '@deepseek-ai/dsh-client-test-runtime'
 @@ -101,7 +101,7 @@ async function bench(opts?: { blank?: boolean }) {
    })
    openSession(SID)
@@ -6657,25 +6680,99 @@ index a23d2192ba7b45dc7bf3eadbbec7b83626fb5317..9ad2dc27cb520c2bf4db241078d186ef
    return runtime
  }
  
-@@ -116,7 +116,7 @@ describe('resident composer', () => {
+@@ -116,9 +116,12 @@ describe('resident composer', () => {
      runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })
      await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
      await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
 -    await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
 +    await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', detachedViewLimit: 5, maxConcurrentFileUploads: 2 }))
      runtime.slots.register({ name: 'conversation.hero.workspace' }, WorkspaceProbe)
++    const select = vi.fn(() => true)
++    runtime.ctx.slots.register({ name: 'conversation.composer.controls', select }, () => <input />)
      const view = runtime.renderRoot()
++    expect(select).not.toHaveBeenCalled()
      const textarea = view.container.querySelector<HTMLDivElement>('[data-composer-input]')
-@@ -148,7 +148,7 @@ describe('resident composer', () => {
+     expect(textarea).not.toBeNull()
+     expect(textarea!.getAttribute('aria-disabled')).not.toBe('true')
+@@ -148,8 +151,9 @@ describe('resident composer', () => {
        draft.items = [{ workspaceId: 'w1', title: 'Proj', path: '/proj', sessionIds: [SID] }] as never
      })
      await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
 -    await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
 +    await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', detachedViewLimit: 5, maxConcurrentFileUploads: 2 }))
      runtime.slots.register({ name: 'conversation.hero.workspace' }, WorkspaceProbe)
++    runtime.ctx.slots.register({ name: 'conversation.composer.controls', select: () => null }, () => <input />)
      const view = runtime.renderRoot()
  
-@@ -224,7 +224,7 @@ describe('prompt rejection through the assembled composer', () => {
+     const root = view.container.querySelector('[data-phase="hero"]')!
+@@ -185,6 +189,66 @@ describe('resident composer', () => {
+     await runtime.dispose()
+   })
+ 
++  it('keeps the Hero and input dock during a controls takeover and restores the Session draft', async () => {
++    const runtime = await bench({ blank: true })
++    await runtime.workspaces.update((draft) => {
++      draft.items = [{ workspaceId: 'w1', title: 'Proj', path: '/proj', sessionIds: [SID] }] as never
++    })
++    const { slots } = runtime.ctx
++    slots.register({ name: 'conversation.input.dock', id: 'probe' }, () => <button>Dock</button>)
++    const view = runtime.renderRoot()
++    const native = view.getByRole('textbox')
++    const headline = view.getByText('探索未至之境')
++    const dock = view.getByRole('button', { name: 'Dock' })
++    const input = runtime.ctx.conversation.input.for(runtime.sessions.scope(SID)!)
++    act(() => { input.setDraft('resident draft') })
++    await waitFor(() => { expect(native.textContent).toContain('resident draft') })
++    const release = slots.register({
++      name: 'conversation.composer.controls',
++      select: ({ sessionId, hero }) => sessionId === SID ? { hero } : null,
++    }, ({ part, matched }: PropsRuntime<'conversation.composer.controls'> & { matched: { hero: boolean } }) =>
++      part === 'workspace' ? null : <input aria-label={matched.hero ? 'Hero' : 'Active'} />)
++    await runtime.flush()
++    expect(view.getByRole('button', { name: 'Dock' })).toBe(dock)
++    expect(view.getByText('探索未至之境')).toBe(headline)
++    expect(isInaccessible(headline)).toBe(false)
++    expect(view.queryByRole('button', { name: '选择工作区', hidden: true })).toBeNull()
++    expect(view.container.querySelector('[data-composer-card]')).toBeNull()
++    const hero = view.getByRole('textbox', { hidden: true })
++    expect(hero.getAttribute('aria-label')).toBe('Hero')
++    expect(dock.compareDocumentPosition(hero) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
++
++    const resume = slots.register({ name: 'conversation.composer', select: () => true }, () => <button>Review</button>)
++    await runtime.flush()
++    expect(view.getByRole('button', { name: 'Review' })).toBeTruthy()
++    expect(view.queryByRole('textbox')).toBeNull()
++    resume()
++    await runtime.sessions.updateSessionSnapshot(SID, (draft) => { draft.blank = false })
++    expect(view.getByRole('textbox').getAttribute('aria-label')).toBe('Active')
++    expect(view.getByRole('button', { name: 'Dock' })).toBe(dock)
++    release()
++    await runtime.flush()
++    expect(view.getByRole('textbox').textContent).toContain('resident draft')
++    expect(view.getByRole('button', { name: 'Dock' })).toBe(dock)
++    await runtime.dispose()
++  })
++
++  it('keeps native controls in another Session while a replacement is registered', async () => {
++    const runtime = await bench()
++    const other = 's2' as SessionId
++    await runtime.sessions.add({ id: other, snapshot: { blank: true } })
++    runtime.ctx.slots.register({
++      name: 'conversation.composer.controls', select: ({ sessionId }) => sessionId === SID ? true : null,
++    }, () => <input aria-label="Replacement" />)
++    const view = runtime.renderRoot()
++    expect(view.getByRole('textbox').getAttribute('aria-label')).toBe('Replacement')
++    runtime.ctx.uiWorkspace.openSession(other)
++    await runtime.flush()
++    expect(view.getByRole('button', { name: '选择工作区' })).toBeTruthy()
++    expect(view.getByRole('textbox').hasAttribute('data-composer-input')).toBe(true)
++    await runtime.dispose()
++  })
++
+   it('the textarea survives the blank→active conversion as the same DOM node', async () => {
+     const runtime = await bench({ blank: true })
+     await runtime.workspaces.update((draft) => {
+@@ -224,7 +288,7 @@ describe('prompt rejection through the assembled composer', () => {
      })
      openSession(SID)
      await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
@@ -15775,3 +15872,18 @@ index c238d55c7aac6327857b2696ed3a3c26005a2f2c..bd9300215c60634e4b51d4c2dc55b828
    it('finishes a rewrite that stopped between the two writes of one record', async () => {
      const dir = await makeDir('split-interrupted')
      const other = await makeDir('split-interrupted-other')
+diff --git a/packages/client/ui-conversation/tests/skeleton.client.spec.tsx b/packages/client/ui-conversation/tests/skeleton.client.spec.tsx
+index 4796759fef1196ecf598d87bd143cb583019c8cc..bc7fbcbbc6b1247900a3e634f452c434eee71db2 100644
+--- a/packages/client/ui-conversation/tests/skeleton.client.spec.tsx
++++ b/packages/client/ui-conversation/tests/skeleton.client.spec.tsx
+@@ -354,8 +354,8 @@ function mount(
+     if (key === 'conversation.hero.workspace.mark') return <span data-testid={`view-${key}`}>{options.workspaceMark}</span>
+     return <div data-testid={`view-${opts?.only ?? key}`} />
+   }) as ConversationContentProps['renderSlot']
+-  const renderSlotChain = ((_key, _owner, opts) => (
+-    options.overlayTakeover === true
++  const renderSlotChain = ((key, _owner, opts) => (
++    key === 'conversation.composer' && options.overlayTakeover === true
+       ? (
+         <>
+           <div data-chain-overlay-fallback="conversation.composer" style={{ display: 'none' }}>

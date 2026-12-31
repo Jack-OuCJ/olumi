@@ -8,9 +8,9 @@ Only official olumi may distribute the two sets of character artwork with its fr
 
 Source inventory: `packages/assets/src/mascot/{claudegirl,knitgirl}` in the olumi maintainer's dsh-claude-style 0.23.5 source revision `38346de552538f221d1ce6de5ed1e699cea1192d`. Official builds check each sheet against the SHA-256 inventory. Public source builds omit the sheets.
 
-## Action timing and playback data
+## Presentation code, styles, data and build tools
 
-Derived from dsh-claude-style 0.23.5, `packages/client/src/features/mascot/sheets.ts`, `knit-girl-frames.json` and `knit-girl-motion.ts`. The original software license follows.
+The presentation, Host services, diagram skill and character playback data adapt dsh-claude-style 0.23.5 (revision above). olumi maintains the integrated version, including changes to the plugin lifecycle, settings, assets, build and service boundaries. See [third-party notices](THIRD_PARTY_NOTICES.md) for separately licensed portions. The original software license follows.
 
 MIT License
 

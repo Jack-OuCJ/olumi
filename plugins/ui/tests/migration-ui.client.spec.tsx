@@ -15,7 +15,7 @@ function page() {
     get: () => ({ getSnapshot: () => ({ status: 'ready' as const, value: { mascot: 'pack', homeLayout: 'off' }, revision: 5 }) }),
     describe: () => ({ ensure: async () => {}, getSnapshot: () => ({ error: null }) }),
   }
-  const fetch = vi.fn(async () => Response.json({ ok: true, value: { sidebarHidden: ['old'] } }))
+  const fetch = vi.fn(async () => Response.json({ ok: true, value: { sidebarHidden: ['old'], brandingPresetOverride: 'old-art' } }))
   const migration = createMigration({ get: () => forms }, {
     save, readExplicit: () => ({ revision: 8, values: { codeFont: 'Custom Mono' } }), getSnapshot: () => DEFAULT_PREFERENCES,
   }, fetch)
@@ -37,7 +37,8 @@ it('only reads on demand, cancels without writing and retries the approved impor
   const dialog = within(await screen.findByRole('dialog'))
   expect(await dialog.findByText('Custom Mono')).toBeTruthy()
   expect(dialog.getByText('原角色不受支持，将关闭显示。')).toBeTruthy()
-  expect(dialog.getByText(/不导入配色、品牌/)).toBeTruthy()
+  expect(dialog.getByText(/不导入自定义品牌/)).toBeTruthy()
+  expect(dialog.getByText(/old/)).toBeTruthy()
   fireEvent.click(dialog.getByRole('button', { name: '取消' }))
   expect(save).not.toHaveBeenCalled()
   save.mockRejectedValueOnce(new Error('unavailable'))
@@ -46,7 +47,7 @@ it('only reads on demand, cancels without writing and retries the approved impor
   expect((await screen.findByRole('alert')).textContent).toContain('迁移失败')
   expect(screen.getByText('Custom Mono')).toBeTruthy()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试' })) })
-  expect(save.mock.calls).toEqual(Array(2).fill([{ mascot: 'off', homeStats: false, migrationVersion: 1 }, 8]))
+  expect(save.mock.calls).toEqual(Array(2).fill([{ mascot: 'off', homeLayout: 'off', homeStats: false, sidebarHidden: ['old'], migrationVersion: 1 }, 8]))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByText(/插件页停用 Claude Style/).textContent).toContain('重启')
   expect(setPaused).not.toHaveBeenCalled()

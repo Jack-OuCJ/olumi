@@ -1,8 +1,8 @@
 /** Presentation follows the running browser graph, not the list of installed packages. */
 import type { Context, FiberState } from '@deepseek-ai/cordis'
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { PreferenceStore } from '../settings/preferences.ts'
-import { bindFeature } from '../feature.ts'
+import { bindFeature } from '../../feature.ts'
 import { registerComposer } from '../composer/index.ts'
 import { BrandMark } from './BrandMark.tsx'
 import './theme.css'
@@ -48,11 +48,13 @@ export function presentation(ctx: Context, settings: PreferenceStore, external: 
   }
   // The graph changes in the same turn, after the 'syncing' notification.
   ctx.effect(() => graph.subscribe(() => queueMicrotask(syncGraph)), 'olumi-ui: observe theme ownership')
+  const owner = createSnapshotStore(!!ctx.get('configForms'))
   const changes = {
     subscribe(listener: () => void) {
       const stopSettings = settings.subscribe(listener)
       const stopGraph = external.subscribe(listener)
-      return () => { stopSettings(); stopGraph() }
+      const stopOwner = owner.subscribe(listener)
+      return () => { stopSettings(); stopGraph(); stopOwner() }
     },
   }
   const available = () => !external.getSnapshot() && !settings.getSnapshot().presentationPaused
@@ -72,14 +74,25 @@ export function presentation(ctx: Context, settings: PreferenceStore, external: 
       }
     }, 'olumi-ui: activate layout')
     registerComposer(scope, settings)
+    scope.inject(['configForms'], async child => {
+      child.effect(() => {
+        owner.set(true)
+        return () => owner.set(false)
+      }, 'olumi-ui: yield native contributions')
+      const controller = await import('#olumi-ui/presentation')
+      if (child.fiber.uid !== null && available()) controller.apply(child)
+    })
   }))
-  bindFeature(ctx, changes, () => available() && settings.getSnapshot().homeStats, () => ctx.plugin(async scope => {
+  // Hosts without a settings provider use the native slot contributions. Never
+  // mount these beside the full presentation's dock and character controller.
+  const native = () => available() && !owner.getSnapshot()
+  bindFeature(ctx, changes, () => native() && settings.getSnapshot().homeStats, () => ctx.plugin(async scope => {
     const { registerHome } = await import('../home/index.ts')
-    if (scope.fiber.uid !== null) registerHome(scope, settings)
+    if (scope.fiber.uid !== null && native()) registerHome(scope, settings)
   }))
-  bindFeature(ctx, changes, () => available() && settings.getSnapshot().mascot !== 'off', () => ctx.plugin(async scope => {
-    const { registerMascot } = await import('../mascot/index.ts')
-    if (scope.fiber.uid !== null) registerMascot(scope, settings)
+  bindFeature(ctx, changes, () => native() && settings.getSnapshot().mascot !== 'off', () => ctx.plugin(async scope => {
+    const { registerMascot } = await import('../mascot/native-character.ts')
+    if (scope.fiber.uid !== null && native()) registerMascot(scope, settings)
   }))
   bindFeature(ctx, changes, () => available() && settings.getSnapshot().themeEnabled, () => ctx.plugin(scope => {
     scope.inject(['slots'], child => {

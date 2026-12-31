@@ -1,5 +1,5 @@
 /* Body is the common owner of page and portal tokens. */
-body[data-olumi-theme] {
+body[data-olumi-theme]:not([data-dsh-claude-style]) {
   --dsw-alias-bg-base: #fff;
   --dsw-alias-bg-layer-1: var(--dsw-alias-bg-base);
   --dsw-specific-sidebar-fill: #fafafa;
@@ -16,7 +16,7 @@ body[data-olumi-theme] {
   --ds-font-family-code: var(--olumi-code-font, var(--dsh-font-family-code, var(--dsh-font-family-code-default))), var(--dsh-font-family-code, var(--dsh-font-family-code-default)), var(--dsh-font-family-code-default);
 }
 
-body[data-olumi-theme][data-ds-dark-theme] {
+body[data-olumi-theme]:not([data-dsh-claude-style])[data-ds-dark-theme] {
   --dsw-alias-bg-base: #191919;
   --dsw-specific-sidebar-fill: #1f1f1f;
   --dsw-alias-label-primary: #fdfdfd;

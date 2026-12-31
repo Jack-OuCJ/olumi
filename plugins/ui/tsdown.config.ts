@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { TsdownPlugin, UserConfig } from 'tsdown'
 import { packageAssetReference } from '../modules/src/assets.ts'
 import { clientBundle } from '../tsdown.client.ts'
+import { presentationPlugin } from './presentation/scripts/compile.mjs'
 
 export default (options: Parameters<ReturnType<typeof clientBundle>>[0]): UserConfig[] => {
   return clientBundle(import.meta.dirname, ['src/index.ts'])(options).map(config => {
@@ -11,7 +12,8 @@ export default (options: Parameters<ReturnType<typeof clientBundle>>[0]): UserCo
     const input = process.env.OLUMI_UI_ASSET_STAGE
     const urls: Record<string, string> = {}
     const define = { ...config.define, __OLUMI_MASCOT_URLS__: '{}' }
-    if (!input) return { ...config, define }
+    const plugins = [config.plugins, presentationPlugin(import.meta.dirname)]
+    if (!input) return { ...config, plugins, define }
 
     // Emit through the browser bundle: the preset prunes unclaimed assets and DSH hashes the result.
     const { stage, files }: { stage: string; files: Record<string, string> } = JSON.parse(input)
@@ -34,6 +36,6 @@ export default (options: Parameters<ReturnType<typeof clientBundle>>[0]): UserCo
         }
       },
     }
-    return { ...config, plugins: [config.plugins, assets], define }
+    return { ...config, plugins: [...plugins, assets], define }
   })
 }

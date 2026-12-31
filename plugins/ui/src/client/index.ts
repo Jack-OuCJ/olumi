@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-modules/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { hasDockBridge, installDockUnreadBadge } from './desktop/dock-unread.ts'
 import { createPreferences, type PreferenceConfig } from './settings/preferences.ts'
-import { bindFeature } from './feature.ts'
+import { bindFeature } from '../feature.ts'
 import { presentation } from './theme/presentation.ts'
 import { registerSettings } from './settings/index.ts'
 

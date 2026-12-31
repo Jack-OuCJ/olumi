@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, globSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -93,7 +93,11 @@ export function verifyUiAssets(engine, pack, mac) {
   const installed = 'dsh/node_modules/@deepseek-ai/dsh-client-olumi-ui/lib'
   // Inspect the delivered ASAR, not a materialized runtime or a previous package archive.
   try {
-    for (const file of ['NOTICE.md', 'lib/client.js', 'lib/client.home.js', 'lib/client.mascot.js']) {
+    const licenses = globSync('presentation/packages/client/src/features/*/LICENSE-*', { cwd: join(lib, '..') })
+    if (licenses.length !== 8) throw Error('Incomplete UI third-party license inventory')
+    const required = ['NOTICE.md', 'THIRD_PARTY_NOTICES.md', ...licenses, 'skills/olumi-diagram/SKILL.md',
+      'lib/client.js', 'lib/client.home.js', 'lib/client.entry.js', 'lib/client.mascot.js', 'lib/client.chunk-modules.js']
+    for (const file of required) {
       const packaged = asar.extractFile(archive, `dsh/node_modules/@deepseek-ai/dsh-client-olumi-ui/${file}`, false)
       if (!packaged.equals(readFileSync(join(lib, '..', file)))) throw Error(`Stale packaged UI file: ${file}`)
     }

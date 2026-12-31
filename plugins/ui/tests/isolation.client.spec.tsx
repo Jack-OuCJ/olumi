@@ -7,7 +7,7 @@ import * as ui from '@deepseek-ai/dsh-client-olumi-ui/client'
 
 const modules = vi.hoisted(() => ({ registerHome: vi.fn(), registerMascot: vi.fn() }))
 vi.mock('../src/client/home/index.ts', () => ({ registerHome: modules.registerHome }))
-vi.mock('../src/client/mascot/index.ts', () => ({ registerMascot: modules.registerMascot }))
+vi.mock('../src/client/mascot/native-character.ts', () => ({ registerMascot: modules.registerMascot }))
 
 it.each(['home', 'mascot', 'theme'])('keeps the settings page and other scopes when %s activation fails', async failed => {
   const runtime = await SlotTestRuntime.create()

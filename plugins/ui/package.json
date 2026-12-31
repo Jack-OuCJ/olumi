@@ -13,6 +13,20 @@
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
+  "imports": {
+    "#olumi-ui/preferences": {
+      "types": "./presentation/preferences.d.ts",
+      "default": "./presentation/packages/contracts/src/prefs.ts"
+    },
+    "#olumi-ui/host": {
+      "types": "./presentation/host.d.ts",
+      "default": "./presentation/packages/host/src/index.ts"
+    },
+    "#olumi-ui/presentation": {
+      "types": "./presentation/client.d.ts",
+      "default": "./presentation/packages/client/src/entry.ts"
+    }
+  },
   "exports": {
     ".": {
       "types": "./lib/types/index.d.ts",
@@ -56,7 +70,9 @@
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "devDependencies": {
+    "@csstools/selector-specificity": "6.0.1",
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/dsh-api-session-controller": "workspace:*",
     "@deepseek-ai/dsh-api-workspace-controller": "workspace:*",
     "@deepseek-ai/dsh-client-config": "workspace:*",
@@ -75,7 +91,18 @@
     "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/dsh-token-meter": "workspace:*",
     "@deepseek-ai/dsh-util-text-search": "workspace:*",
+    "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "@deepseek-ai/dsh-working-directory": "workspace:*",
+    "ajv": "8.20.0",
+    "culori": "4.0.2",
+    "dompurify": "3.5.0",
+    "esbuild": "0.28.2",
+    "katex": "0.18.7",
+    "marked": "18.3.0",
+    "marked-katex-extension": "5.1.13",
+    "mermaid": "12.1.0",
+    "postcss": "8.5.29",
+    "postcss-selector-parser": "7.1.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -86,6 +113,10 @@
     "lib/assets",
     "lib/client.*.js",
     "NOTICE.md",
+    "THIRD_PARTY_NOTICES.md",
+    "presentation/packages/client/src/features/*/LICENSE-*",
+    "skills/olumi-diagram/SKILL.md",
+    "presentation/*.d.ts",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

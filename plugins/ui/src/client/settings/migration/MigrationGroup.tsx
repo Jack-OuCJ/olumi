@@ -20,7 +20,7 @@ type Plan = NonNullable<Awaited<ReturnType<Migration['preview']>>>
 function valueText(t: Locale['t'], { field, value }: Plan['rows'][number]) {
   if (typeof value === 'boolean') return t(value ? 'migrationOn' : 'off')
   if (field === 'bodyFont' || field === 'uiFont' || field === 'codeFont') return value || t('hostFont')
-  if (value === 'classic' || value === 'workbench' || value === 'system' || value === 'claudegirl' || value === 'knitgirl') return t(value)
+  if (value === 'classic' || value === 'workbench' || value === 'system' || value === 'full' || value === 'claudegirl' || value === 'knitgirl') return t(value)
   return t('off')
 }
 
@@ -85,6 +85,12 @@ function ImportRow({ t, migration }: Pick<Props, 't' | 'migration'>) {
           {plan.rows.map(row => <SettingsRow key={row.field} label={t(row.field)} description={t(labels[row.source])}>
             <span>{valueText(t, row)}</span>
           </SettingsRow>)}
+          {plan.advanced.length > 0 && <details>
+            <summary>{t('migrationAdvanced', { count: plan.advanced.length })}</summary>
+            {plan.advanced.map(([key, value]) => <SettingsRow key={key} label={key}>
+              <span>{typeof value === 'boolean' ? t(value ? 'migrationOn' : 'off') : Array.isArray(value) ? value.join(' · ') : value}</span>
+            </SettingsRow>)}
+          </details>}
           {plan.hasExcludedOverrides && <span>{t('migrationExcluded')}</span>}
           <span>{t('migrationNote')}</span>
         </>}

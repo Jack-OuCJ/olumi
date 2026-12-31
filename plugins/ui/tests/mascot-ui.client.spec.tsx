@@ -5,7 +5,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PREFERENCES, type Preferences } from '../src/preferences.ts'
-import { registerMascot } from '../src/client/mascot/index.ts'
+import { registerMascot } from '../src/client/mascot/native-character.ts'
 import { MascotPreview } from '../src/client/mascot/MascotPreview.tsx'
 import { mascotLocales } from '../src/client/mascot/locales.ts'
 

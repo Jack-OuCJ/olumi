@@ -20,13 +20,19 @@ body[data-dsh-claude-style] [data-dsh-view-tabs-taken] {
   --dsh-view-tabs-two-view-budget: 288px;
 }
 
+/* One row shares the same vertical inset across the title, tabs and tools. */
+html[data-platform="darwin"] body[data-dsh-claude-style] [data-dsh-view-tabs-taken][data-dsh-claude-holds~="view-tabs"],
+body[data-dsh-claude-style] [data-dsh-view-tabs-taken="inline"]:not([data-dsh-header-band])[data-dsh-claude-holds~="view-tabs"] {
+  min-height: 0;
+  padding-block: 6px;
+}
+
 /* The title yields its width before the tabs and tools (D43). On narrow Mac
    headers padding keeps the visible tabs inside their smaller grid track. */
 html[data-platform="darwin"] body[data-dsh-claude-style] [data-dsh-view-tabs-taken][data-dsh-claude-holds~="view-tabs"] {
   --dsh-view-tabs-track-share: 60;
   container: dsh-view-tabs-header / inline-size;
   grid-template-columns: auto minmax(0, 1fr) min(var(--dsh-view-tabs-two-view-budget), calc(var(--dsh-view-tabs-track-share) * 1%)) auto auto;
-  min-height: 0;
 }
 
 /* The host's display:contents slot passes the title row and view strip
@@ -38,7 +44,6 @@ html[data-platform="darwin"] body[data-dsh-claude-style] [data-dsh-view-tabs-tak
     grid-column: 2 / -1;
     grid-row: 1;
     container-type: normal;
-    padding-block-end: 10px;
   }
 
   body[data-dsh-claude-style] [data-dsh-claude-part~="title-row"] > [data-dsh-claude-part~="title-cluster"] {
@@ -64,7 +69,7 @@ html[data-platform="darwin"] body[data-dsh-claude-style] [data-dsh-view-tabs-tak
     box-sizing: border-box;
     inline-size: var(--dsh-view-tabs-two-view-budget);
     padding-inline-start: max(0px, calc(var(--dsh-view-tabs-two-view-budget) - var(--dsh-view-tabs-track-share) * 1cqi));
-    margin-block: 0 10px;
+    margin-block: 0;
     z-index: 9;
   }
 
@@ -79,9 +84,7 @@ html[data-platform="darwin"] body[data-dsh-claude-style] [data-dsh-view-tabs-tak
   }
 }
 
-/* The inline seat follows the title row and leaves its width available to the
-   host's overflow calculation. The title cluster gives the tabs their room. */
-body[data-dsh-claude-style] [data-dsh-view-tabs-taken="inline"]:not([data-dsh-header-band])[data-dsh-claude-holds~="view-tabs"],
+/* The Windows caption keeps the host's inset. */
 body[data-dsh-claude-style] [data-dsh-header-band~="tabs"][data-dsh-claude-holds~="view-tabs"] {
   min-height: 0;
   padding-bottom: 10px;

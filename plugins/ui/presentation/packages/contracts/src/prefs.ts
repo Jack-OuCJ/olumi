@@ -56,7 +56,8 @@ export const PALETTE_COLORING_BRAND = PALETTE_SCHEME_FOLLOW
 /** The id the earlier single custom card carries over under. */
 export const PALETTE_COLORING_CUSTOM = PALETTE_SCHEME_CUSTOM
 
-/** The earlier inline-code choice: `classic` is read once into the Claude preset's code colour (palette-schemes.ts) and then left at `palette`. */
+/** The earlier inline-code choice: `classic` is read once into the Claude preset's code colour
+ * (palette-schemes.ts) and then left at `palette`. */
 export const INLINE_CODE_COLOR_PALETTE = 'palette'
 export const INLINE_CODE_COLOR_CLASSIC = 'classic'
 export const INLINE_CODE_COLORS = [INLINE_CODE_COLOR_PALETTE, INLINE_CODE_COLOR_CLASSIC] as const
@@ -144,7 +145,8 @@ export const ONGOING_SIDE_LEFT = 'left'
 export const ONGOING_SIDE_RIGHT = 'right'
 export const ONGOING_SIDES = [ONGOING_SIDE_LEFT, ONGOING_SIDE_RIGHT] as const
 
-/** Where the conversation navigator's rail stands: top left (default), vertically centred on the left edge, or vertically centred on the right edge. */
+/** Where the conversation navigator's rail stands: top left (default), vertically centred on the left edge,
+ * or vertically centred on the right edge. */
 export const TURN_NAV_POSITION_LEFT_TOP = 'left-top'
 export const TURN_NAV_POSITION_LEFT_CENTER = 'left-center'
 export const TURN_NAV_POSITION_RIGHT_CENTER = 'right-center'
@@ -252,11 +254,17 @@ interface PrefSpecBase {
   readonly legacy?: Readonly<Record<string, unknown>>
 }
 
-interface BooleanSpec extends PrefSpecBase { readonly type: 'boolean', readonly default: boolean }
-interface ChoiceSpec extends PrefSpecBase { readonly type: 'choice', readonly values: readonly string[], readonly default: string }
-interface TextSpec extends PrefSpecBase { readonly type: 'text', readonly default: string, readonly max: number }
-interface ColorSpec extends PrefSpecBase { readonly type: 'color', readonly default: string }
-interface ListSpec extends PrefSpecBase { readonly type: 'list', readonly default: readonly string[], readonly max: number, readonly entryMax: number, readonly drop: readonly string[] }
+interface BooleanSpec extends PrefSpecBase { readonly type: 'boolean'; readonly default: boolean }
+interface ChoiceSpec extends PrefSpecBase { readonly type: 'choice'; readonly values: readonly string[]; readonly default: string }
+interface TextSpec extends PrefSpecBase { readonly type: 'text'; readonly default: string; readonly max: number }
+interface ColorSpec extends PrefSpecBase { readonly type: 'color'; readonly default: string }
+interface ListSpec extends PrefSpecBase {
+  readonly type: 'list'
+  readonly default: readonly string[]
+  readonly max: number
+  readonly entryMax: number
+  readonly drop: readonly string[]
+}
 
 /** One preference's declaration: its type, its default, and what its type adds to that. */
 export type PrefSpec = BooleanSpec | ChoiceSpec | TextSpec | ColorSpec | ListSpec
@@ -296,7 +304,8 @@ export const PREFS = {
   composerScope: { type: 'choice', values: COMPOSER_SCOPES, default: COMPOSER_SCOPE_ALL },
   composerMarkdown: { type: 'boolean', default: false },
   chatDiagrams: { type: 'boolean', default: true },
-  /** Whether the host's question card is redrawn and moved to the end of the conversation; off leaves it in the composer as the host draws it. */
+  /** Whether the host's question card is redrawn and moved to the end of the conversation;
+   * off leaves it in the composer as the host draws it. */
   questionCard: { type: 'boolean', default: true },
   modelPicker: { type: 'boolean', default: true },
   /** Off restores the host model seat so third-party effort controls remain reachable. */
@@ -390,7 +399,7 @@ export const PREFS = {
   /** Leading uses the host slot; trailing leaves that slot available for third-party marks. */
   ongoingIndicatorSide: { type: 'choice', values: ONGOING_SIDES, default: ONGOING_SIDE_LEFT },
   viewTabs: { type: 'boolean', default: true },
-  hideToolbarOutsideConversation: { type: 'boolean', default: true },
+  hideToolbarOutsideConversation: { type: 'boolean', default: false },
   headerBand: { type: 'boolean', default: true },
   /** Whether the skin's sections join the host's session panel (D113). */
   sessionPanel: { type: 'boolean', default: true },
@@ -415,7 +424,7 @@ export type PrefKey = keyof typeof PREFS
 /** One preference's value type, from its declaration. */
 type SpecValue<S> =
   S extends { readonly type: 'boolean' } ? boolean :
-    S extends { readonly type: 'choice', readonly values: readonly (infer V)[] } ? V :
+    S extends { readonly type: 'choice'; readonly values: readonly (infer V)[] } ? V :
       S extends { readonly type: 'text' | 'color' } ? string :
         S extends { readonly type: 'list' } ? string[] :
           never
@@ -503,7 +512,7 @@ export function clampPrefs(value: unknown): Prefs {
   for (const key of STRUCTURED_RECORD_LIST_KEYS) {
     const list = section[key]
     if (!Array.isArray(list)) continue
-    section[key] = list.map(entry => {
+    section[key] = list.map((entry) => {
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry
       // An entry no serializer can carry comes back as itself, and clampPref's
       // list case keeps strings only: the stored list drops this entry.
@@ -560,7 +569,8 @@ function carryPaletteSchemes(out: Record<string, unknown>) {
   }
   const overridden = normalizePaletteSchemes(out.paletteSchemeOverrides as string[], presets)
   problems.push(...overridden.problems)
-  records = mergeRecordOverlay(records, overridden.entries, out.paletteSchemeDeleted as string[], text => parsePaletteScheme(text, presets).id)
+  records = mergeRecordOverlay(records, overridden.entries, out.paletteSchemeDeleted as string[],
+    text => parsePaletteScheme(text, presets).id)
   out.paletteSchemes = records.slice(0, PALETTE_SCHEME_LIMIT)
   const selected = (out.paletteColorsOverride || out.paletteColors) as string
   out.paletteColors = selected

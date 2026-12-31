@@ -1,10 +1,14 @@
 import { expect, it } from 'vitest'
 import * as plugin from '../src/index.ts'
 
+function values(config: Record<string, { get(): unknown }>) {
+  return Object.fromEntries(Object.entries(config).map(([key, ref]) => [key, ref.get()]))
+}
+
 it('exposes independent live defaults and preserves a disabled Dock badge', () => {
   expect(plugin).toHaveProperty('Config')
   const defaults = plugin.Config({})
-  expect(Object.fromEntries(Object.entries(defaults).map(([key, ref]) => [key, ref.get()]))).toMatchObject({
+  expect(values(defaults)).toMatchObject({
     themeEnabled: true, dockBadge: true, homeStats: true, motion: 'system', mascot: 'knitgirl',
     bodyFont: '', uiFont: '', codeFont: 'Maple Mono', migrationVersion: 0, presentationPaused: false, homeLayout: 'workbench',
   })
@@ -13,9 +17,16 @@ it('exposes independent live defaults and preserves a disabled Dock badge', () =
   expect(legacy.themeEnabled.get()).toBe(true)
 })
 
+it('keeps the toolbar visible outside the conversation unless auto-hide is enabled', () => {
+  for (const value of [undefined, true, false]) {
+    const config = plugin.Config(value === undefined ? {} : { hideToolbarOutsideConversation: value })
+    expect(values(config).hideToolbarOutsideConversation).toBe(value ?? false)
+  }
+})
+
 it('loads the workbench and advanced settings through the same live Host fields', () => {
   const config = plugin.Config({ username: 'Alex', statsFooterSpeed: true, statsFooterTtft: true, homeStats: false })
-  const fields = Object.fromEntries(Object.entries(config).map(([key, ref]) => [key, ref.get()]))
+  const fields = values(config)
   expect(fields).toMatchObject({
     username: 'Alex', statsFooterSpeed: true, statsFooterTtft: true, homeStats: false,
     homeSessionScope: 'active', composerMarkdown: false, chatDiagrams: true, sidebarHidden: [],

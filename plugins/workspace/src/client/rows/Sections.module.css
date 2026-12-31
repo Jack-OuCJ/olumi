@@ -128,11 +128,11 @@
   min-height: 0;
   min-width: 0;
   overflow: clip;
-  overflow-clip-margin: 4px;
 }
 
-.fold[inert] > .foldBody {
-  overflow-clip-margin: 0;
+/* Allow focus rings to extend past the list only while it is open. */
+.fold:not([inert]) > .foldBody {
+  overflow-clip-margin: 4px;
 }
 
 @media (hover: hover) {

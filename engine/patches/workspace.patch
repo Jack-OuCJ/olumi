@@ -70,7 +70,7 @@ index 0292dfa61734317ea8b55cd7e7bd3cd48f4ecfa4..db6cdf25220dbedb90f7f1b4a601b3e4
        return true
      }).catch((reason: unknown) => {
 diff --git a/packages/client/ui-workspace/src/client/contract/slots.ts b/packages/client/ui-workspace/src/client/contract/slots.ts
-index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7bb2520a4d 100644
+index 27026cd785d60a371f400628f6bb373e999316f3..f7a9f2bccbf3848794b77fde61231ff4df729f31 100644
 --- a/packages/client/ui-workspace/src/client/contract/slots.ts
 +++ b/packages/client/ui-workspace/src/client/contract/slots.ts
 @@ -17,11 +17,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -200,12 +200,8 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
    /** Consume the directory-picker opening request. */
    closeAddWorkspace: () => void
    /** Publish directory interaction occupancy for command availability. */
-@@ -355,10 +384,12 @@ export type WorkspaceBrowserInjected = {
-   startSession: (workspaceId?: WorkspaceId, options?: StartSessionOptions) => void
-   /** Open a real Session. */
+@@ -357,8 +386,8 @@ export type WorkspaceBrowserInjected = {
    open: (sessionId: SessionId) => void
-+  /** Start a hover delay and return the disposer for its timer and passive reference. */
-+  preload: (sessionId: SessionId) => () => void
    /**
     * Stream ranked Host content-search hits for one query: `matches` batches arrive best first,
 -   * then one `done` frame. The Host fixes the result bound; `hasMore` means the query needs
@@ -215,7 +211,7 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
     */
    searchSessions: (
      request: SessionSearchStreamRequest,
-@@ -380,7 +411,7 @@ export type WorkspaceBrowserInjected = {
+@@ -380,7 +409,7 @@ export type WorkspaceBrowserInjected = {
    /** Remove a Session from the registry-global archived set (the search results' restore button). */
    unarchiveSession: (sessionId: SessionId) => Promise<void>
    /** Adopt a picked host directory as a real Workspace before targeting a Session. */
@@ -224,7 +220,7 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
  }
  
  /** The browser's declared viewing store handle, shared with the row actions that write view state. */
-@@ -400,14 +431,16 @@ export type SessionRowActionProps<Injected extends object = object> =
+@@ -400,14 +429,16 @@ export type SessionRowActionProps<Injected extends object = object> =
  
  /** One transient Workspace notice rendered by the overlay toast entry. */
  export type RowToast =
@@ -244,7 +240,7 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
    | { kind: 'readingFailed' }
    | { kind: 'sessionIdCopied' }
    | { kind: 'sessionIdCopyFailed' }
-@@ -553,8 +586,8 @@ export interface RowToastInjected {
+@@ -553,8 +584,8 @@ export interface RowToastInjected {
  export interface RowToastActions {
    /** Undo an archive from its notice. */
    undoArchive: (sessionId: SessionId) => void
@@ -255,7 +251,7 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
    /** Open the fork source without retrying the fork. */
    openForkSource: (sessionId: SessionId) => void
  }
-@@ -585,7 +618,10 @@ export type WorkspaceBrowserProps =
+@@ -585,7 +616,10 @@ export type WorkspaceBrowserProps =
    PropsRuntime<'sidebar.workspaces'>
    & PropsRenderFactories
    & PropsRenderSlots<
@@ -267,7 +263,7 @@ index 27026cd785d60a371f400628f6bb373e999316f3..ce90d1e5d824aeafef02b0cb053d0c7b
      | 'sidebar.workspaces.session.row.action'
      | 'sidebar.session.row.trailing'
 diff --git a/packages/client/ui-workspace/src/client/index.ts b/packages/client/ui-workspace/src/client/index.ts
-index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aad1d459e4 100644
+index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..72606a755588b2c1b60523f76343868947d6abad 100644
 --- a/packages/client/ui-workspace/src/client/index.ts
 +++ b/packages/client/ui-workspace/src/client/index.ts
 @@ -40,7 +40,10 @@ import {
@@ -293,16 +289,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
  
  /** Localized follow-up text for the existing archive notice. */
  export interface ArchiveNotice {
-@@ -119,6 +127,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
- declare module '@deepseek-ai/dsh-api-session-controller/client' {
-   interface SessionReferenceSourceMap {
-     workspaceOperation: unknown
-+    /** One passive sidebar history window without conversation rendering. */
-+    sessionPreload: unknown
-     /** Recently viewed Sessions kept receiving history after leaving the main view. */
-     recentViews: unknown
-   }
-@@ -158,9 +168,14 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -158,9 +166,14 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
    const viewHandle = createWorkspaceViewStore()
    const viewInstance = viewHandle.create()
    const viewStore: typeof viewHandle = { ...viewHandle, create: () => viewInstance }
@@ -318,7 +305,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
    // The Edit workspace dialog answers one request at a time; a later request replaces an open one.
    const editProjectRequest = createSnapshotStore<WorkspaceId | null>(null)
    const requestProjectEdit = (workspaceId: WorkspaceId): void => {
-@@ -243,11 +258,16 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -243,11 +256,16 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
        uiWorkspace.unpinSession(sessionId).catch(() => { notify({ kind: 'unpinFailed' }) })
      },
    })
@@ -337,7 +324,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
    })
    const archiveNotice = async (sessionId: SessionId, kind: 'archived' | 'stoppedAndArchived'): Promise<void> => {
      let message: ArchiveNotice | undefined
-@@ -256,7 +276,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -256,7 +274,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
      } catch (error) {
        console.warn('session archive notice unavailable:', error)
      }
@@ -346,7 +333,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
    }
    const archiveInjected = (): ArchiveSessionInjected => ({
      hooks: { archived: archivedSet },
-@@ -313,7 +333,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -313,7 +331,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
    })
    const toastActions = {
      undoArchive: unarchiveSession,
@@ -357,7 +344,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
      openForkSource: (sessionId: SessionId) => {
        if (workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)) {
          notify({ kind: 'archivedNotOpenable' })
-@@ -372,7 +394,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -372,7 +392,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
    // list filter; a Host refusal for running work archives none of them.
    const archiveAllSessions = (workspaceId: WorkspaceId): void => {
      uiWorkspace.archiveAllSessions(workspaceId).then((archived) => {
@@ -368,7 +355,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
        if (archived.length > 0) ctx.emit('workspace/sessions-archived', archived)
      }).catch((reason: unknown) => {
        // Client plugin bundles do not share error-class identity, so the check goes by name.
-@@ -399,12 +423,24 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -399,6 +421,17 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
          run: () => { archiveAllSessions(workspaceId) } }]
      },
    }), 'workspace: archive sessions menu action')
@@ -386,14 +373,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
    const browserInjected = (): WorkspaceBrowserInjected => ({
      settleWorkspaceAction: () => { workspaceActionRequest.set(null) },
      // Explicit group actions keep their target; unscoped New Session inherits
-     // the current Session Workspace before the recent-Workspace fallback.
-     startSession: (workspaceId, options) => { uiWorkspace.startSession(workspaceId, options) },
-     open: openSession,
-+    preload: sessionId => uiWorkspace.preload(sessionId),
-     searchSessions,
-     searchResultLimit: sessions.searchResultLimit,
-     requestSessionRename,
-@@ -419,7 +455,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -419,7 +452,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
      requestAddWorkspace: shortcutControls.add,
      closeAddWorkspace: shortcutControls.closeAdd,
      setDirectoryBusy: shortcutControls.directoryBusy,
@@ -402,7 +382,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
        headerActionCount,
        searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs,
        workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
-@@ -430,23 +466,33 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+@@ -430,23 +463,33 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
    })
    // Each registration declares its owned children in the same call; slot
    // injection follows both the owner and declaration HMR lifetimes.
@@ -453,7 +433,7 @@ index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..758d06524c3dd5c11345242a931e68aa
      name: 'contextMenu.content', key: 'session',
      children: { 'sidebar.workspaces.session.menu.item': {
 diff --git a/packages/client/ui-workspace/src/client/navigation.ts b/packages/client/ui-workspace/src/client/navigation.ts
-index 4a13fecee4a792a535327d4272fe0178ce764f81..f2651d4a49c742f1c013851506f04c0102054518 100644
+index 4a13fecee4a792a535327d4272fe0178ce764f81..898ad8cd84fc92bc34dca5ae22020f7acef677fa 100644
 --- a/packages/client/ui-workspace/src/client/navigation.ts
 +++ b/packages/client/ui-workspace/src/client/navigation.ts
 @@ -24,6 +24,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -491,80 +471,24 @@ index 4a13fecee4a792a535327d4272fe0178ce764f81..f2651d4a49c742f1c013851506f04c01
    /** The latest in-flight connection per Workspace; a request joins it only when both name the same preset. */
    private readonly connecting = new Map<WorkspaceId, {
      readonly agentPreset: string | undefined
-@@ -188,6 +202,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
-     {}, { persist: { name: 'dsh.sessions.current' } },
-   )
-   private mainReference: SessionReference | undefined
-+  private cancelPreload: (() => void) | undefined
-   private readonly recentViews: RecentSessionViews
-   private restorationNavigation: AbortSignal | undefined
- 
-@@ -220,6 +235,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
-       return () => {
-         stop()
-         this.lifetime.abort()
-+        this.cancelPreload?.()
-         const reference = this.mainReference
-         this.mainReference = undefined
-         reference?.release()
-@@ -349,6 +365,49 @@ class UiWorkspaceService extends Service implements UiWorkspace {
-     }
-   }
- 
-+  /**
-+   * Keep at most one passive history window while the pointer rests on a Session row.
-+   * @param id - candidate from the sidebar.
-+   * @returns cleanup for this hover only, safe after a different row takes over.
-+   */
-+  preload(id: SessionId): () => void {
-+    this.cancelPreload?.()
-+    let held: SessionReference | undefined
-+    const cancel = (): void => {
-+      if (this.cancelPreload !== cancel) return
-+      this.cancelPreload = undefined
-+      clearTimeout(timer)
-+      held?.release()
-+      held = undefined
-+    }
-+    this.cancelPreload = cancel
-+    let timer = setTimeout(() => {
-+      const row = this.sessions.list.getSnapshot().byId[id]
-+      if (row === undefined || row.blank || row.origin === 'subagent' || row.origin === 'side'
-+        || row.formatStatus === 'migration-required' || row.retainedBy.mainView !== undefined
-+        || this.workspaces.list.getSnapshot().archivedSessionIds.includes(id)) return
-+      const binding = this.sessions.binding(id)
-+      if (binding !== undefined && binding.session.getSnapshot().openState !== 'cold') return
-+      try {
-+        const reference = this.sessions.retain(id, { source: 'sessionPreload', activate: false })
-+        // Retaining publishes to the list synchronously; a subscriber may already have ended this hover.
-+        if (this.cancelPreload !== cancel) {
-+          reference.release()
-+          return
-+        }
-+        held = reference
-+        timer = setTimeout(cancel, 15_000)
-+        void reference.ready.then(({ session }) => {
-+          if (this.cancelPreload === cancel && session.getSnapshot().openState === 'error') cancel()
-+        }, cancel)
-+      } catch (error: unknown) {
-+        cancel()
-+        console.warn('Session preload failed:', error)
-+      }
-+    }, 180)
-+    return cancel
-+  }
-+
-   openSession(target: SessionTarget): void {
-     this.replaceMain(target, this.lifetime.signal, 'reveal')
-   }
-@@ -616,6 +675,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
-     signal.throwIfAborted()
-     const reference = this.sessions.retain(target, { source: 'mainView', facets: { conversation: true } })
-     try {
-+      this.cancelPreload?.()
-       signal.throwIfAborted()
-       beforeOpen?.(reference.sessionId)
-       if (signal.aborted) {
+@@ -198,7 +212,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+    * @param sessions - pure Session Controller.
+    * @param view - the browser's viewing-store write set (one instance shared with its registration).
+    * @param notify - show one notice through the Workspace notice channel.
+-   * @param recentViewLimit - Host-synced count of recently viewed Sessions needing no attention kept
++   * @param recentViewLimit - Host-synced count of recently viewed Sessions kept
+    * besides the main-view Session; absent until a value arrives, and followed while it changes.
+    * @param openEditProject - ask the plugin's dialog entry for one Workspace's Edit workspace dialog.
+    */
+@@ -213,7 +227,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+     private readonly openEditProject: (workspaceId: WorkspaceId) => void,
+   ) {
+     super(ctx, 'uiWorkspace')
+-    this.recentViews = new RecentSessionViews(sessions, workspaces, ctx.uiSession.sessionStatus, recentViewLimit)
++    this.recentViews = new RecentSessionViews(sessions, workspaces, recentViewLimit)
+     ctx.effect(() => {
+       const stop = this.watchNavigation()
+       const stopRecentViews = this.recentViews.start()
 diff --git a/packages/client/ui-workspace/src/client/path-suffix.ts b/packages/client/ui-workspace/src/client/path-suffix.ts
 index 34ce9a1516efa35f34e70751d8686651d85353cd..d1bc2a66b10ebd962665ae3178da93f919e64ae8 100644
 --- a/packages/client/ui-workspace/src/client/path-suffix.ts
@@ -702,6 +626,114 @@ index 87f7cb02861c1427656f9803e7a3e822c046eefb..c1bc5499fa41ea462dde52a6cbb0a6b8
 +    }
 +  }
  }
+diff --git a/packages/client/ui-workspace/src/client/recent-views.ts b/packages/client/ui-workspace/src/client/recent-views.ts
+index 535535efa83c973a57f6eb7da8cccc10d9774707..7d476c4c0acbf75bbb49d1ee2c0fb8fde2c4cf0d 100644
+--- a/packages/client/ui-workspace/src/client/recent-views.ts
++++ b/packages/client/ui-workspace/src/client/recent-views.ts
+@@ -3,22 +3,19 @@ import type {
+   ISessions, SessionListState, SessionReference,
+ } from '@deepseek-ai/dsh-api-session-controller/client'
+ import type { IWorkspaces, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
+ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ 
+ /**
+- * Attention-ordered retention of non-blank Sessions left by the main view.
++ * Most-recent-first retention of non-blank Sessions left by the main view.
+  *
+  * The state records only what the user did: the order in which Sessions left the main view and the Session it
+- * shows now. {@link RecentSessionViews.sync} derives the Sessions to hold from that state and the current Session,
+- * Workspace, and status snapshots, then retains the missing ones before releasing the rest. Each held Session has
++ * shows now. {@link RecentSessionViews.sync} derives the Sessions to hold from that state and the current Session
++ * and Workspace snapshots, then retains the missing ones before releasing the rest. Each held Session has
+  * one `recentViews` reference without facets, so its history stays loaded but nothing is derived from it.
+  *
+- * A Session that is running, awaits the user, or has an unread completion is neither counted nor evicted; beyond
+- * the limit, the least recently left unpinned Session is evicted first, then the least recently left pinned one.
+- * An evicted, removed, archived, or blank Session also leaves the order, so it returns only when the main view
+- * leaves it again.
++ * Pinning and activity do not affect the order. An evicted, removed, archived, or blank Session
++ * leaves the order and can return only after another visit.
+  */
+ export class RecentSessionViews {
+   /** Sessions the main view left that are still candidates, most recently left first. */
+@@ -31,15 +28,13 @@ export class RecentSessionViews {
+ 
+   /**
+    * @param sessions - Session Controller that owns the references.
+-   * @param workspaces - Workspace Controller whose archived Sessions leave the list and whose pins order eviction.
+-   * @param status - unified Session UI status deciding which Sessions need attention.
+-   * @param limit - Host-synced count of Sessions needing no attention kept besides the main-view Session;
++   * @param workspaces - Workspace Controller whose archived Sessions leave the list.
++   * @param limit - Host-synced count of Sessions kept besides the main-view Session;
+    * absent until a value arrives.
+    */
+   constructor(
+     private readonly sessions: Pick<ISessions, 'list' | 'retain' | 'subagentAddress'>,
+     private readonly workspaces: Pick<IWorkspaces, 'list'>,
+-    private readonly status: ObservableSnapshot<SessionStatusSnapshot>,
+     private readonly limit: ObservableSnapshot<number | undefined>,
+   ) {}
+ 
+@@ -59,7 +54,7 @@ export class RecentSessionViews {
+   }
+ 
+   /**
+-   * Sync whenever the Session list, Workspace list, Session UI status, or recent-view limit changes.
++   * Sync whenever the Session list, Workspace list, or recent-view limit changes.
+    * @returns disposer that stops syncing and releases every held Session.
+    */
+   start(): () => void {
+@@ -67,7 +62,6 @@ export class RecentSessionViews {
+     const stops = [
+       this.sessions.list.subscribe(sync),
+       this.workspaces.list.subscribe(sync),
+-      this.status.subscribe(sync),
+       this.limit.subscribe(sync),
+     ]
+     return () => {
+@@ -106,26 +100,12 @@ export class RecentSessionViews {
+     }
+   }
+ 
+-  /**
+-   * The candidates to keep, in order: every eligible Session needing attention plus the first `limit` others.
+-   * No limit keeps every counted Session, which reaches the same result as the main view alone being loaded before
+-   * the Host sends one.
+-   */
++  /** @returns the latest eligible Sessions, excluding the foreground selection. */
+   private selected(): SessionId[] {
+     const { byId } = this.sessions.list.getSnapshot()
+     const workspaces = this.workspaces.list.getSnapshot()
+-    const status = this.status.getSnapshot()
+-    const eligible = this.order.filter(id => id !== this.current && isEligible(id, byId, workspaces))
+-    // A Session the main view already retains, but has not shown yet, takes no recent-view slot.
+-    const counted = eligible.filter(id => !needsAttention(id, byId, status) && (byId[id]?.retainedBy.mainView ?? 0) === 0)
+-    const countedIds = new Set(counted)
+-    const pinned = new Set(workspaces.pinnedSessionIds)
+-    // Pinned Sessions take the limit first, so eviction reaches them only after every unpinned Session.
+-    const kept = new Set([
+-      ...counted.filter(id => pinned.has(id)),
+-      ...counted.filter(id => !pinned.has(id)),
+-    ].slice(0, this.limit.getSnapshot() ?? Number.POSITIVE_INFINITY))
+-    return eligible.filter(id => kept.has(id) || !countedIds.has(id))
++    return this.order.filter(id => id !== this.current && isEligible(id, byId, workspaces))
++      .slice(0, this.limit.getSnapshot() ?? 10)
+   }
+ 
+   private acquire(sessionId: SessionId): void {
+@@ -146,10 +126,3 @@ function isEligible(sessionId: SessionId, byId: SessionListState['byId'], worksp
+   const row = byId[sessionId]
+   return row !== undefined && !row.blank && !workspaces.archivedSessionIds.includes(sessionId)
+ }
+-
+-/** Whether the user is likely to return to a Session: it runs, awaits the user, or has an unread completion. */
+-function needsAttention(sessionId: SessionId, byId: SessionListState['byId'], status: SessionStatusSnapshot): boolean {
+-  const current = status.get(sessionId)
+-  return byId[sessionId]?.running === true || current?.running === true
+-    || current?.pendingInteraction !== undefined || current?.completionUnread === true
+-}
 diff --git a/packages/client/ui-workspace/src/client/rows/Rows.module.css b/packages/client/ui-workspace/src/client/rows/Rows.module.css
 index aa8c8ae34664e5c276027fc86892b0c32f611233..8ebcb9d267b309d00edee87d38dc11756001e7ad 100644
 --- a/packages/client/ui-workspace/src/client/rows/Rows.module.css
@@ -741,7 +773,7 @@ index aa8c8ae34664e5c276027fc86892b0c32f611233..8ebcb9d267b309d00edee87d38dc1175
    .projectRow[aria-expanded='false'] .rowActions {
      display: none;
 diff --git a/packages/client/ui-workspace/src/client/rows/Rows.tsx b/packages/client/ui-workspace/src/client/rows/Rows.tsx
-index 31b1055383139f1ce0fb846df49f8d15be10f4f0..315de51c3a8fc606b887999b658a74322c1333f7 100644
+index 31b1055383139f1ce0fb846df49f8d15be10f4f0..d773364ce8ae9292ac88cc5d8560449cbc00227b 100644
 --- a/packages/client/ui-workspace/src/client/rows/Rows.tsx
 +++ b/packages/client/ui-workspace/src/client/rows/Rows.tsx
 @@ -33,32 +33,12 @@ const SESSION_DRAG_TYPE: SessionDragType = 'application/x-dsh-session'
@@ -871,72 +903,16 @@ index 31b1055383139f1ce0fb846df49f8d15be10f4f0..315de51c3a8fc606b887999b658a7432
   * keeps that cell and renders no seat, so an ambient automation mark never
   * appears beside the row's own state dot. An archived row keeps the cell blank:
   * neither marker renders there, and its live status stays on the hover card.
-@@ -424,8 +406,9 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
+@@ -424,7 +406,7 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
   * handle their own activation without opening the row.
   * @param props.node - derived session node.
   * @param props.currentId - selected session id (row highlight).
 - * @param props.now - epoch ms for relative-time formatting.
 + * @param props.now - epoch ms for the hover card's relative time.
   * @param props.onOpen - open a session by id.
-+ * @param props.preload - begin a cancellable passive read after a mouse hover delay.
   * @param props.onRenameRequest - open the rename dialog from a title double-click (id + current title);
   * called only after a single press on the title since the window last lost focus.
-  * @param props.renderSlot - child-seat renderer for the row's action lists
-@@ -441,7 +424,7 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
-  * @returns the session row.
-  */
- export function SessionNodeItem({
--  node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
-+  node, currentId, now, onOpen, preload, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
-   useContextMenu, onReveal, drag, home, useSessionAccess, t,
- }: {
-   useContextMenu: WorkspaceBrowserProps['useContextMenu']
-@@ -460,7 +443,7 @@ export function SessionNodeItem({
-   /** Host account home; POSIX home-rooted hover paths display as `~`. */
-   home?: string | undefined
-   t: RowTranslate
--} & Pick<WorkspaceBrowserProps, 'useSessionAccess'> & PropsRenderSlots<
-+} & Pick<WorkspaceBrowserProps, 'useSessionAccess' | 'preload'> & PropsRenderSlots<
-   | 'sidebar.workspaces.session.row.action'
-   | 'sidebar.session.row.trailing'
-   | 'sidebar.session.row.leading'
-@@ -493,6 +476,15 @@ export function SessionNodeItem({
-   const renameArmed = useRef(false)
-   const disarmRename = useRef(() => { renameArmed.current = false }).current
-   const marquee = useHoverMarquee(titleRef, { hold: menuOpen })
-+  const canFollow = useSessionAccess(node.id, 'session/follow')
-+  const canActivate = useSessionAccess(node.id, 'session/activate')
-+  const canPreload = canFollow && canActivate && !selected && !row.blank && !row.archived && !drag?.active && !menuOpen
-+  const hover = useRef<(() => void) | undefined>(undefined)
-+  const stopPreload = useCallback(() => {
-+    hover.current?.()
-+    hover.current = undefined
-+  }, [])
-+  useEffect(() => stopPreload, [node.id, canPreload, stopPreload])
-   useEffect(() => {
-     if (onReveal === undefined) return
-     rowRef.current?.scrollIntoView({ block: 'nearest' })
-@@ -531,8 +523,17 @@ export function SessionNodeItem({
-         event.preventDefault()
-         onOpen(node.id)
-       } }, menuOpener)}
--      onPointerEnter={marquee.onPointerEnter}
--      onPointerLeave={marquee.onPointerLeave}
-+      onPointerEnter={(event) => {
-+        marquee.onPointerEnter(event)
-+        if (canPreload && event.pointerType === 'mouse' && !event.buttons && window.matchMedia('(hover: hover)').matches) {
-+          hover.current ??= preload(node.id)
-+        }
-+      }}
-+      onPointerLeave={() => {
-+        marquee.onPointerLeave()
-+        stopPreload()
-+      }}
-+      onPointerCancel={stopPreload}
-       draggable={draggable}
-       onDragStart={!draggable
-         ? undefined
-@@ -584,12 +585,9 @@ export function SessionNodeItem({
+@@ -584,12 +566,9 @@ export function SessionNodeItem({
            actions for existing content are available. */}
        {!row.blank && (
          <span className={css.rowResting}>
@@ -952,7 +928,7 @@ index 31b1055383139f1ce0fb846df49f8d15be10f4f0..315de51c3a8fc606b887999b658a7432
            {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
            {row.pinned && !row.archived && <PinnedIndicator t={t} />}
          </span>
-@@ -599,12 +597,14 @@ export function SessionNodeItem({
+@@ -599,12 +578,14 @@ export function SessionNodeItem({
            button needs no propagation handling of its own. */}
        {!row.blank && (
          <span className={css.rowActions} onClick={(e) => { e.stopPropagation() }}>
@@ -1183,7 +1159,7 @@ index bfb75febd8b65648b4b040235fd3f7216f65d67d..3c980e8031b2614d2bfe9841275498d9
    .searchInput,
    .headerActions {
 diff --git a/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx b/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
-index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffacec390e3 100644
+index e735db8625f75157385a6e8b04e139996a197ff6..17cf0bb5f16493bb7dea5d75a7e97fe3fb1aa644 100644
 --- a/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
 +++ b/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
 @@ -4,34 +4,39 @@
@@ -1326,7 +1302,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
  type SessionTreeProps = Pick<
    WorkspaceBrowserProps,
 -  'useSessionStatus' | 'startSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
-+  'startSession' | 'open' | 'preload' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
++  'startSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
    | 'insertWorkspaceBefore' | 't' | 'usePanelInfo'
    | 'useSessionAccess' | 'useWorkspaceAccess'
  > & PropsRenderSlots<
@@ -1360,7 +1336,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
  function SessionTree({
 -  list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
 -  rowState, onLeaveArchivedOnly,
-+  list, startSession, open, preload, workspaces, ungroupedSessionIds,
++  list, startSession, open, workspaces, ungroupedSessionIds,
 +  rowState, onLeaveArchivedOnly, groups, parents, hideGroupHeader, classes, expandLabel, treeLabel, revealGroup,
    workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess,
    onSessionRenameRequest,
@@ -1505,15 +1481,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
              marker: sameGroupDrag && drag.over?.id === node.id ? drag.over.half : null,
              hover: (half: 'before' | 'after') => {
              /* v8 ignore next -- narrowing guard: Rows gates hover on `active`, which is false while the drag state is null. */
-@@ -627,6 +647,7 @@ function SessionTree({
-               currentId={current}
-               now={now}
-               onOpen={open}
-+              preload={preload}
-               onRenameRequest={onSessionRenameRequest}
-               renderSlot={renderSlot}
-               renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-@@ -642,7 +663,7 @@ function SessionTree({
+@@ -642,7 +662,7 @@ function SessionTree({
          {collapsed.hiddenCount > 0 && (
            <button
              type="button"
@@ -1522,7 +1490,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
              data-row-key={`overflow:${group.key}`}
              aria-expanded={sessionsExpanded}
              onClick={() => {
-@@ -657,9 +678,8 @@ function SessionTree({
+@@ -657,9 +677,8 @@ function SessionTree({
                setWatermarkMotionKey(key => key + 1)
              }}
            >
@@ -1534,7 +1502,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
            </button>
          )}
        </div>
-@@ -668,12 +688,12 @@ function SessionTree({
+@@ -668,12 +687,12 @@ function SessionTree({
  
    const groupRows = rootGroups.map(group => renderGroup(group, 0))
    return (
@@ -1551,7 +1519,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
          rowKeys={rowKeys}
          ready={list.phase === 'ready' && workspaceReady && !nativeDragActive}
          resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
-@@ -683,20 +703,22 @@ function SessionTree({
+@@ -683,19 +702,20 @@ function SessionTree({
          )}
          {groupRows}
        </AnimatedRows>
@@ -1565,7 +1533,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
  function FlatList({
 -  list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, useSessionAccess, open, onSessionRenameRequest,
 +  list, sessionIds, rowIds, flatKey, pinnedSection = false, classes, label, hideWhenEmpty, rowState, onLeaveArchivedOnly,
-+  useSessionStatus, useSessionAccess, open, preload, onSessionRenameRequest,
++  useSessionStatus, useSessionAccess, open, onSessionRenameRequest,
    usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
    revealSessionId, onSessionRevealed, renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu, home, t,
 -}: Pick<
@@ -1575,11 +1543,9 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    | 'useSessionAccess'
 +  | 'classes'
    | 'open'
-+  | 'preload'
    | 'onSessionRenameRequest'
    | 'renderSlot'
-   | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
-@@ -712,16 +734,24 @@ function FlatList({
+@@ -712,16 +732,24 @@ function FlatList({
    | 't'
  > & {
    list: SessionListState
@@ -1606,7 +1572,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    const dropCommitted = useRef(false)
    useNativeDragAcceptance(drag !== null)
    const currentId = panelActive
-@@ -732,15 +762,16 @@ function FlatList({
+@@ -732,15 +760,16 @@ function FlatList({
      dropCommitted.current = true
      setDrag(null)
      const nextOrder = sessionDragOrder(sessionIds, rows, activeDrag, over)
@@ -1627,7 +1593,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
          rowKeys={rows.length === 0 ? ['empty'] : rows.map(row => `session:${row.id}`)}
          ready={list.phase === 'ready' && workspaceReady && drag === null}
          resetKey={animationResetKey}
-@@ -749,7 +780,7 @@ function FlatList({
+@@ -749,7 +778,7 @@ function FlatList({
            <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
          )}
          {rows.map((node) => {
@@ -1636,15 +1602,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
            const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
              node.blank ? 'after' : half
            return (
-@@ -759,6 +790,7 @@ function FlatList({
-               currentId={currentId}
-               now={now}
-               onOpen={open}
-+              preload={preload}
-               onRenameRequest={onSessionRenameRequest}
-               renderSlot={renderSlot}
-               renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-@@ -768,7 +800,7 @@ function FlatList({
+@@ -768,7 +797,7 @@ function FlatList({
                drag={{
                  start: () => {
                    dropCommitted.current = false
@@ -1653,7 +1611,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
                  },
                  active,
                  marker: active && drag.over?.id === node.id ? drag.over.half : null,
-@@ -792,7 +824,7 @@ function FlatList({
+@@ -792,7 +821,7 @@ function FlatList({
            )
          })}
        </AnimatedRows>
@@ -1662,7 +1620,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    )
  }
  
-@@ -807,9 +839,6 @@ interface RemoteSearchState {
+@@ -807,9 +836,6 @@ interface RemoteSearchState {
    complete: boolean
  }
  
@@ -1672,7 +1630,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
  /** Flat search body: local metadata matches plus the current Host result page. */
  function SearchResults({
    useSessions,
-@@ -822,7 +851,7 @@ function SearchResults({
+@@ -822,7 +848,7 @@ function SearchResults({
    query,
    remote,
    resultLimit,
@@ -1681,7 +1639,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    usePanelInfo,
    useSessionAccess,
    renderSlot,
-@@ -834,14 +863,14 @@ function SearchResults({
+@@ -834,14 +860,14 @@ function SearchResults({
    workspaces: readonly WorkspaceView[]
    archivedSessionIds: readonly SessionNode['id'][]
    /** Search matches follow the archived filter selected for the list. */
@@ -1698,7 +1656,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
  }) {
    const panelActive = usePanelInfo(info => info.activePanelId !== null)
    const list = useSessions(s => s)
-@@ -883,6 +912,7 @@ function SearchResults({
+@@ -883,6 +909,7 @@ function SearchResults({
      : currentRowSessionId(list)
    const more = useRef<HTMLButtonElement>(null)
    const moreShown = !loading && results.hasMore
@@ -1706,12 +1664,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    // Scrolling the list area to its bottom reveals the next page. Only a scroll counts, so More that shows on a short
    // first page waits for an activation. Focusing More scrolls it just into view, which can reach the bottom, so no
    // scroll loads a page while More has focus; its activation does.
-@@ -960,10 +990,12 @@ export function WorkspaceBrowser({
-   actions,
-   startSession,
-   open,
-+  preload,
-   requestSessionRename,
+@@ -964,6 +991,7 @@ export function WorkspaceBrowser({
    notifyArchivedNotOpenable,
    useWorkspaceActionRequest, settleWorkspaceAction,
    deleteWorkspace,
@@ -1719,7 +1672,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    insertWorkspaceBefore,
    unarchiveSession,
    createWorkspace,
-@@ -981,8 +1013,11 @@ export function WorkspaceBrowser({
+@@ -981,8 +1009,11 @@ export function WorkspaceBrowser({
    closeAddWorkspace,
    setDirectoryBusy,
    renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
@@ -1732,7 +1685,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    const home = useHostInfo(info => info.home)
    const searchRetryMs = useSearchRetryMs(ms => ms)
    const searchRetryMaxMs = useSearchRetryMaxMs(ms => ms)
-@@ -1007,19 +1042,9 @@ export function WorkspaceBrowser({
+@@ -1007,19 +1038,9 @@ export function WorkspaceBrowser({
    const workspaceStreamState = useWorkspaces(state => state.state)
    const archivedSessionIds = useWorkspaces(state => state.archivedSessionIds)
    const pinnedSessionIds = useWorkspaces(state => state.pinnedSessionIds)
@@ -1752,7 +1705,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    // Archived sessions are not openable: the row stays visible under the
    // filter but a click explains instead of navigating.
    const guardedOpen = useCallback((sessionId: SessionId): void => {
-@@ -1029,106 +1054,23 @@ export function WorkspaceBrowser({
+@@ -1029,106 +1050,23 @@ export function WorkspaceBrowser({
      }
      open(sessionId)
    }, [archivedSessionIds, notifyArchivedNotOpenable, open])
@@ -1875,7 +1828,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    // The query outlives the tree and the input (both wide-only) so collapsing
    // does not silently drop an in-progress filter.
    const [query, setQuery] = useState('')
-@@ -1151,6 +1093,22 @@ export function WorkspaceBrowser({
+@@ -1151,6 +1089,22 @@ export function WorkspaceBrowser({
    }, [wide])
    const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
    const normalizedQuery = sanitizeSearchQuery(query).trim()
@@ -1898,7 +1851,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
      query: '',
      status: 'idle',
-@@ -1163,8 +1121,16 @@ export function WorkspaceBrowser({
+@@ -1163,8 +1117,16 @@ export function WorkspaceBrowser({
    // The list area is this section's own vertical scroller; the sidebar hands wheel
    // scrolling over its viewport to it once the navigation has moved away.
    const { bindScrollerRef } = useSectionScroller()
@@ -1917,7 +1870,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    }, [])
    // Section-header ＋ opens the picker menu (same popover in wide and rail
    // states; the menu anchors on this button).
-@@ -1186,9 +1152,6 @@ export function WorkspaceBrowser({
+@@ -1186,9 +1148,6 @@ export function WorkspaceBrowser({
      changeSearchExpanded(false)
      open(sessionId)
    }, [archivedSessionIds, changeSearchExpanded, notifyArchivedNotOpenable, open])
@@ -1927,7 +1880,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    useEffect(() => {
      if (normalizedQuery !== '') setRevealSessionId(undefined)
    }, [normalizedQuery])
-@@ -1202,24 +1165,28 @@ export function WorkspaceBrowser({
+@@ -1202,24 +1161,28 @@ export function WorkspaceBrowser({
    useEffect(() => {
      if (shortcutState.searchRequest === 0) return
      closeAddWorkspace()
@@ -1961,7 +1914,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
        searchInput.current?.blur()
        if (normalizedQuery !== '') return
        changeSearchExpanded(false)
-@@ -1228,7 +1195,6 @@ export function WorkspaceBrowser({
+@@ -1228,7 +1191,6 @@ export function WorkspaceBrowser({
      return () => { document.removeEventListener('click', onClick, true) }
    }, [normalizedQuery, wide, searchExpanded, changeSearchExpanded])
  
@@ -1969,7 +1922,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    // The Host filters archived Sessions when the search starts, so a changed archive set searches again unless
    // archived Sessions are included either way.
    const searchedArchive = archivedSearch === 'include' ? undefined : archivedSessionIds
-@@ -1241,8 +1207,8 @@ export function WorkspaceBrowser({
+@@ -1241,8 +1203,8 @@ export function WorkspaceBrowser({
    }>({ scope, limit: searchResultLimit })
    if (page.scope !== scope) setPage({ scope, limit: searchResultLimit })
    const { before } = page
@@ -1980,7 +1933,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
      setPage({ scope, limit: page.limit + searchResultLimit, before: fetch ? remoteSearch.items : before })
    }, [scope, page.limit, searchResultLimit, before, remoteSearch])
    useEffect(() => {
-@@ -1325,9 +1291,6 @@ export function WorkspaceBrowser({
+@@ -1325,9 +1287,6 @@ export function WorkspaceBrowser({
        console.warn('session unarchive rejected:', reason)
      })
    }, [unarchiveSession])
@@ -1990,7 +1943,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
    const renderDirectoryFlow = useCallback(
      (owner: DirectoryFlowOwnerProps) => renderSlot('sidebar.workspaces.directoryFlow', owner),
      [renderSlot],
-@@ -1337,235 +1300,260 @@ export function WorkspaceBrowser({
+@@ -1337,235 +1296,260 @@ export function WorkspaceBrowser({
      startSession(workspaceId, { clearPreviousDraft: false })
    }, [closeAddWorkspace, startSession])
    const closePicker = useCallback((): void => { closeAddWorkspace() }, [closeAddWorkspace])
@@ -2100,7 +2053,7 @@ index e735db8625f75157385a6e8b04e139996a197ff6..27d17b8d6b31ebdbf6f9a0cfe9797ffa
 +  }, [layout])
 +  const listProps = ({ view, revealSessionId }: BrowseSection) => ({
 +    list, classes, useSessionAccess, usePanelInfo, workspaceReady, animationResetKey, open: guardedOpen,
-+    preload, onSessionRenameRequest: requestSessionRename, renderSlot, renderFactorySlot, useContextMenu,
++    onSessionRenameRequest: requestSessionRename, renderSlot, renderFactorySlot, useContextMenu,
 +    useContextMenuOpener, setSessionOrder: view.saveSessionOrder, revealSessionId,
 +    onSessionRevealed: acknowledgeSessionReveal, rowState: view.rowState,
 +    onLeaveArchivedOnly: view.leaveArchivedOnly, home, t,
@@ -3070,16 +3023,16 @@ index fb423fdffba9dc6f9c37206500426b4d8f642934..85b8e10eb37953cd5088e5ee524b62b0
   * @param path - Workspace directory.
   * @param parents - registered Workspace directory paths.
   * @returns the owning parent path, or undefined when no parent contains the Workspace.
-diff --git a/packages/client/ui-workspace/src/index.ts b/packages/client/ui-workspace/src/index.ts
-index 741ecb22c1931719309560e6fc884c5499b0133e..f7378293ed29c654ffdc28cd87a5eefee3303f0a 100644
---- a/packages/client/ui-workspace/src/index.ts
-+++ b/packages/client/ui-workspace/src/index.ts
-@@ -12,7 +12,7 @@ export type Config = WorkspaceNavigationConfig
+diff --git a/packages/client/ui-workspace/src/types.ts b/packages/client/ui-workspace/src/types.ts
+index 9912156f3bab0454045753e3ad17613c02428a60..da3e1852048544330db0e28a896d6812b7f78f90 100644
+--- a/packages/client/ui-workspace/src/types.ts
++++ b/packages/client/ui-workspace/src/types.ts
+@@ -3,7 +3,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
  
- /** Live Workspace navigation preferences projected to the browser. */
- export const Config = z.object({
--  recentViewLimit: z.natural().default(10).volatile(),
-+  recentViewLimit: z.natural().default(15).volatile(),
-   searchRetryMs: z.natural().min(100).max(60_000).default(2_000).volatile(),
-   searchRetryMaxMs: z.natural().min(100).max(300_000).default(30_000).volatile(),
- })
+ /** Live Workspace navigation preferences; the browser receives every field through its synced Config. */
+ export interface WorkspaceNavigationConfig {
+-  /** Recently viewed Sessions needing no attention kept loaded besides the main-view Session. */
++  /** Recently viewed Sessions kept loaded besides the main-view Session. */
+   recentViewLimit: Volatile<number>
+   /** Initial pause in milliseconds before repeating an incomplete search; later pauses double up to `searchRetryMaxMs`. */
+   searchRetryMs: Volatile<number>

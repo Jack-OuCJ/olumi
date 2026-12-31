@@ -6782,7 +6782,7 @@ index a23d2192ba7b45dc7bf3eadbbec7b83626fb5317..cab50224a89c956877e74f1636e0071f
  
      const composer = view.container.querySelector<HTMLDivElement>('[data-composer-input]')!
 diff --git a/packages/client/ui-conversation/tests/config.host.spec.ts b/packages/client/ui-conversation/tests/config.host.spec.ts
-index defca7e3ae2d0c674093c28537c801d4fa6e5a5c..7f2109a8af110f8f8bf65c39b147c80a33c03528 100644
+index defca7e3ae2d0c674093c28537c801d4fa6e5a5c..31da96dbe5d3505daeb6415d386dba582886b5e2 100644
 --- a/packages/client/ui-conversation/tests/config.host.spec.ts
 +++ b/packages/client/ui-conversation/tests/config.host.spec.ts
 @@ -21,10 +21,10 @@ describe('ui-conversation host', () => {
@@ -6790,11 +6790,11 @@ index defca7e3ae2d0c674093c28537c801d4fa6e5a5c..7f2109a8af110f8f8bf65c39b147c80a
      const { fiber } = configuration
      expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
 -      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, maxConcurrentFileUploads: 2,
-+      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, detachedViewLimit: 5, maxConcurrentFileUploads: 2,
++      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, detachedViewLimit: 10, maxConcurrentFileUploads: 2,
      })
      await configuration.update({ busyEnter: 'steer' })
 -    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', maxConcurrentFileUploads: 2 })
-+    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', detachedViewLimit: 5, maxConcurrentFileUploads: 2 })
++    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', detachedViewLimit: 10, maxConcurrentFileUploads: 2 })
      await expect(configuration.update({ busyEnter: 'invalid' })).rejects.toThrow()
      await fiber.dispose()
    })
@@ -8077,7 +8077,7 @@ index 5247a8dce06f1ac3b6d7aa5069c8791e7eb527f3..9312627e2217f5f3639f4ed6e40335a6
        await runtime.dispose()
      }
 diff --git a/packages/client/ui-workspace/tests/apply.client.spec.ts b/packages/client/ui-workspace/tests/apply.client.spec.ts
-index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2d3827b04 100644
+index 776da4d970ee9dd9766e4775831b6744678877df..becec05055c292094ac98f0892eb3d8df5475fc0 100644
 --- a/packages/client/ui-workspace/tests/apply.client.spec.ts
 +++ b/packages/client/ui-workspace/tests/apply.client.spec.ts
 @@ -6,6 +6,7 @@ import type {
@@ -8162,121 +8162,27 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
      setEnvironments: (snapshot: readonly EnvironmentView[]): void => { environmentSnapshot = snapshot },
      setUnavailable: (paths: ReadonlySet<string>): void => { unavailableSnapshot = paths },
    }
-@@ -270,6 +277,113 @@ describe('ui-workspace apply', () => {
+@@ -270,6 +277,19 @@ describe('ui-workspace apply', () => {
      ])
    })
  
-+  it('holds only the last sustained hover, handing off history after the main view retains it', async () => {
-+    const b = await bench()
-+    onTestFinished(() => b.ctx.fiber.dispose())
-+    b.setSessions(sessionState([summary('one', 1), summary('two', 2)]))
-+    b.history.set({ openState: 'cold', subagent: null })
-+    declare(b.slots, 'sidebar.workspaces')
-+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
-+    await fiber.await()
-+    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
-+    vi.useFakeTimers()
-+    try {
-+      const leave = browser.preload(sid('one'))
-+      vi.advanceTimersByTime(100)
-+      leave()
-+      vi.advanceTimersByTime(400)
-+      expect(b.retain).not.toHaveBeenCalled()
-+      const stale = browser.preload(sid('one'))
-+      vi.advanceTimersByTime(400)
-+      expect(b.retain).toHaveBeenCalledWith('one', { source: 'sessionPreload', activate: false })
-+      const first = b.retain.mock.results[0]!.value as { release: () => void }
-+      const stop = browser.preload(sid('two'))
-+      expect(first.release).toHaveBeenCalledOnce()
-+      stale()
-+      vi.advanceTimersByTime(400)
-+      expect(b.retain).toHaveBeenCalledTimes(2)
-+      expect(b.selectPanel).not.toHaveBeenCalled()
-+      expect(b.status.mark).not.toHaveBeenCalled()
-+      const second = b.retain.mock.results[1]!.value as { release: () => void }
-+      browser.open(sid('two'))
-+      expect(b.retain).toHaveBeenLastCalledWith('two', { source: 'mainView', facets: { conversation: true } })
-+      expect(b.retain.mock.invocationCallOrder.at(-1)).toBeLessThan(vi.mocked(second.release).mock.invocationCallOrder[0]!)
-+      expect(second.release).toHaveBeenCalledOnce()
-+      stop()
-+      browser.preload(sid('one'))
-+      vi.advanceTimersByTime(400)
-+      const last = b.retain.mock.results.at(-1)!.value as { release: () => void }
-+      await fiber.dispose()
-+      expect(last.release).toHaveBeenCalledOnce()
-+    } finally { vi.useRealTimers() }
-+  })
-+
-+  it('expires a stationary hover and skips warm, archived, missing and migrating Sessions', async () => {
-+    const b = await bench()
-+    onTestFinished(() => b.ctx.fiber.dispose())
-+    b.setSessions(sessionState([summary('one', 1), summary('archived', 2), { ...summary('old', 3), formatStatus: 'migration-required' }]))
-+    b.setWorkspaces(workspaceState([], [sid('archived')]))
-+    declare(b.slots, 'sidebar.workspaces')
-+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
-+    await fiber.await()
-+    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
-+    vi.useFakeTimers()
-+    try {
-+      for (const id of ['one', 'archived', 'old', 'absent']) {
-+        browser.preload(sid(id))
-+        vi.advanceTimersByTime(400)
-+      }
-+      expect(b.retain).not.toHaveBeenCalled()
-+      b.history.set({ openState: 'cold', subagent: null })
-+      browser.preload(sid('one'))
-+      vi.advanceTimersByTime(400)
-+      const held = b.retain.mock.results[0]!.value as { release: () => void }
-+      expect(held.release).not.toHaveBeenCalled()
-+      vi.advanceTimersByTime(15_000)
-+      expect(held.release).toHaveBeenCalledOnce()
-+    } finally { vi.useRealTimers() }
-+  })
-+
-+  it('releases rejected and superseded preloads without preventing a subsequent open', async () => {
++  it('exposes no hover preload and retains history only when opened', async () => {
 +    const b = await bench()
 +    onTestFinished(() => b.ctx.fiber.dispose())
 +    b.setSessions(sessionState([summary('one', 1)]))
-+    b.history.set({ openState: 'cold', subagent: null })
 +    declare(b.slots, 'sidebar.workspaces')
 +    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
 +    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
-+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-+    vi.useFakeTimers()
-+    try {
-+      const id = sid('one')
-+      b.retain.mockImplementationOnce(() => { throw new Error('removed') })
-+      browser.preload(id)
-+      vi.advanceTimersByTime(180)
-+      expect(warning).toHaveBeenCalledOnce()
-+      const retain = b.retain.getMockImplementation()!
-+      const leave = browser.preload(id)
-+      b.retain.mockImplementationOnce((target) => {
-+        const reference = retain(target)
-+        leave()
-+        return reference
-+      })
-+      vi.advanceTimersByTime(180)
-+      const superseded = b.retain.mock.results.at(-1)!.value as { release: () => void }
-+      expect(superseded.release).toHaveBeenCalledOnce()
-+      browser.preload(id)
-+      vi.advanceTimersByTime(180)
-+      b.history.set({ openState: 'error', subagent: null })
-+      await Promise.resolve()
-+      const failed = b.retain.mock.results.at(-1)!.value as { release: () => void }
-+      expect(failed.release).toHaveBeenCalledOnce()
-+      browser.open(id)
-+      expect(b.retain).toHaveBeenLastCalledWith(id, { source: 'mainView', facets: { conversation: true } })
-+    } finally {
-+      vi.useRealTimers()
-+      warning.mockRestore()
-+    }
++    expect(browser).not.toHaveProperty('preload')
++    expect(b.retain).not.toHaveBeenCalled()
++    browser.open(sid('one'))
++    expect(b.retain).toHaveBeenCalledExactlyOnceWith('one', { source: 'mainView', facets: { conversation: true } })
 +  })
 +
    it('publishes the Workspace access Hook over the remoteAccess service', async () => {
      const b = await bench()
      onTestFinished(() => b.ctx.fiber.dispose())
-@@ -286,6 +400,169 @@ describe('ui-workspace apply', () => {
+@@ -286,6 +306,169 @@ describe('ui-workspace apply', () => {
      expect(b.whenResourceAccess).toHaveBeenCalledWith('workspace', 'w1', 'workspace/follow', guarded)
    })
  
@@ -8446,7 +8352,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
    it('hangs Workspace-guarded effects on the calling plugin, so they leave when it unloads', async () => {
      const b = await bench('static')
      onTestFinished(() => b.ctx.fiber.dispose())
-@@ -336,10 +613,46 @@ describe('ui-workspace apply', () => {
+@@ -336,10 +519,46 @@ describe('ui-workspace apply', () => {
      expect(after.slots.entries('shell.overlay')).toHaveLength(4)
    })
  
@@ -8493,7 +8399,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
      // The menu list binds the row's open state into every entry's hook; the
      // hover-button list carries no common face.
      expect(b.slots.spec(MENU_ITEM)).toEqual({
-@@ -374,10 +687,10 @@ describe('ui-workspace apply', () => {
+@@ -374,10 +593,10 @@ describe('ui-workspace apply', () => {
        'readingFailed',
        'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
        'defaultWorkspaceFailed', 'shortcutForkFailed', 'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
@@ -8506,7 +8412,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
        expect(registration.store).toBe(['archived', 'stoppedAndArchived', 'workspaceSessionsArchived'].includes(String(registration.options.key)) ? browser.store : undefined)
      }
      for (const registration of [...b.slots.entries(MENU_ITEM), ...b.slots.entries(ROW_ACTION), ...b.slots.entries('shell.overlay')]) {
-@@ -657,6 +970,29 @@ describe('ui-workspace apply', () => {
+@@ -657,6 +876,29 @@ describe('ui-workspace apply', () => {
      }
    })
  
@@ -8536,7 +8442,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
    it('the notice share takes the notice down, undoes an archive, and shows the archived rows', async () => {
      const b = await bench()
      declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
-@@ -1018,6 +1354,22 @@ describe('ui-workspace apply', () => {
+@@ -1018,6 +1260,22 @@ describe('ui-workspace apply', () => {
      expect(b.slots.spec('workspace.picker.directoryFlow')).toBeUndefined()
    })
  
@@ -8549,7 +8455,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
 +      throw error
 +    })
 +    declare(b.slots, 'sidebar.workspaces')
-+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 15 })).await()
++    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
 +    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
 +    const stream = browser.searchSessions({ query: 'match' }, new AbortController().signal)[Symbol.asyncIterator]()
 +    await expect(stream.next()).resolves.toMatchObject({ done: false, value: { type: 'matches', items: [item] } })
@@ -8559,7 +8465,7 @@ index 776da4d970ee9dd9766e4775831b6744678877df..4b74dc1cfa182bb9c47ee756c520e3c2
    it('unregisters every entry on teardown', async () => {
      const b = await bench()
      declare(b.slots, 'sidebar.workspaces', 'conversation.hero.workspace', 'conversation.empty.workspace', 'shell.overlay')
-@@ -1155,6 +1507,180 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
+@@ -1155,6 +1413,180 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
    expect(pending.source.getSnapshot()).toEqual([])
  })
  
@@ -8811,39 +8717,175 @@ index ee8721fbc188d925da24121226416a74001fa9b4..54f365354cb36d9ad8cbf620a24991cf
  
    it('gives a button of the action list the form of the header\'s own buttons', () => {
 diff --git a/packages/client/ui-workspace/tests/config.host.spec.ts b/packages/client/ui-workspace/tests/config.host.spec.ts
-index d53641d91f576f292e4e3ff55ccdf8a250d05f9a..b89906cf437294a9fe30cb1330059e8580afaf4a 100644
+index d53641d91f576f292e4e3ff55ccdf8a250d05f9a..bde03e09653c1761846e274e10dd586d1f7b7ae4 100644
 --- a/packages/client/ui-workspace/tests/config.host.spec.ts
 +++ b/packages/client/ui-workspace/tests/config.host.spec.ts
-@@ -3,8 +3,11 @@ import { describe, expect, it, onTestFinished } from 'vitest'
- import { apply, Config } from '../src/index.ts'
+@@ -4,7 +4,10 @@ import { apply, Config } from '../src/index.ts'
  
  describe('ui-workspace host', () => {
--  it('keeps ten recent views by default and rejects a negative or fractional limit', () => {
+   it('keeps ten recent views by default and rejects a negative or fractional limit', () => {
 -    expect(Config({}).recentViewLimit?.get()).toBe(10)
-+  it('keeps fifteen recent views by default and rejects a negative or fractional limit', () => {
 +    const config = Config({})
-+    expect(config.recentViewLimit?.get()).toBe(15)
++    expect(config.recentViewLimit?.get()).toBe(10)
 +    expect(config.searchRetryMs?.get()).toBe(2_000)
 +    expect(config.searchRetryMaxMs?.get()).toBe(30_000)
      expect(Config({ recentViewLimit: 3 }).recentViewLimit?.get()).toBe(3)
      expect(Config({ recentViewLimit: 0 }).recentViewLimit?.get()).toBe(0)
      expect(() => Config({ recentViewLimit: -1 })).toThrow()
+diff --git a/packages/client/ui-workspace/tests/recent-views.client.spec.ts b/packages/client/ui-workspace/tests/recent-views.client.spec.ts
+index 88223058cab53a753f15752e8bb77d2fdb817b8f..6668bc0a6e9808bddf85e103d939d3d04d5cc797 100644
+--- a/packages/client/ui-workspace/tests/recent-views.client.spec.ts
++++ b/packages/client/ui-workspace/tests/recent-views.client.spec.ts
+@@ -4,8 +4,6 @@ import type {
+   ISessions, SessionListState, SessionReference, SessionSummary,
+ } from '@deepseek-ai/dsh-api-session-controller/client'
+ import type { IWorkspaces, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+-import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
+-import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import { RecentSessionViews } from '../src/client/recent-views.ts'
+@@ -42,9 +40,8 @@ function bench(ids: readonly SessionId[], limit = 10) {
+   const subagentAddress = vi.fn<ISessions['subagentAddress']>(() => undefined)
+   const sessions: Pick<ISessions, 'list' | 'retain' | 'subagentAddress'> = { list, retain, subagentAddress }
+   const workspaceController: Pick<IWorkspaces, 'list'> = { list: workspaces }
+-  const status = createSnapshotStore<SessionStatusSnapshot>(new Map())
+   const recentViewLimit = createSnapshotStore<number | undefined>(limit)
+-  const recent = new RecentSessionViews(sessions, workspaceController, status, recentViewLimit)
++  const recent = new RecentSessionViews(sessions, workspaceController, recentViewLimit)
+   const stop = recent.start()
+   const update = (id: SessionId, patch: Partial<SessionSummary>): void => {
+     const state = list.getSnapshot()
+@@ -52,18 +49,13 @@ function bench(ids: readonly SessionId[], limit = 10) {
+   }
+   const retained = (): SessionId[] => [...held].filter(([, count]) => count > 0).map(([id]) => id)
+   const setOnRetain = (hook: () => void): void => { onRetain = hook }
+-  const setStatus = (id: SessionId, patch: Partial<SessionStatus>): void => {
+-    const next = new Map(status.getSnapshot())
+-    next.set(id, { running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: false, ...patch })
+-    status.set(next)
+-  }
+   /** Show each Session in the main view in turn, then show `last`. */
+   const visit = (ids: readonly SessionId[], last?: SessionId): void => {
+     for (const id of ids) recent.show(id)
+     recent.show(last)
+   }
+   return {
+-    recent, stop, list, workspaces, retain, subagentAddress, update, retained, setOnRetain, setStatus, visit,
++    recent, stop, list, workspaces, retain, subagentAddress, update, retained, setOnRetain, visit,
+     recentViewLimit,
+   }
+ }
+@@ -92,20 +84,20 @@ describe('recently viewed Sessions', () => {
+     expect(b.retain).toHaveBeenCalledExactlyOnceWith(address, { source: 'recentViews' })
+   })
+ 
+-  it('keeps ten idle Sessions beyond any running ones and evicts the least recently left idle Session', () => {
++  it('keeps the last ten visits regardless of pins or running state, refreshing a revisited Session', () => {
+     const ids = Array.from({ length: 13 }, (_, index) => sid(`s${index}`))
+     const b = bench(ids)
+     b.update(sid('s0'), { running: true })
+-    b.setStatus(sid('s1'), { running: true })
+-    b.visit(ids.slice(0, 12))
+-    expect(b.retained()).toHaveLength(12)
+-    b.visit([sid('s12')])
+-    expect(b.retained()).toHaveLength(12)
+-    expect(b.retained()).toEqual(expect.arrayContaining([sid('s0'), sid('s1')]))
+-    expect(b.retained()).not.toContain(sid('s2'))
+-    b.update(sid('s0'), { running: false })
+-    expect(b.retained()).toHaveLength(11)
+-    expect(b.retained()).not.toContain(sid('s0'))
++    b.workspaces.set({ ...b.workspaces.getSnapshot(), pinnedSessionIds: [sid('s1')] })
++    b.visit(ids.slice(0, 11), sid('s11'))
++    expect(b.retained()).toEqual(ids.slice(1, 11))
++    b.recent.show(sid('s2'))
++    b.recent.show(sid('s12'))
++    expect(b.retained()).toEqual(ids.slice(2, 12))
++    b.recent.show(undefined)
++    expect(b.retained()).toHaveLength(10)
++    expect(b.retained()).toContain(sid('s2'))
++    expect(b.retained()).not.toContain(sid('s3'))
+   })
+ 
+   it('does not bring an evicted Session back when room frees up', () => {
+@@ -130,21 +122,14 @@ describe('recently viewed Sessions', () => {
+     expect(b.retained()).not.toContain(sid('m3'))
+   })
+ 
+-  it('keeps a Session the main view retains out of the count before it is shown', () => {
+-    const ids = Array.from({ length: 13 }, (_, index) => sid(`n${index}`))
++  it('does not evict another Session when the incoming main reference appears before show()', () => {
++    const ids = Array.from({ length: 11 }, (_, index) => sid(`n${index}`))
+     const b = bench(ids)
+-    b.setStatus(sid('n0'), { completionUnread: true })
+-    b.visit(ids.slice(0, 11), sid('n11'))
+-    expect(b.retained()).toHaveLength(11)
+-    // Retaining n0 for the main view publishes the list; the status then stops protecting it before show().
++    b.visit(ids.slice(0, 10), sid('n10'))
+     b.update(sid('n0'), { retainedBy: { mainView: 1 } })
+-    b.setStatus(sid('n0'), { completionUnread: false })
+-    expect(b.retained()).toHaveLength(11)
+-    expect(b.retained()).toContain(sid('n1'))
+-    // Showing n0 moves n11 into the recent views; only that one extra Session evicts the oldest.
++    expect(b.retained()).toEqual(ids.slice(0, 10))
+     b.recent.show(sid('n0'))
+-    expect(b.retained()).toEqual(expect.arrayContaining(ids.slice(2, 12)))
+-    expect(b.retained()).toHaveLength(10)
++    expect(b.retained()).toEqual(ids.slice(1))
+   })
+ 
+   it('retains before releasing and reports a failed retention without retrying it', () => {
+@@ -166,31 +151,6 @@ describe('recently viewed Sessions', () => {
+     warn.mockRestore()
+   })
+ 
+-  it('neither counts nor evicts Sessions awaiting the user or holding an unread completion until they are read', () => {
+-    const ids = Array.from({ length: 13 }, (_, index) => sid(`u${index}`))
+-    const b = bench(ids)
+-    b.setStatus(sid('u0'), { pendingInteraction: { key: 'question:1', kind: 'question', sessionId: sid('u0') } as SessionPendingInteraction })
+-    b.setStatus(sid('u1'), { completionUnread: true })
+-    b.setStatus(sid('u2'), { completionUnread: true, completionFailed: true })
+-    b.visit(ids)
+-    expect(b.retained()).toHaveLength(13)
+-    b.setStatus(sid('u1'), { completionUnread: false })
+-    expect(b.retained()).toHaveLength(12)
+-    expect(b.retained()).not.toContain(sid('u1'))
+-    expect(b.retained()).toEqual(expect.arrayContaining([sid('u0'), sid('u2')]))
+-  })
+-
+-  it('evicts pinned Sessions only after every unpinned Session needing no attention', () => {
+-    const ids = Array.from({ length: 12 }, (_, index) => sid(`p${index}`))
+-    const b = bench(ids)
+-    b.workspaces.set({ ...b.workspaces.getSnapshot(), pinnedSessionIds: [sid('p0'), sid('p1')] })
+-    b.visit(ids)
+-    expect(b.retained()).toHaveLength(10)
+-    expect(b.retained()).toEqual(expect.arrayContaining([sid('p0'), sid('p1')]))
+-    expect(b.retained()).not.toContain(sid('p2'))
+-    expect(b.retained()).not.toContain(sid('p3'))
+-  })
+-
+   it('drops removed and archived Sessions and releases everything when stopped, even during retention', () => {
+     const b = bench([sid('a'), sid('b'), sid('c'), sid('d')])
+     b.visit([sid('a'), sid('b'), sid('c')])
+@@ -222,12 +182,12 @@ describe('recent view configuration', () => {
+     expect(b.retained()).toEqual([sid('l2')])
+   })
+ 
+-  it('keeps every counted Session while the Host sends no limit', () => {
++  it('uses the default ten while the Host sends no limit', () => {
+     const ids = Array.from({ length: 12 }, (_, index) => sid(`n${index}`))
+     const b = bench(ids)
+     b.recentViewLimit.set(undefined)
+     b.visit(ids.slice(0, 11), sid('n11'))
+-    expect(b.retained()).toHaveLength(11)
++    expect(b.retained()).toEqual(ids.slice(1, 11))
+     b.recentViewLimit.set(3)
+     expect(b.retained()).toHaveLength(3)
+   })
 diff --git a/packages/client/ui-workspace/tests/rows.client.spec.tsx b/packages/client/ui-workspace/tests/rows.client.spec.tsx
-index 432170f3a5a21629ce694fa3bbd9df5bc5f4b33b..15e187cbfb3c5198e80ba988390bc5b518b8c9ec 100644
+index 432170f3a5a21629ce694fa3bbd9df5bc5f4b33b..957b65f79f13f82a9623d4db139dc8a6cfb57a59 100644
 --- a/packages/client/ui-workspace/tests/rows.client.spec.tsx
 +++ b/packages/client/ui-workspace/tests/rows.client.spec.tsx
-@@ -55,9 +55,9 @@ function realDoubleClick(el: Element): void {
- 
- function SessionNodeItem({ renderSlot = renderNoRowEntries, onRenameRequest = () => {}, renderFactorySlot = renderMenuButton,
-   useContextMenuOpener = select => select(null), useSessionAccess = allowAllAccess.useSessionAccess, ...props }: Omit<
--    SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'
-+    SessionNodeItemProps, 'preload' | 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'
-   > & Partial<Pick<SessionNodeItemProps, 'renderSlot' | 'onRenameRequest' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useSessionAccess' | 'useContextMenu'>>) {
--  return <SessionNodeItemComponent {...props} renderSlot={renderSlot} onRenameRequest={onRenameRequest}
-+  return <SessionNodeItemComponent preload={() => () => {}} {...props} renderSlot={renderSlot} onRenameRequest={onRenameRequest}
-     useContextMenu={props.useContextMenu ?? contextMenuHook()} renderFactorySlot={renderFactorySlot}
-     useContextMenuOpener={useContextMenuOpener} useSessionAccess={useSessionAccess} />
- }
 @@ -76,9 +76,9 @@ function SearchResultItem({ renderSlot = renderNoRowEntries, now = 0, result, ..
  function ProjectRowItem({
    useWorkspaceAccess = allowAllAccess.useWorkspaceAccess,
@@ -9174,7 +9216,7 @@ index fae2d87f433e9a8e3eddbe08b998d581e627bf86..5e1808044d6650c14cad18712f5fb3b7
  })
  
 diff --git a/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx b/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
-index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270beef205f 100644
+index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..7c450fac803c3fdab34868136aa73797a6050b6a 100644
 --- a/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
 +++ b/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
 @@ -1,25 +1,33 @@
@@ -9243,13 +9285,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      ...responsiveHooks(), ...themeHooks(),
      useResource,
      useWorkspaces: hook(workspaceState([])),
-@@ -169,11 +177,13 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
-     actions: store.actions,
-     startSession: vi.fn(),
-     open: vi.fn(),
-+    preload: vi.fn(() => () => {}),
-     searchSessions: vi.fn(() => searchStream()),
-     searchResultLimit: 20,
+@@ -174,6 +182,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
      useSectionScroller: () => SECTION_SCROLLER,
      notifyArchivedNotOpenable: vi.fn(),
      deleteWorkspace: vi.fn(async () => {}),
@@ -9257,7 +9293,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      unarchiveSession: vi.fn(async () => {}),
      insertWorkspaceBefore: vi.fn(async () => {}),
      createWorkspace: vi.fn(async () => workspace('created', [])),
-@@ -187,8 +197,12 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
+@@ -187,8 +196,12 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
      t,
      ...overrides,
    }
@@ -9271,7 +9307,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      act(() => { request.set({ action: 'delete', workspaceId, displayTitle }) })
    } }
  }
-@@ -196,10 +210,711 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
+@@ -196,10 +209,711 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
  /** Re-render with (possibly) changed props — WorkspaceBrowser has no side channel. */
  function rerender(b: ReturnType<typeof mount>, overrides: Partial<WorkspaceBrowserProps>) {
    Object.assign(b.props, overrides)
@@ -9983,56 +10019,42 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    it.each(['workspace', 'flat', 'ungrouped'] as const)('passes the standard menu factory through the %s list', (mode) => {
      const preferences = createWorkspaceViewStore().create()
      preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
-@@ -403,6 +1118,48 @@ describe('WorkspaceBrowser', () => {
+@@ -403,6 +1117,34 @@ describe('WorkspaceBrowser', () => {
      }
    })
  
-+  it.each(['workspace', 'flat'] as const)('preloads a %s row only once per mouse hover without selecting or scrolling', (mode) => {
++  it.each(['workspace', 'flat'] as const)('opens a %s Session on click, not on sustained hover', (mode) => {
++    const preferences = createWorkspaceViewStore().create()
++    preferences.actions.setGroupBy(mode)
++    preferences.actions.setGroupExpanded('alpha', true)
++    localStorage.setItem('dsh.workspace.view.v5', JSON.stringify(preferences.getSnapshot()))
++    const { props } = mount({
++      useSessions: hook(sessionState([summary('active', 2), summary('unread', 1)], { main: sid('active') })),
++      useWorkspaces: hook(workspaceState([workspace('alpha', ['active', 'unread'])])),
++    })
++    const row = screen.getByText('unread').closest('[role="treeitem"]')!
 +    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(hover: hover)' }))
++    vi.useFakeTimers()
 +    try {
-+      const preferences = createWorkspaceViewStore().create()
-+      preferences.actions.setGroupBy(mode)
-+      preferences.actions.setGroupExpanded('alpha', true)
-+      localStorage.setItem('dsh.workspace.view.v5', JSON.stringify(preferences.getSnapshot()))
-+      const release = vi.fn()
-+      const preload = vi.fn(() => release)
-+      const { view, props } = mount({
-+        useSessions: hook(sessionState([summary('active', 2), summary('unread', 1), summary('viewer', 3)], { main: sid('active') })),
-+        useWorkspaces: hook(workspaceState([workspace('alpha', ['active', 'unread', 'viewer'])])),
-+        useSessionAccess: (id, action) => id !== 'viewer' || action !== 'session/activate',
-+        preload,
-+      })
-+      const row = screen.getByText('unread').closest('[role="treeitem"]')!
-+      const enter = (element: Element, pointerType: string) => {
-+        const event = createEvent.pointerOver(element)
-+        Object.defineProperty(event, 'pointerType', { value: pointerType })
-+        fireEvent(element, event)
-+      }
-+      enter(screen.getByText('active'), 'mouse')
-+      enter(screen.getByText('viewer'), 'mouse')
-+      enter(row, 'touch')
-+      expect(preload).not.toHaveBeenCalled()
-+      enter(row, 'mouse')
-+      enter(row, 'mouse')
-+      expect(preload.mock.calls).toEqual([['unread']])
++      const event = createEvent.pointerOver(row)
++      Object.defineProperty(event, 'pointerType', { value: 'mouse' })
++      fireEvent(row, event)
++      act(() => { vi.advanceTimersByTime(500) })
 +      expect(row.getAttribute('aria-selected')).toBe('false')
 +      expect(props.open).not.toHaveBeenCalled()
 +      expect(scrollIntoView).not.toHaveBeenCalled()
-+      fireEvent.pointerLeave(row)
-+      expect(release).toHaveBeenCalledOnce()
-+      enter(row, 'mouse')
-+      fireEvent.pointerCancel(row)
-+      expect(release).toHaveBeenCalledTimes(2)
-+      enter(row, 'mouse')
-+      view.unmount()
-+      expect(release).toHaveBeenCalledTimes(3)
-+    } finally { vi.unstubAllGlobals() }
++      fireEvent.click(row)
++      expect(props.open).toHaveBeenCalledExactlyOnceWith(sid('unread'))
++    } finally {
++      vi.useRealTimers()
++      vi.unstubAllGlobals()
++    }
 +  })
 +
    it('prunes deleted Workspace view state only after the Workspace baseline is ready', async () => {
      const pending = {
        ...workspaceState([]),
-@@ -546,7 +1303,7 @@ describe('WorkspaceBrowser', () => {
+@@ -546,7 +1288,7 @@ describe('WorkspaceBrowser', () => {
        useSessions: hook(sessions),
        useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])])),
      })
@@ -10041,7 +10063,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(screen.getByText('alpha')).toBeTruthy()
      // Sessions hidden while their group is folded.
      expect(screen.queryByText('alpha-s')).toBeNull()
-@@ -572,7 +1329,7 @@ describe('WorkspaceBrowser', () => {
+@@ -572,7 +1314,7 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByRole('menuitem', { name: '手动排序' }).hasAttribute('disabled')).toBe(false)
      fireEvent.click(screen.getByRole('menuitem', { name: '按工作区' }))
      expect(b.store.getSnapshot().groupBy).toBe('workspace')
@@ -10050,7 +10072,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
  
      // Escape closes the menu without picking.
      fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-@@ -870,7 +1627,7 @@ describe('WorkspaceBrowser', () => {
+@@ -870,7 +1612,7 @@ describe('WorkspaceBrowser', () => {
      expect(screen.queryByText('session-6')).toBeNull()
      expect(screen.queryByText('session-7')).toBeNull()
  
@@ -10059,7 +10081,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(screen.getByText('session-6')).toBeTruthy()
      expect(screen.getByText('session-7')).toBeTruthy()
      expect(screen.getByRole('button', { name: '收起' })).toBeTruthy()
-@@ -880,7 +1637,7 @@ describe('WorkspaceBrowser', () => {
+@@ -880,7 +1622,7 @@ describe('WorkspaceBrowser', () => {
      fireEvent.click(screen.getByText('alpha'))
      expect(b.store.getSnapshot().groupExpansion).toEqual({ alpha: true })
      expect(screen.queryByText('session-6')).toBeNull()
@@ -10068,7 +10090,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('raises the watermark to the last attention row and keeps it after the attention ends', () => {
-@@ -901,7 +1658,7 @@ describe('WorkspaceBrowser', () => {
+@@ -901,7 +1643,7 @@ describe('WorkspaceBrowser', () => {
      expectVisible(5)
      rerender(b, { useSessionStatus: status('session-9', { running: true }) })
      expectVisible(9)
@@ -10077,7 +10099,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      rerender(b, { useSessionStatus: status('session-9', {}) })
      expectVisible(9)
  
-@@ -914,7 +1671,7 @@ describe('WorkspaceBrowser', () => {
+@@ -914,7 +1656,7 @@ describe('WorkspaceBrowser', () => {
      expectVisible(7)
      rerender(b, { useSessionStatus: status('session-8', { completionUnread: true, completionFailed: false }) })
      expectVisible(8)
@@ -10086,7 +10108,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expectVisible(12)
      fireEvent.click(screen.getByRole('button', { name: '收起' }))
      expectVisible(8)
-@@ -940,7 +1697,7 @@ describe('WorkspaceBrowser', () => {
+@@ -940,7 +1682,7 @@ describe('WorkspaceBrowser', () => {
      })
      expect(screen.getByText('session-8')).toBeTruthy()
      expect(screen.queryByText('session-9')).toBeNull()
@@ -10095,7 +10117,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('stops automatic raises at 50 rows while Show more continues past them', () => {
-@@ -969,10 +1726,10 @@ describe('WorkspaceBrowser', () => {
+@@ -969,10 +1711,10 @@ describe('WorkspaceBrowser', () => {
      rerender(b, { useSessionStatus: running('session-50', 'session-55') })
      expect(screen.getByText('session-50')).toBeTruthy()
      expect(screen.queryByText('session-51')).toBeNull()
@@ -10108,7 +10130,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(screen.getByText('session-60')).toBeTruthy()
    })
  
-@@ -1009,7 +1766,33 @@ describe('WorkspaceBrowser', () => {
+@@ -1009,7 +1751,33 @@ describe('WorkspaceBrowser', () => {
      rerender(b, { useSessions: hook(sessionState(items, { main: sid('session-8') })) })
      expect(screen.getByText('session-8')).toBeTruthy()
      expect(screen.queryByText('session-9')).toBeNull()
@@ -10143,7 +10165,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it.each([false, true])('expands 17 ordinary sessions five at a time and resets after the final partial batch (blank: %s)', (withBlank) => {
-@@ -1031,28 +1814,28 @@ describe('WorkspaceBrowser', () => {
+@@ -1031,28 +1799,28 @@ describe('WorkspaceBrowser', () => {
      expectVisible(5)
      const labels: string[] = []
      for (const [remaining, visible] of [[12, 10], [7, 15], [2, 17]] as const) {
@@ -10180,7 +10202,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('keeps each Workspace batch limit independent when another Workspace expands or collapses', () => {
-@@ -1067,24 +1850,24 @@ describe('WorkspaceBrowser', () => {
+@@ -1067,24 +1835,24 @@ describe('WorkspaceBrowser', () => {
      })
      fireEvent.click(screen.getByText('alpha'))
      fireEvent.click(screen.getByText('beta'))
@@ -10211,7 +10233,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('keeps the blank New Session outside the five-row folding quota', () => {
-@@ -1097,9 +1880,9 @@ describe('WorkspaceBrowser', () => {
+@@ -1097,9 +1865,9 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByText('新会话')).toBeTruthy()
      for (const item of ordinary.slice(0, 5)) expect(screen.getByText(item.displayTitle)).toBeTruthy()
      expect(screen.queryByText('session-6')).toBeNull()
@@ -10223,7 +10245,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(screen.getByText('session-6')).toBeTruthy()
      fireEvent.click(screen.getByRole('button', { name: '收起' }))
      expect(screen.queryByText('session-6')).toBeNull()
-@@ -1109,7 +1892,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1109,7 +1877,7 @@ describe('WorkspaceBrowser', () => {
      })
      expect(screen.getByText('blank')).toBeTruthy()
      expect(screen.queryByText('session-5')).toBeNull()
@@ -10232,7 +10254,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('pins the blank while collapsed drags keep an ordinary source visible', async () => {
-@@ -1151,7 +1934,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1151,7 +1919,7 @@ describe('WorkspaceBrowser', () => {
        useSessions: hook(sessionState([blank, ...ordinary], { main: blank.id })),
        useWorkspaces: hook(workspaceState([workspace('alpha', [blank.id, ...ordinary.map(item => item.id)])])),
      })
@@ -10241,7 +10263,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      const source = screen.getByText('session-10').closest('[role="treeitem"]') as HTMLElement
      const target = screen.getByText('session-6').closest('[role="treeitem"]') as HTMLElement
      target.getBoundingClientRect = () => ({
-@@ -1171,7 +1954,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1171,7 +1939,7 @@ describe('WorkspaceBrowser', () => {
      ])
      expect(screen.queryByText('session-11')).toBeNull()
      expect(screen.queryByText('session-12')).toBeNull()
@@ -10250,7 +10272,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('discards manual positions on recency selection and switches to Manual on drag', async () => {
-@@ -1258,7 +2041,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1258,7 +2026,7 @@ describe('WorkspaceBrowser', () => {
        const preferences = createWorkspaceViewStore().create()
        preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')
        preferences.actions.setGroupExpanded(account, true)
@@ -10259,7 +10281,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
        const items = ['a', 'p', 'kept-archive', 'b', 'q', 'c', 'missing-archive']
          .map((id, index) => summary(id, 100 - index))
        const b = mount({
-@@ -1295,8 +2078,11 @@ describe('WorkspaceBrowser', () => {
+@@ -1295,8 +2063,11 @@ describe('WorkspaceBrowser', () => {
          .toEqual(['b', 'a', 'p', 'kept-archive', 'q', 'c', 'missing-archive'])
        await waitFor(() => { expect(names()).toEqual(['p', 'q', 'b', 'a', 'c']) })
        dragBefore('q', 'p')
@@ -10273,7 +10295,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
        await waitFor(() => { expect(names()).toEqual(['q', 'p', 'b', 'a', 'c']) })
        b.view.unmount()
  
-@@ -1362,12 +2148,14 @@ describe('WorkspaceBrowser', () => {
+@@ -1362,12 +2133,14 @@ describe('WorkspaceBrowser', () => {
      expect((input as HTMLInputElement).value).toBe('gone')
    })
  
@@ -10289,7 +10311,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      })
      fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
      fireEvent.click(screen.getByRole('menuitem', { name: '全部对话（显示已归档）' }))
-@@ -1375,8 +2163,10 @@ describe('WorkspaceBrowser', () => {
+@@ -1375,8 +2148,10 @@ describe('WorkspaceBrowser', () => {
      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'e' } })
      await act(async () => { await Promise.resolve() })
      const tree = screen.getByRole('tree', { name: '搜索结果' })
@@ -10302,7 +10324,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      const unarchive = within(tree).getAllByRole('button', { name: '取消归档' })
      expect(unarchive).toHaveLength(1)
      fireEvent.click(unarchive[0]!)
-@@ -1392,7 +2182,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1392,7 +2167,7 @@ describe('WorkspaceBrowser', () => {
      })
      fireEvent.click(screen.getByText('alpha'))
      expect(screen.getByText('child-s')).toBeTruthy()
@@ -10311,7 +10333,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(screen.getByText('child-s').closest('[role="treeitem"]')?.getAttribute('draggable')).toBe('true')
    })
  
-@@ -1420,8 +2210,8 @@ describe('WorkspaceBrowser', () => {
+@@ -1420,8 +2195,8 @@ describe('WorkspaceBrowser', () => {
      })
      // The loose session's group is UNGROUPED_KEY: expanded by the effect.
      expect(screen.getByText('loose')).toBeTruthy()
@@ -10322,7 +10344,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('keeps an already-expanded group when the selection moves within it', () => {
-@@ -1869,12 +2659,12 @@ describe('WorkspaceBrowser', () => {
+@@ -1869,12 +2644,12 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByText('session-11')).toBeTruthy()
      expect(screen.queryByText('session-12')).toBeNull()
      expect(scrollIntoView.mock.instances.at(-1)).toBe(screen.getByText('session-11').closest('[role="treeitem"]'))
@@ -10337,7 +10359,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('reveals a search result beyond the automatic 50-row limit', () => {
-@@ -1887,7 +2677,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1887,7 +2662,7 @@ describe('WorkspaceBrowser', () => {
      fireEvent.click(screen.getByRole('treeitem'))
      expect(screen.getByText('session-58')).toBeTruthy()
      expect(screen.queryByText('session-59')).toBeNull()
@@ -10346,7 +10368,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('keeps the bounded group projection when the revealed result is already within it', () => {
-@@ -1909,7 +2699,7 @@ describe('WorkspaceBrowser', () => {
+@@ -1909,7 +2684,7 @@ describe('WorkspaceBrowser', () => {
  
      expect(screen.getByText('Needle session')).toBeTruthy()
      expect(screen.queryByText('hidden')).toBeNull()
@@ -10355,7 +10377,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(scrollIntoView).toHaveBeenCalledOnce()
    })
  
-@@ -2260,7 +3050,10 @@ describe('WorkspaceBrowser', () => {
+@@ -2260,7 +3035,10 @@ describe('WorkspaceBrowser', () => {
      try {
        const searchSessions = vi.fn(() => searchStream())
        const b = mount({ searchSessions })
@@ -10367,7 +10389,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
        fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
        await act(async () => { await vi.advanceTimersByTimeAsync(150) })
        expect(searchSessions).toHaveBeenCalledExactlyOnceWith({ query: 'needle', archived }, expect.any(AbortSignal))
-@@ -2346,7 +3139,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2346,7 +3124,7 @@ describe('WorkspaceBrowser', () => {
      try {
        const b = mount()
        const add = screen.getByRole('button', { name: '添加工作区' })
@@ -10376,7 +10398,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
        // jsdom observes the motion opt-in; the browser suite measures the resulting transitions.
        const motionEnabled = () => header.className.includes('searchSpacingMotion')
        expect(motionEnabled()).toBe(false)
-@@ -2368,7 +3161,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2368,7 +3146,7 @@ describe('WorkspaceBrowser', () => {
        expect(input.value).toBe('')
        expect(screen.getByRole('button', { name: '搜索会话' }).getAttribute('aria-expanded')).toBe('false')
        expect(screen.getByRole('button', { name: '添加工作区' })).toBe(add)
@@ -10385,7 +10407,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
        rerender(b, { wide: false })
        fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
        rerender(b, { wide: true })
-@@ -2418,6 +3211,37 @@ describe('WorkspaceBrowser', () => {
+@@ -2418,6 +3196,37 @@ describe('WorkspaceBrowser', () => {
      expect(screen.getByRole('button', { name: '搜索会话' }).getAttribute('aria-expanded')).toBe('true')
    })
  
@@ -10423,7 +10445,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    it('treats a new shortcut source with no request as idle', () => {
      const b = mount()
      fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
-@@ -2450,6 +3274,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2450,6 +3259,7 @@ describe('WorkspaceBrowser', () => {
        const expandSidebar = vi.fn()
        const b = mount({ wide: false, expandSidebar })
        // No wide chrome in rail state.
@@ -10431,7 +10453,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
        expect(screen.queryByText('工作区')).toBeNull()
        expect(screen.queryByPlaceholderText('搜索会话')).toBeNull()
        fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
-@@ -2611,21 +3436,23 @@ describe('WorkspaceBrowser', () => {
+@@ -2611,21 +3421,23 @@ describe('WorkspaceBrowser', () => {
      expect(b.store.getSnapshot().sessionOrderByAccount.alpha).toEqual(['two', 'one', 'three'])
    })
  
@@ -10461,7 +10483,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      ])
      const one = screen.getByText('one').closest('[role="treeitem"]') as HTMLElement
      const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
-@@ -2636,10 +3463,11 @@ describe('WorkspaceBrowser', () => {
+@@ -2636,10 +3448,11 @@ describe('WorkspaceBrowser', () => {
      fireDrag(one, 'dragOver', 105)
      fireDrag(one, 'drop', 105)
      dragEnd(two)
@@ -10476,7 +10498,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      ])
  
      // Dropping the trailing pinned row after the leading one restates the
-@@ -2651,7 +3479,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2651,7 +3464,7 @@ describe('WorkspaceBrowser', () => {
      })
      fireEvent.dragStart(oneAgain, { dataTransfer: dragData() })
      fireDrag(twoAgain, 'drop', 130)
@@ -10485,7 +10507,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('keeps pinned and unpinned rows in separate drag domains', () => {
-@@ -2668,21 +3496,21 @@ describe('WorkspaceBrowser', () => {
+@@ -2668,21 +3481,21 @@ describe('WorkspaceBrowser', () => {
          top: 100, bottom: 134, left: 0, right: 200, width: 200, height: 34, x: 0, y: 100, toJSON: () => ({}),
        })
      }
@@ -10510,7 +10532,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('ignores a pinned drop whose pin state moved in flight', () => {
-@@ -2694,7 +3522,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2694,7 +3507,7 @@ describe('WorkspaceBrowser', () => {
        )),
      })
      fireEvent.click(screen.getByText('alpha'))
@@ -10519,7 +10541,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      const markTarget = (): HTMLElement => {
        const two = screen.getByText('two').closest('[role="treeitem"]') as HTMLElement
        two.getBoundingClientRect = () => ({
-@@ -2711,7 +3539,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2711,7 +3524,7 @@ describe('WorkspaceBrowser', () => {
        useWorkspaces: hook(workspaceState([workspace('alpha', ['one', 'two', 'three'])], [], [sid('one')])),
      })
      dragEnd(within(b.view.container).getByText('one').closest('[role="treeitem"]') as HTMLElement)
@@ -10528,7 +10550,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
  
      // The source unpins in flight.
      rerender(b, {
-@@ -2726,7 +3554,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2726,7 +3539,7 @@ describe('WorkspaceBrowser', () => {
        useWorkspaces: hook(workspaceState([workspace('alpha', ['one', 'two', 'three'])], [], [sid('two')])),
      })
      dragEnd(within(b.view.container).getByText('one').closest('[role="treeitem"]') as HTMLElement)
@@ -10537,7 +10559,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('drags pinned rows within the flat pinned block and keeps cross-block targets inert', () => {
-@@ -2767,7 +3595,7 @@ describe('WorkspaceBrowser', () => {
+@@ -2767,7 +3580,7 @@ describe('WorkspaceBrowser', () => {
        useSessions: hook(sessions),
        useWorkspaces: hook(workspaceState([])),
      })
@@ -10546,7 +10568,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
  
      const dragAfter = (sourceTitle: string, targetTitle: string): void => {
        const source = screen.getByText(sourceTitle).closest('[role="treeitem"]') as HTMLElement
-@@ -2809,6 +3637,27 @@ describe('WorkspaceBrowser', () => {
+@@ -2809,6 +3622,27 @@ describe('WorkspaceBrowser', () => {
      ])
    })
  
@@ -10574,7 +10596,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    it('ignores a drag whose source left the group in flight', () => {
      const sessions = sessionState([summary('one', 2), summary('two', 1)])
      const b = mount({
-@@ -2926,9 +3775,9 @@ describe('WorkspaceBrowser', () => {
+@@ -2926,9 +3760,9 @@ describe('WorkspaceBrowser', () => {
      const dialog = screen.getByRole('dialog', { name: '删除工作区' })
      // The removal is a warning: its title carries the warning mark.
      expect(within(dialog).getByRole('heading', { name: '删除工作区' }).querySelector('svg')).not.toBeNull()
@@ -10586,7 +10608,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
  
      const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除' })
      fireEvent.click(confirm)
-@@ -3019,7 +3868,7 @@ describe('Workspace tree grouping', () => {
+@@ -3019,7 +3853,7 @@ describe('Workspace tree grouping', () => {
      fireEvent.click(screen.getByRole('button', { name: '添加工作区' }))
      fireEvent.click(screen.getByRole('button', { name: 'Pick directory' }))
      await waitFor(() => { expect(b.props.startSession).toHaveBeenCalledWith(wid('root'), { clearPreviousDraft: false }) })
@@ -10595,7 +10617,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      expect(screen.queryByRole('dialog')).toBeNull()
      rerender(b, { useWorkspaces: hook(workspaceState([child, root])) })
      expect(within(section('Projects')).getByText('Child')).toBeTruthy()
-@@ -3036,15 +3885,15 @@ describe('Workspace tree grouping', () => {
+@@ -3036,15 +3870,15 @@ describe('Workspace tree grouping', () => {
        ])),
      })
      fireEvent.click(screen.getByText('Child'))
@@ -10614,7 +10636,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      fireEvent.click(screen.getByText('Projects'))
      fireEvent.click(screen.getByText('Projects'))
      expect(screen.queryByText('root-6')).toBeNull()
-@@ -3074,6 +3923,18 @@ describe('Workspace tree grouping', () => {
+@@ -3074,6 +3908,18 @@ describe('Workspace tree grouping', () => {
      expect(screen.queryByText('child-8')).toBeNull()
    })
  
@@ -10633,7 +10655,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    it('nests newly registered ancestors and children while retaining each Workspace session', () => {
      const b = mount({
        useSessions: hook(sessionState([summary('root-session', 1), summary('team-session', 2), summary('child-session', 3)])),
-@@ -3208,7 +4069,6 @@ describe('Workspace tree grouping', () => {
+@@ -3208,7 +4054,6 @@ describe('Workspace tree grouping', () => {
  describe('Sidebar header actions', () => {
    const header = (): HTMLElement => document.querySelector<HTMLElement>('[data-sidebar-workspace-header]')!
    const cluster = (): HTMLElement => screen.getByRole('button', { name: '视图选项' }).closest<HTMLElement>('[class*="headerActions"]')!
@@ -10641,7 +10663,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    const buttons = (): string[] => [...header().querySelectorAll('button')].map(button => button.getAttribute('aria-label') ?? button.textContent)
    /** The header's markup without the ids React generates for each mount. */
    const markup = (): string => header().outerHTML.replace(/_r_[0-9a-z]+_/gu, '_r_')
-@@ -3252,16 +4112,14 @@ describe('Sidebar header actions', () => {
+@@ -3252,16 +4097,14 @@ describe('Sidebar header actions', () => {
      const slots = withAction()
      mount({ renderSlot: slots.renderSlot })
      expect(slots.rendered).not.toContain('sidebar.workspaces.header.action')
@@ -10661,7 +10683,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
      rerender(b, { useHeaderActionCount: counted(0) })
      expect(markup()).toBe(before)
    })
-@@ -3270,19 +4128,17 @@ describe('Sidebar header actions', () => {
+@@ -3270,19 +4113,17 @@ describe('Sidebar header actions', () => {
      const slots = withAction()
      mount({ renderSlot: slots.renderSlot, useHeaderActionCount: counted(2) })
      // The actions follow the add button in the layout and in the focus order.
@@ -10688,7 +10710,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('adds a workspace for the directory an action obtained, as for a picked one, and is busy meanwhile', async () => {
-@@ -3310,6 +4166,17 @@ describe('Sidebar header actions', () => {
+@@ -3310,6 +4151,17 @@ describe('Sidebar header actions', () => {
      expect(screen.queryByRole('dialog')).toBeNull()
    })
  
@@ -10706,7 +10728,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    it('disables an action while the directory flow is open', async () => {
      const slots = withAction()
      mount({ renderSlot: slots.renderSlot, useHeaderActionCount: counted(1) })
-@@ -3371,7 +4238,7 @@ describe('Sidebar header actions', () => {
+@@ -3371,7 +4223,7 @@ describe('Sidebar header actions', () => {
      // The flow is still open, and its own pick is adopted.
      fireEvent.click(within(screen.getByTestId('directory-flow')).getByRole('button', { name: 'Pick directory' }))
      await waitFor(() => { expect(b.props.startSession).toHaveBeenCalledWith(wid('created'), { clearPreviousDraft: false }) })
@@ -10715,7 +10737,7 @@ index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..fc65c6cc14c2eb01929ba4f9af274270
    })
  
    it('shows an action\'s failure in the folder-error dialog without the retry, which only the directory flow can serve', async () => {
-@@ -3407,7 +4274,7 @@ describe('Sidebar header actions', () => {
+@@ -3407,7 +4259,7 @@ describe('Sidebar header actions', () => {
        renderSlot: slots.renderSlot, useHeaderActionCount: counted(1),
        useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => false, subscribe: () => () => {} }),
      })

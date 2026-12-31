@@ -1,0 +1,57 @@
+diff --git a/apps/desktop/scripts/runtime-file-policy.ts b/apps/desktop/scripts/runtime-file-policy.ts
+--- a/apps/desktop/scripts/runtime-file-policy.ts
++++ b/apps/desktop/scripts/runtime-file-policy.ts
+@@ -27,6 +27,7 @@ export function desktopRuntimeFileExclusion(
+     return 'replaced by the Linux Electron sharp distribution'
+   }
+   const entry = packageParts.slice(nameParts).join('/')
++  if (name === '@anthropic-ai/sdk' && entry === '.github/logo.svg') return 'SDK repository artwork'
+   if (name === '@deepseek-ai/dsh-cua-macos' && entry.startsWith('native/bin/')) {
+     const platform = packageParts[nameParts + 2]
+     if (platform !== `${target.platform}-${target.arch}`) return 'Computer Use helper for another target'
+diff --git a/apps/desktop/tests/runtime-file-policy.spec.ts b/apps/desktop/tests/runtime-file-policy.spec.ts
+--- a/apps/desktop/tests/runtime-file-policy.spec.ts
++++ b/apps/desktop/tests/runtime-file-policy.spec.ts
+@@ -25,6 +25,7 @@ it('omits development artifacts while preserving executable modules, assets and license files', async () => {
+   const source = join(root, 'source')
+   const output = join(root, 'output')
+   const removed = [
++    '@anthropic-ai/sdk/.github/logo.svg', 'outer/node_modules/@anthropic-ai/sdk/.github/logo.svg',
+     'example/index.d.ts', 'example/index.d.mts', 'example/index.d.cts',
+     'example/index.js.map', 'example/index.mjs.map', 'example/index.cjs.map',
+     'example/style.css.map', 'example/index.d.ts.map', 'example/index.d.mts.map',
+@@ -46,6 +47,7 @@ it('omits development artifacts while preserving executable modules, assets and license files', async () => {
+     '.modules.yaml', '.pnpm-workspace-state-v1.json', '.bin/tool', '.pnpm/cache',
+   ]
+   const retained = [
++    '@anthropic-ai/sdk/LICENSE', '@anthropic-ai/sdk/index.js', 'example/.github/logo.svg',
+     'example/index.js', 'example/index.cjs', 'example/index.mjs', 'example/worker.js',
+     'example/source.ts', 'example/src/entry.ts', 'example/test/runtime-fixture.json',
+     'example/locale.json', 'example/data.map', 'example/module.wasm',
+diff --git a/packages/experimental/inspector/scripts/devtools/vite.ts b/packages/experimental/inspector/scripts/devtools/vite.ts
+--- a/packages/experimental/inspector/scripts/devtools/vite.ts
++++ b/packages/experimental/inspector/scripts/devtools/vite.ts
+@@ -20,8 +20,11 @@ export async function buildFrontend(output: string): Promise<void> {
+ export async function buildFrontend(output: string): Promise<void> {
+   const root = await frontendSourceRoot()
+   const front = join(root, 'front_end')
+-  const images = await frontendImages(front)
++  const images = (await frontendImages(front)).filter(image => !/^geminiInDevTools(?:_2x)?\.png$/u.test(image.name))
+   const generated = new Map<string, string>([
++    // The embedded inspector does not show Chrome's promotion. Exclude its image requests as well as its files.
++    ['panels/common/GeminiRebrandPromoDialog.js',
++      'export const GeminiRebrandPromoDialog = { maybeShow: async () => {} };'],
+     ['Images/Images.js', imagesModule(images)],
+     // An empty dictionary makes upstream i18n use the English UIStrings embedded in each module.
+     ['core/i18n/locales.js', `export const LOCALES = ["en-US"], BUNDLED_LOCALES = LOCALES, DEFAULT_LOCALE = "en-US";
+diff --git a/packages/experimental/inspector/tests/devtools-build.e2e.ts b/packages/experimental/inspector/tests/devtools-build.e2e.ts
+--- a/packages/experimental/inspector/tests/devtools-build.e2e.ts
++++ b/packages/experimental/inspector/tests/devtools-build.e2e.ts
+@@ -41,6 +41,7 @@ it('builds from fixed installed sources with network APIs blocked and includes Memory and injected entries', async () => {
+   await buildFrontend(root)
+   for (const guard of guards) expect(guard).not.toHaveBeenCalled()
+   expect(await sourceHash(source)).toBe(before)
++  expect((await readdir(join(root, 'Images'))).filter(name => /gemini/i.test(name))).toEqual([])
+   for (const path of [
+     'devtools_app.html', 'connect.js', 'timeline.js', 'entrypoints/devtools_app/devtools_app.js',
+     'entrypoints/heap_snapshot_worker/heap_snapshot_worker-entrypoint.js',

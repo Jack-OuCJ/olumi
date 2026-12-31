@@ -1474,6 +1474,15 @@
       ]
     },
     {
+      "id": "ui-distribution",
+      "patch": "engine/patches/ui-distribution.patch",
+      "purpose": "从桌面依赖和内置检查器中排除第三方宣传图片，保留运行代码和许可",
+      "test": "runtime-file-policy.spec、devtools-build.e2e、macOS 安装包清单",
+      "retire": "上游不再打包 SDK 仓库标志和检查器宣传图",
+      "files": 4,
+      "dependsOn": []
+    },
+    {
       "id": "ui-config",
       "patch": "engine/patches/ui-config.patch",
       "purpose": "保护常驻 UI 入口，按原配置的角标停用记录设置独立开关",

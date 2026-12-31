@@ -1,0 +1,10 @@
+/* Preserve the Workspace virtualizer's row measurements and indentation. */
+body[data-olumi-theme]:not([data-dsh-claude-style]) [role='treeitem']:is([data-row-key^='workspace:'], [data-row-key^='session:']) {
+  --dsh-sidebar-label-gap: var(--olumi-gap-inline);
+  --dsw-radius-md: var(--dsw-radius-sm);
+  font: var(--dsw-font-s-14);
+}
+
+body[data-olumi-theme]:not([data-dsh-claude-style]) [data-row-key^='session:'][aria-selected='true'] {
+  --dsw-alias-interactive-bg-hover: color-mix(in srgb, var(--olumi-accent) 14%, var(--dsw-specific-sidebar-fill));
+}

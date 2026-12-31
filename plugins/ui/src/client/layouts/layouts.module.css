@@ -1,0 +1,67 @@
+.settings, .group, .fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings {
+  width: min(100%, var(--olumi-settings-width));
+  margin-inline: auto;
+  gap: var(--olumi-gap-section);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-s-14);
+}
+.settings > h2 { margin: 0; font: 600 22px/1.4 var(--dsw-font-family); }
+.group { gap: var(--olumi-gap-inline); }
+.group > h3 { margin: 0; font: var(--dsw-font-base-strong-16); }
+.fields {
+  padding: var(--olumi-gap-field);
+  gap: var(--olumi-gap-field);
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.listRow, .icon, .trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--olumi-gap-inline);
+}
+.listRow { min-width: 0; max-width: 100%; font: var(--dsw-font-s-14); }
+.icon, .trailing { flex: none; }
+.trailing { margin-inline-start: auto; }
+.label, .description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.description { flex-shrink: 3; font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-secondary); }
+
+.composer {
+  container: olumi-composer / inline-size;
+  width: min(100%, var(--olumi-composer-width));
+  min-width: 0;
+  margin-inline: auto;
+}
+.context, .toolbar, .tools, .model {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--olumi-gap-inline);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.context { margin-bottom: var(--olumi-gap-inline); }
+.context > *, .tools > *, .model > *, .input > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.editor {
+  border-radius: var(--olumi-composer-radius);
+  box-shadow: var(--dsw-elevation-prominent);
+  background: var(--dsw-alias-bg-layer-2);
+  padding: var(--olumi-gap-inline);
+}
+.input { padding: var(--olumi-gap-inline); font: 15px/1.5 var(--dsw-font-family); }
+.input > textarea { width: 100%; font: inherit; resize: vertical; }
+.toolbar { flex-wrap: nowrap; }
+.toolbar > .trailing { margin-inline-start: 0; }
+.model { margin-inline-start: auto; }
+@container olumi-composer (max-width: 420px) {
+  .toolbar { flex-wrap: wrap; }
+  .tools { flex-basis: 100%; }
+  .model { flex: 1; justify-content: flex-end; }
+}

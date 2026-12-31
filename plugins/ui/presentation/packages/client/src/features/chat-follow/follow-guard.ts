@@ -1,0 +1,94 @@
+import { READER_HOLD_ATTR } from '../../constants'
+import { CHAT_RUNNING_SELECTOR, ROW_PHASE_ATTRIBUTE, RUNNING_STATE, THINK_ROW_SELECTOR } from '../../../../contracts/src/dom.ts'
+import { subscribeMutations } from '../../../../engine/src/bus.ts'
+import { conversationScroller } from '../../../../engine/src/chat-dom.ts'
+import { joinScrollOwner, readerHolds } from '../../../../engine/src/scroll-owner.ts'
+import { createStreamSlide } from './stream-slide'
+
+/**
+ * Watch the page for the moments the stream slide has to answer: while content
+ * streams, slide what the host's pin pushed up instead of letting it jump in
+ * one frame (D118), and end a running slide where the reader takes the
+ * conversation over or a structural boundary changes the height under it.
+ *
+ * The host keeps its own follow through tool calls, thinking rows ending and
+ * new flow blocks, so these moments need no hand-back; the hand-backs left are
+ * the fold's and the reader's own return to the end (D40).
+ *
+ * @param options.foldBusy - whether a fold glide is animating a height right now.
+ * @param options.submissionEntering - whether the reader's own message is still
+ *     taking its place, whose tail growth the slide carries.
+ * @param options.slideStarted - told when a slide has just moved the column.
+ * @returns teardown: the subscriptions go away.
+ */
+export function createChatFollowGuard(options: { foldBusy: () => boolean, submissionEntering: () => boolean, slideStarted: () => void }) {
+  const { foldBusy, submissionEntering, slideStarted } = options
+  const leaveOwner = joinScrollOwner()
+
+  /** Whether the reader is reading up there right now (the owner's hold on the conversation). */
+  const readerAway = () => {
+    const scroller = conversationScroller()
+    return scroller !== null && readerHolds(scroller)
+  }
+
+  /** The stream slide, its size subscription and the door's hold mark (stream-slide.ts, D118). */
+  const slide = createStreamSlide({ foldBusy, submissionEntering, readerAway, slideStarted })
+
+  const onRecords = (records: MutationRecord[]) => {
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        // The reader took the conversation over: a slide still carrying an
+        // offset would leave what he scrolls to off its place.
+        if (record.attributeName === READER_HOLD_ATTR) {
+          if (record.target instanceof Element && record.target.hasAttribute(READER_HOLD_ATTR)) slide.stop()
+          continue
+        }
+        // A thinking row leaving "running" may shrink in this same batch. End
+        // its growth offset before that structural change paints; the resize
+        // subscription is the backup.
+        if (record.oldValue === RUNNING_STATE
+          && record.target instanceof Element
+          && record.target.matches(THINK_ROW_SELECTOR)
+          && record.target.getAttribute(ROW_PHASE_ATTRIBUTE) !== RUNNING_STATE) {
+          slide.stop()
+        }
+        continue
+      }
+      for (const node of record.removedNodes) {
+        if (!(node instanceof Element)) continue
+        if ((node.matches(CHAT_RUNNING_SELECTOR) || node.querySelector(CHAT_RUNNING_SELECTOR) !== null)
+          && conversationScroller()?.querySelector(CHAT_RUNNING_SELECTOR) == null) {
+          // A list retained on stop still needs its in-flight distance when
+          // the host pins the headings in the next size delivery (D118).
+          slide.endTurn()
+          break
+        }
+      }
+    }
+    if (records.some(record => record.type !== 'attributes')) {
+      slide.sync()
+      slide.holdCheck()
+      slide.watchDrop()
+    }
+  }
+
+  const stopMutations = subscribeMutations(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    skipQuiet: true,
+    attributeFilter: [ROW_PHASE_ATTRIBUTE, READER_HOLD_ATTR],
+    attributeOldValue: true,
+  }, onRecords)
+
+  return {
+    watchDrop: slide.watchDrop,
+    isMoving: slide.isMoving,
+    stop: slide.stop,
+    release() {
+      stopMutations()
+      slide.release()
+      leaveOwner()
+    },
+  }
+}

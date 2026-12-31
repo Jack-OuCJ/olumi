@@ -18,6 +18,8 @@
     "scripts/manual-local.mjs",
     "scripts/manual-macos.mjs",
     "scripts/manual-upgrade.mjs",
+    "scripts/ui-assets.json",
+    "scripts/ui-assets.mjs",
     "scripts/upgrade.mjs",
     "tests/archive-reuse.test.mjs",
     "tests/backup-copy.test.mjs",
@@ -35,6 +37,8 @@
     "tests/search-failures.mjs",
     "tests/search-intelligence.mjs",
     "tests/search-presets.mjs",
+    "tests/ui-assets.test.mjs",
+    "tests/ui.test.mjs",
     "tests/upgrade.test.mjs"
   ],
   "files": [
@@ -687,32 +691,3096 @@
       "to": "packages/client/olumi-conversation/tsdown.config.ts"
     },
     {
-      "from": "plugins/desktop-ui/README.md",
-      "to": "packages/client/olumi-desktop-ui/README.md"
+      "from": "plugins/ui/NOTICE.md",
+      "to": "packages/client/olumi-ui/NOTICE.md"
     },
     {
-      "from": "plugins/desktop-ui/package.json",
-      "to": "packages/client/olumi-desktop-ui/package.json"
+      "from": "plugins/ui/README.md",
+      "to": "packages/client/olumi-ui/README.md"
     },
     {
-      "from": "plugins/desktop-ui/src/client/dock-unread.ts",
-      "to": "packages/client/olumi-desktop-ui/src/client/dock-unread.ts"
+      "from": "plugins/ui/THIRD_PARTY_NOTICES.md",
+      "to": "packages/client/olumi-ui/THIRD_PARTY_NOTICES.md"
     },
     {
-      "from": "plugins/desktop-ui/src/client/index.ts",
-      "to": "packages/client/olumi-desktop-ui/src/client/index.ts"
+      "from": "plugins/ui/package.json",
+      "to": "packages/client/olumi-ui/package.json"
     },
     {
-      "from": "plugins/desktop-ui/src/index.ts",
-      "to": "packages/client/olumi-desktop-ui/src/index.ts"
+      "from": "plugins/ui/presentation/client.d.ts",
+      "to": "packages/client/olumi-ui/presentation/client.d.ts"
     },
     {
-      "from": "plugins/desktop-ui/tsconfig.json",
-      "to": "packages/client/olumi-desktop-ui/tsconfig.json"
+      "from": "plugins/ui/presentation/host.d.ts",
+      "to": "packages/client/olumi-ui/presentation/host.d.ts"
     },
     {
-      "from": "plugins/desktop-ui/tsdown.config.ts",
-      "to": "packages/client/olumi-desktop-ui/tsdown.config.ts"
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/ai21.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/ai21.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/apodex.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/apodex.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/baidu.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/baidu.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/bytedance.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/bytedance.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/celestoai.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/celestoai.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/cohere.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/cohere.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/deepseek.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/deepseek.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/gemma.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/gemma.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/grok.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/grok.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/huawei.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/huawei.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/ibm.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/ibm.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/inception.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/inception.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/kimi.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/kimi.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/kimicode.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/kimicode.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/kwaikat.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/kwaikat.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/ling.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/ling.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/liquid.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/liquid.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/longcat.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/longcat.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/meta.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/meta.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/microsoft.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/microsoft.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/minimax.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/minimax.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/mistral.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/mistral.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/motif.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/motif.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/nova.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/nova.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/nvidia.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/nvidia.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/openai.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/openai.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/perplexity.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/perplexity.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/qwen.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/qwen.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/reflection.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/reflection.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/sakana.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/sakana.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/scnet.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/scnet.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/sensenova.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/sensenova.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/spark.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/spark.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/stepfun.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/stepfun.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/tencent.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/tencent.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/thinkingmachines.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/thinkingmachines.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/upstage.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/upstage.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/xiaomimimo.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/xiaomimimo.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/zai.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/zai.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/assets/src/icons/combine/zcode.svg",
+      "to": "packages/client/olumi-ui/presentation/packages/assets/src/icons/combine/zcode.svg"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/data/model-descriptions.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/data/model-descriptions.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/data/model-descriptions.schema.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/data/model-descriptions.schema.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/constants.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/constants.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/chunks.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/chunks.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/external-controls.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/external-controls.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/feature.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/feature.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/host-context.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/host-context.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/i18n.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/i18n.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/page-visibility.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/page-visibility.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/prefs.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/prefs.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/root-mirror.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/root-mirror.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/scheduler.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/scheduler.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/selection-paint.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/selection-paint.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/core/stylesheet.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/core/stylesheet.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/entry.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/entry.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/external-effort-card.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/external-effort-card.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/external-model-picker.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/external-model-picker.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/account-drawer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/account-drawer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/account-footer.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/account-footer.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/account-footer.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/account-footer.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/account-footer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/account-footer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/account.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/account.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/footer-geometry.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/footer-geometry.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/footer-mirror.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/footer-mirror.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/footer-seats.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/footer-seats.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/footer-takeover.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/footer-takeover.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/footer-visibility.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/footer-visibility.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/menu-placement.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/menu-placement.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/profile.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/profile.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/rows.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/rows.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/account/surface.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/account/surface.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-first/active-first.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-first/active-first.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-first/active-first.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-first/active-first.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-first/active-first.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-first/active-first.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-shelf/active-shelf.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-shelf/active-shelf.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-shelf/active-shelf.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-shelf/active-shelf.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-shelf/active-shelf.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-shelf/active-shelf.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-shelf/active-shelf.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-shelf/active-shelf.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/active-shelf/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/active-shelf/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/bottom-panel-fit/bottom-panel-fit.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/bottom-panel-fit/bottom-panel-fit.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/bottom-panel-fit/bottom-panel-fit.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/bottom-panel-fit/bottom-panel-fit.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/brand/brand-properties.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/brand/brand-properties.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/brand/brand-slots.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/brand/brand-slots.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/brand/brand.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/brand/brand.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/brand/brand.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/brand/brand.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/caret-measure.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/caret-measure.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/caret.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/caret.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/caret.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/caret.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/caret.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/caret.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/caret.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/caret.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/caret.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/caret.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/caret/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/caret/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-anchor/chat-anchor.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-anchor/chat-anchor.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-anchor/chat-anchor.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-anchor/chat-anchor.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-anchor/chat-anchor.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-anchor/chat-anchor.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/LICENSE-mermaid",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/LICENSE-mermaid"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/LICENSE-mermaid-bundled",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/LICENSE-mermaid-bundled"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/LICENSE-smart-ui",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/LICENSE-smart-ui"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/chat-diagrams.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/frame-steps.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/frame-steps.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/frame.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/frame.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/protocol.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/protocol.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/renderer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/renderer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-diagrams/theme.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-diagrams/theme.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/chat-files.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/chat-files.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/chat-files.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/chat-files.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/chat-files.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/chat-files.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/chat-files.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/chat-files.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/file-link.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/file-link.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/file-row-merge.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/file-row-merge.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/file-row-model.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/file-row-model.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/file-run-view.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/file-run-view.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/file-run.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/file-run.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/file-runs.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/file-runs.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-files/fragment-lines.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-files/fragment-lines.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/chat-fold.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/chat-fold.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/chat-fold.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/chat-fold.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/chat-fold.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/chat-fold.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/fold-glide-parts.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/fold-glide-parts.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/fold-glide.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/fold-glide.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/fold-motion.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/fold-motion.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/fold-scheduler.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/fold-scheduler.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/fold.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/fold.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/message-fold.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/message-fold.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/message-fold.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/message-fold.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/process-fold.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/process-fold.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/process-summary.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/process-summary.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/reasoning-fold.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/reasoning-fold.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-fold/reasoning-stream.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-fold/reasoning-stream.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/chat-follow.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/chat-follow.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/chat-follow.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/chat-follow.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/chat-follow.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/chat-follow.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/chat-follow.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/chat-follow.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/context-stop.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/context-stop.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/follow-guard.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/follow-guard.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/follow-tail.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/follow-tail.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/process-follow.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/process-follow.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/stream-arrival.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/stream-arrival.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-follow/stream-slide.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-follow/stream-slide.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-history/chat-history.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-history/chat-history.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-history/chat-history.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-history/chat-history.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-history/chat-history.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-history/chat-history.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-history/panel-snapshot.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-history/panel-snapshot.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/chat-reveal.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/motion-engine.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/motion-engine.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/reveal-diff.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/reveal-diff.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/reveal-engine.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/reveal-engine.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/reveal-paint.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/reveal-paint.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/reveal-params.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/reveal-params.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-reveal/reveal-text.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-reveal/reveal-text.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/chat-send.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/chat-send.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/chat-send.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/chat-send.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-flight.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-flight.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-flight.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-flight.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-flight.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-flight.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-grow.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-grow.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-morph.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-morph.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-shape.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-shape.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-send/send-snapshot.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-send/send-snapshot.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/LICENSE-corner-dots",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/LICENSE-corner-dots"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/activity-phrase.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/activity-phrase.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/chat-wait.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/chat-wait.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/chat-wait.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/chat-wait.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/chat-wait.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/chat-wait.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/chat-wait.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/chat-wait.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/chat-wait.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/chat-wait.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/composer-height.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/composer-height.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/corner-dots-player.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/corner-dots-player.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/corner-dots.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/corner-dots.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/running-owner.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/running-owner.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/turn-activity.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/turn-activity.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/wait-arrival.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/wait-arrival.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/wait-loader.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/wait-loader.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/chat-wait/wait-state.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/chat-wait/wait-state.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/LICENSE-dompurify",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/LICENSE-dompurify"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/LICENSE-katex",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/LICENSE-katex"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/LICENSE-marked",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/LICENSE-marked"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/LICENSE-marked-katex-extension",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/LICENSE-marked-katex-extension"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/blocks.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/blocks.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/composer-markdown.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer-markdown/lines.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer-markdown/lines.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/bottom-gap.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/bottom-gap.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/card.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/card.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/composer.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/composer.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/composer.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/composer.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/composer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/composer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/inline-bar.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/inline-bar.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/inline.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/inline.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/placeholder-copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/placeholder-copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/responsive.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/responsive.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/responsive.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/responsive.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/vars.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/vars.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/visual-viewport.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/visual-viewport.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/billing-editor.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/billing-editor.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/billing-table.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/billing-table.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/billing.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/billing.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/call-tokens.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/call-tokens.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-meter-face.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-meter-face.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-meter-pie.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-meter-pie.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-ramp-settings.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-ramp-settings.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-ramp-settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-ramp-settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-ramp.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-ramp.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-stats.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-stats.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-stats.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-stats.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-stats.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-stats.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-stats.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-stats.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/estimate-scale.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/estimate-scale.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/footer-layout.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/footer-layout.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/footer-layout.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/footer-layout.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/inline-bar.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/inline-bar.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/inline-line.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/inline-line.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/inline-stats.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/inline-stats.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/meter-ring.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/meter-ring.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/meter-ring.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/meter-ring.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/meter-ring.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/meter-ring.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/session-cost.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/session-cost.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/session-stats.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/session-stats.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-bar-settings.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-bar-settings.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-bar-settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-bar-settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-binding.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-binding.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-block.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-block.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-count.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-count.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-model.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-model.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-panel.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-panel.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stats-ramp.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stats-ramp.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/stream-estimate.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/stream-estimate.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/date-groups/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/date-groups/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/date-groups/date-groups.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/date-groups/date-groups.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/date-groups/date-groups.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/date-groups/date-groups.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/date-groups/date-groups.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/date-groups/date-groups.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/date-groups/date-groups.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/date-groups/date-groups.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/effort-picker.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/effort-picker.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/effort-picker.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/effort-picker.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/effort-picker.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/effort-picker.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/effort.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/effort.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/ladder.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/ladder.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/matrix-field.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/matrix-field.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/matrix.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/matrix.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/name-swap.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/name-swap.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/slider.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/slider.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/tier-fx.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/tier-fx.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/effort/tint.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/effort/tint.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/caption-controls.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/caption-controls.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/header-band.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/header-band.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/header-band.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/header-band.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/header-band.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/header-band.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/header-band.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/header-band.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-band/placement.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-band/placement.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-visibility/header-visibility.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-visibility/header-visibility.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-visibility/header-visibility.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-visibility/header-visibility.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-visibility/header-visibility.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-visibility/header-visibility.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/header-visibility/header-visibility.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/header-visibility/header-visibility.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/hero-menu/hero-menu.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/hero-menu/hero-menu.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/hero-menu/hero-menu.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/hero-menu/hero-menu.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/hero-menu/hero-menu.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/hero-menu/hero-menu.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/home-ripple.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/home-ripple.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/home-ripple.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/home-ripple.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/home-ripple.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/home-ripple.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/home-ripple.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/home-ripple.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/ripple-field.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/ripple-field.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/ripple-noise.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/ripple-noise.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/ripple-params.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/ripple-params.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home-ripple/ripple-wave.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home-ripple/ripple-wave.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/chart-axis.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/chart-axis.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/data.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/data.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/greeting-copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/greeting-copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/greetings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/greetings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/heat-tip.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/heat-tip.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-figures.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-figures.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-layout.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-layout.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-layout.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-layout.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-models.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-models.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-overview.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-overview.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-panel.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-panel.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-preview.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-preview.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home-store.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home-store.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/home.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/home.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/model-colors.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/model-colors.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/models.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/models.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/overview.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/overview.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/home/usage-refresh.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/home/usage-refresh.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/action-cycle.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/action-cycle.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/action-preview.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/action-preview.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/claude-girl-motion.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/claude-girl-motion.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/claude-girl.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/claude-girl.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/claude-girl.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/claude-girl.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/knit-girl-motion.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/knit-girl-motion.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-bubble.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-bubble.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-bubble.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-bubble.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-frame.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-frame.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-player.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-player.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-preview.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-preview.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-signals.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-signals.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot-stage.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot-stage.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/mascot.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/mascot.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/preview-animation.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/preview-animation.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/preview-characters.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/preview-characters.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/routed-sheets.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/routed-sheets.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/mascot/sheets.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/mascot/sheets.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/brand.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/brand.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/card-resize.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/card-resize.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/default-effort.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/default-effort.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/level-one.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/level-one.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-cards.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-cards.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-footer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-footer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-label.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-label.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-order.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-order.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-picker.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-picker.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-picker.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-picker.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model-picker.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model-picker.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/model.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/model.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/plugin-options.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/plugin-options.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/recent-actions.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/recent-actions.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/recent-actions.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/recent-actions.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/recent-models.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/recent-models.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/release-tag.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/release-tag.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/rows.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/rows.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/seat-box.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/seat-box.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/seat-labels.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/seat-labels.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/seat-ledger.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/seat-ledger.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/slot-bridge.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/slot-bridge.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/speed-buttons.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/speed-buttons.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/speed-cycle.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/speed-cycle.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/speed.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/speed.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/sub-menu-list.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/sub-menu-list.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/sub-menu.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/sub-menu.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/model/team-mode.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/model/team-mode.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permission-catalog.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permission-catalog.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permission-copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permission-copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permission-tier-card.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permission-tier-card.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permissions.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permissions.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permissions.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permissions.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permissions.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permissions.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/permissions.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/permissions.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/permissions/stray-nodes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/permissions/stray-nodes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-column/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-column/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-column/process-column.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-column/process-column.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-column/process-column.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-column/process-column.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-column/process-column.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-column/process-column.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-column/process-column.settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-column/process-column.settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-column/process-column.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-column/process-column.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-motion/process-motion.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-motion/process-motion.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-motion/process-motion.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-motion/process-motion.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-motion/process-motion.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-motion/process-motion.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/process-motion/strokes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/process-motion/strokes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/question-card/question-card.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/question-card/question-card.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/question-card/question-card.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/question-card/question-card.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/question-card/question-card.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/question-card/question-card.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/question-card/question-card.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/question-card/question-card.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/rightbar-fit/rightbar-fit.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/rightbar-fit/rightbar-fit.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/rightbar-fit/rightbar-fit.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/rightbar-fit/rightbar-fit.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/row-skip/row-heights.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/row-skip/row-heights.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/row-skip/row-skip.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/row-skip/row-skip.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/row-skip/row-skip.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/row-skip/row-skip.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/row-skip/row-skip.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/row-skip/row-skip.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/search-host-takeover.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/search-host-takeover.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/search-trigger.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/search-trigger.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/search.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/search.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/search.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/search.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/search.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/search.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/search.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/search.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/search/sources.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/search/sources.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-actions/context-menu.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-actions/context-menu.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-actions/session-actions.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-actions/session-actions.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-actions/session-actions.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-actions/session-actions.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/compact-offer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/compact-offer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/composer-clearance.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/composer-clearance.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/context-rows.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/context-rows.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/context-section.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/context-section.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/environment-rows.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/environment-rows.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/figures-sections.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/figures-sections.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/outputs-section.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/outputs-section.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/panel-poller.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/panel-poller.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/panel-rows.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/panel-rows.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/reading-state.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/reading-state.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/section-fold.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/section-fold.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/section-readings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/section-readings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel-context.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel-context.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel-data.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel-data.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel-figures.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel-figures.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel-host.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel-host.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel-live.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel-live.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel-marks.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel-marks.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/session-panel.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/session-panel.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-panel/wake-throttle.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-panel/wake-throttle.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-title/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-title/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-title/session-title.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-title/session-title.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-title/session-title.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-title/session-title.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-title/session-title.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-title/session-title.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/session-title/session-title.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/session-title/session-title.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/palette-cards.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/palette-cards.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/palette-editor.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/palette-editor.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/palette-editor.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/palette-editor.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/palette-manager.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/palette-manager.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/palette-parts.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/palette-parts.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/palette-schemes.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/palette-schemes.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/quick-providers.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/quick-providers.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/quick-providers.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/quick-providers.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/save-action.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/save-action.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/scheme-modal.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/scheme-modal.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-brand.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-brand.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-cards.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-cards.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-controls.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-controls.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-percent-control.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-percent-control.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-appearance.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-appearance.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-composer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-composer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-conversation.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-conversation.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-general.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-general.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-icons.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-icons.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-motion.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-motion.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-tab-sidebar.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-tab-sidebar.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-zoom.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-zoom.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/theme-flip.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/theme-flip.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/typeface-cards.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/typeface-cards.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/typeface-cards.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/typeface-cards.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/typeface-popover.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/typeface-popover.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-entries/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-entries/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-entries/more-placement.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-entries/more-placement.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-entries/sidebar-entries.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-peek/sidebar-peek.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/group-mark.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/group-mark.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/group-status.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/group-status.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/row-status.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/row-status.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/running-groups.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/running-groups.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/section-model.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/section-model.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/section-status.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/section-status.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/sidebar-layout.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/sidebar-layout.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/sidebar-status.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/sidebar-status/task-labels.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/sidebar-status/task-labels.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/surface/band-clearance.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/surface/band-clearance.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/surface/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/surface/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/surface/surface.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/surface/surface.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/surface/surface.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/surface/surface.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/surface/surface.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/surface/surface.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/surface/surface.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/surface/surface.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-files/artwork.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-files/artwork.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-files/file-artwork.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-files/file-artwork.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-files/turn-files.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-files/turn-files.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-files/turn-files.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-files/turn-files.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-files/turn-files.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-files/turn-files.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-files/turn-files.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-files/turn-files.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-nav/turn-nav-jump.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-nav/turn-nav-jump.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-nav/turn-nav.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-nav/turn-nav.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-nav/turn-nav.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-nav/turn-nav.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-nav/turn-nav.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-nav/turn-nav.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/turn-nav/turn-nav.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/turn-nav/turn-nav.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/view-tabs/underline.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/view-tabs/underline.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/view-tabs/view-tabs.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/view-tabs/view-tabs.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/view-tabs/view-tabs.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/view-tabs/view-tabs.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/view-tabs/view-tabs.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/view-tabs/view-tabs.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/view-tabs/view-tabs.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/view-tabs/view-tabs.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/width-handle/width-handle.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/width-handle/width-handle.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/width-handle/width-handle.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/width-handle/width-handle.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/width-handle/width-handle.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/width-handle/width-handle.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace-switch/workspace-picker.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace-switch/workspace-picker.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace-switch/workspace-switch.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/archived-actions.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/archived-actions.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/archived-list.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/archived-list.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/native-archive-menu.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/native-archive-menu.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/view-menu.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/view-menu.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/view-store.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/view-store.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/workspace-view.manifest.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/workspace-view.manifest.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/workspace-view.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/workspace-view.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/workspace.copy.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/workspace.copy.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/workspace/workspace.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/workspace/workspace.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/generated.d.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/generated.d.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/globals.d.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/globals.d.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/account-balance.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/account-balance.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/background-opacity.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/background-opacity.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/call-args.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/call-args.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/chat-history.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/chat-history.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/chat-mode.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/chat-mode.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/composer-caret.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/composer-caret.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/context-records.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/context-records.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/contrast.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/contrast.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/dialog-root.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/dialog-root.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/effort-strength.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/effort-strength.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/element-order.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/element-order.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/file-tool.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/file-tool.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/fold-toggle.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/fold-toggle.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/format.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/format.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/held-writes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/held-writes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/host-account-menu.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/host-account-menu.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/host-rejection.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/host-rejection.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/host-toast.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/host-toast.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/host-tooltip.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/host-tooltip.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/identity-memo.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/identity-memo.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/identity.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/identity.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/interface-font-size.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/interface-font-size.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/masked.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/masked.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/modal-host.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/modal-host.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/modal-host.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/modal-host.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/model-catalog.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/model-catalog.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/model-copy.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/model-copy.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/model-labels.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/model-labels.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/motion.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/motion.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/motion.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/motion.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/oklch.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/oklch.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/page-scale-columns.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/page-scale-columns.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/page-scale.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/page-scale.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/page-scale.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/page-scale.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/page-state.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/page-state.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/page-zoom.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/page-zoom.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/palette-colours.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/palette-colours.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/palette-scheme.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/palette-scheme.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/panel-actions.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/panel-actions.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/panel-length.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/panel-length.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/peer-plugin.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/peer-plugin.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/percent-projection.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/percent-projection.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/pointer-hint.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/pointer-hint.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/pointer-hint.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/pointer-hint.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/popover.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/popover.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/popover.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/popover.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/preview-cards.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/preview-cards.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/provider-name.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/provider-name.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/segment-control.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/segment-control.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/segment-control.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/segment-control.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/segment-group.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/segment-group.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/send-arrival.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/send-arrival.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/send-press.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/send-press.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/send-rows.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/send-rows.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/session-projections.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/session-projections.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/settings-glyphs.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/settings-glyphs.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/settings-switch.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/settings-switch.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/sidebar-watch.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/sidebar-watch.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/sliding-pill.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/sliding-pill.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/sliding-pill.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/sliding-pill.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/source-follow.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/source-follow.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/stats-format.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/stats-format.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/swapping-text.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/swapping-text.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/swapping-text.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/swapping-text.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/sweep-band.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/sweep-band.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/turn-nav-host.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/turn-nav-host.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/typeface.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/typeface.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/use-preview-step.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/use-preview-step.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/shared/visual-owner.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/shared/visual-owner.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/chat-document.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/chat-document.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/chrome.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/chrome.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/hero.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/hero.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/sidebar.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/sidebar.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/table-scroll-shadow.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/table-scroll-shadow.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/third-party.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/third-party.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/tokens.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/tokens.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/tokens.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/tokens.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/tokens.schema.json",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/tokens.schema.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/typography.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/typography.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/theme/wallpaper.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/theme/wallpaper.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/account.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/account.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/appearance-overlays.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/appearance-overlays.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/billing-table.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/billing-table.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/compaction.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/compaction.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/context-ramp.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/context-ramp.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/dom.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/dom.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/file-link.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/file-link.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/image-tokens.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/image-tokens.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/iso-date.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/iso-date.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/markdown.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/markdown.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/model-speed.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/model-speed.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/package.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/package.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/palette-schemes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/palette-schemes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/prefs.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/prefs.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/prices.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/prices.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/records.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/records.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/routes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/routes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/runtime.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/runtime.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/services.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/services.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/session-panel.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/session-panel.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/tokens.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/tokens.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/typeface.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/typeface.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/usage.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/usage.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/contracts/src/workspace-sections.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/contracts/src/workspace-sections.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/node/cache-file.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/node/cache-file.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/node/dsh.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/node/dsh.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/node/harness-home.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/node/harness-home.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/node/http.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/node/http.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/node/package-root.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/node/package-root.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/node/session-events.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/node/session-events.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/batch-select.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/batch-select.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/body-properties.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/body-properties.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/bus.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/bus.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/chat-dom.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/chat-dom.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/colour.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/colour.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/desktop-band.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/desktop-band.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/dom.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/dom.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/frame.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/frame.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/host-chat.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/host-chat.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/host-seats.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/host-seats.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/host-services.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/host-services.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/host-types.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/host-types.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/host.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/host.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/layout-elements.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/layout-elements.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/match-plan.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/match-plan.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/notify.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/notify.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/part-classes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/part-classes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/parts-table.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/parts-table.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/parts.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/parts.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/resource.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/resource.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/scaled-layer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/scaled-layer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/scheduler.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/scheduler.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/scroll-ease.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/scroll-ease.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/scroll-owner.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/scroll-owner.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/settings-binding.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/settings-binding.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/size-bus.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/size-bus.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/skin.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/skin.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/stylesheet.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/stylesheet.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/engine/src/workspace-composer.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/engine/src/workspace-composer.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/data/prices.json",
+      "to": "packages/client/olumi-ui/presentation/packages/host/data/prices.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/diagram-skill.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/diagram-skill.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/host-services.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/host-services.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/index.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/index.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/paths.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/paths.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/prices-document.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/prices-document.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/routes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/routes.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/search.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/search.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-compact.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-compact.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-cost.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-cost.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-name.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-name.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-panel-context.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-panel-context.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-panel-event.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-panel-event.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-panel-round.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-panel-round.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-panel.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-panel.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/usage-fold.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/usage-fold.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/usage-ledger.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/usage-ledger.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/usage-record.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/usage-record.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/usage-summary.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/usage-summary.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/usage.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/usage.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/widget-usage.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/widget-usage.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/preferences.d.ts",
+      "to": "packages/client/olumi-ui/presentation/preferences.d.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/build/combines.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/build/combines.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/build/css.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/build/css.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/build/feature-sheets.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/build/feature-sheets.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/build/part-template.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/build/part-template.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/build/selector-buckets.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/build/selector-buckets.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/build/theme-tokens.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/build/theme-tokens.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/compile.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/compile.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/compile.test.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/compile.test.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/shared/minify-css.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/shared/minify-css.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/shared/motion-tokens.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/shared/motion-tokens.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/scripts/shared/read-manifests.mjs",
+      "to": "packages/client/olumi-ui/presentation/scripts/shared/read-manifests.mjs"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/appearance-edit.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/appearance-edit.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/appearance-parity.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/appearance-parity.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/host-parity.host.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/host-parity.host.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/mascot-motion.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/mascot-motion.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/mascot-parity.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/mascot-parity.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/model-parity.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/model-parity.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tsconfig.json",
+      "to": "packages/client/olumi-ui/presentation/tsconfig.json"
+    },
+    {
+      "from": "plugins/ui/presentation/vitest.config.mjs",
+      "to": "packages/client/olumi-ui/presentation/vitest.config.mjs"
+    },
+    {
+      "from": "plugins/ui/skills/olumi-diagram/SKILL.md",
+      "to": "packages/client/olumi-ui/skills/olumi-diagram/SKILL.md"
+    },
+    {
+      "from": "plugins/ui/src/client/assets/olumi.svg",
+      "to": "packages/client/olumi-ui/src/client/assets/olumi.svg"
+    },
+    {
+      "from": "plugins/ui/src/client/chat/content.css",
+      "to": "packages/client/olumi-ui/src/client/chat/content.css"
+    },
+    {
+      "from": "plugins/ui/src/client/components/controls.module.css",
+      "to": "packages/client/olumi-ui/src/client/components/controls.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/components/fields.tsx",
+      "to": "packages/client/olumi-ui/src/client/components/fields.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/components/index.ts",
+      "to": "packages/client/olumi-ui/src/client/components/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/components/overlays.tsx",
+      "to": "packages/client/olumi-ui/src/client/components/overlays.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/components/selection.tsx",
+      "to": "packages/client/olumi-ui/src/client/components/selection.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/ComposerDirectory.tsx",
+      "to": "packages/client/olumi-ui/src/client/composer/ComposerDirectory.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/ComposerOptions.tsx",
+      "to": "packages/client/olumi-ui/src/client/composer/ComposerOptions.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/index.ts",
+      "to": "packages/client/olumi-ui/src/client/composer/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/composer/workbench.css",
+      "to": "packages/client/olumi-ui/src/client/composer/workbench.css"
+    },
+    {
+      "from": "plugins/ui/src/client/desktop/dock-unread.ts",
+      "to": "packages/client/olumi-ui/src/client/desktop/dock-unread.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/home/Home.module.css",
+      "to": "packages/client/olumi-ui/src/client/home/Home.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/home/Home.tsx",
+      "to": "packages/client/olumi-ui/src/client/home/Home.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/home/index.ts",
+      "to": "packages/client/olumi-ui/src/client/home/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/index.ts",
+      "to": "packages/client/olumi-ui/src/client/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/ComposerLayout.tsx",
+      "to": "packages/client/olumi-ui/src/client/layouts/ComposerLayout.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/ListRow.tsx",
+      "to": "packages/client/olumi-ui/src/client/layouts/ListRow.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/SettingsLayout.tsx",
+      "to": "packages/client/olumi-ui/src/client/layouts/SettingsLayout.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/index.ts",
+      "to": "packages/client/olumi-ui/src/client/layouts/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/layouts/layouts.module.css",
+      "to": "packages/client/olumi-ui/src/client/layouts/layouts.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/ComposerMascot.tsx",
+      "to": "packages/client/olumi-ui/src/client/mascot/ComposerMascot.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/MascotPreview.tsx",
+      "to": "packages/client/olumi-ui/src/client/mascot/MascotPreview.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/Sprite.tsx",
+      "to": "packages/client/olumi-ui/src/client/mascot/Sprite.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/assets.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/assets.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/locales.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/locales.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/mascot.module.css",
+      "to": "packages/client/olumi-ui/src/client/mascot/mascot.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/native-character.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/native-character.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/player.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/player.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/mascot/timing.ts",
+      "to": "packages/client/olumi-ui/src/client/mascot/timing.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/FontPicker.tsx",
+      "to": "packages/client/olumi-ui/src/client/settings/FontPicker.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/SettingsPage.tsx",
+      "to": "packages/client/olumi-ui/src/client/settings/SettingsPage.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/editor.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/editor.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/fonts.module.css",
+      "to": "packages/client/olumi-ui/src/client/settings/fonts.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/index.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/locales.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/locales.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/MigrationGroup.tsx",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/MigrationGroup.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/locales.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/locales.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/migration.module.css",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/migration.module.css"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/migration/service.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/migration/service.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/settings/preferences.ts",
+      "to": "packages/client/olumi-ui/src/client/settings/preferences.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/sidebar/sidebar.css",
+      "to": "packages/client/olumi-ui/src/client/sidebar/sidebar.css"
+    },
+    {
+      "from": "plugins/ui/src/client/theme/BrandMark.tsx",
+      "to": "packages/client/olumi-ui/src/client/theme/BrandMark.tsx"
+    },
+    {
+      "from": "plugins/ui/src/client/theme/presentation.ts",
+      "to": "packages/client/olumi-ui/src/client/theme/presentation.ts"
+    },
+    {
+      "from": "plugins/ui/src/client/theme/theme.css",
+      "to": "packages/client/olumi-ui/src/client/theme/theme.css"
+    },
+    {
+      "from": "plugins/ui/src/client/tokens/base.css",
+      "to": "packages/client/olumi-ui/src/client/tokens/base.css"
+    },
+    {
+      "from": "plugins/ui/src/css-modules.d.ts",
+      "to": "packages/client/olumi-ui/src/css-modules.d.ts"
+    },
+    {
+      "from": "plugins/ui/src/feature.ts",
+      "to": "packages/client/olumi-ui/src/feature.ts"
+    },
+    {
+      "from": "plugins/ui/src/index.ts",
+      "to": "packages/client/olumi-ui/src/index.ts"
+    },
+    {
+      "from": "plugins/ui/src/preferences.ts",
+      "to": "packages/client/olumi-ui/src/preferences.ts"
+    },
+    {
+      "from": "plugins/ui/tests/composer.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/composer.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/controls.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/controls.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/desktop.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/desktop.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/home.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/home.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/isolation.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/isolation.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/mascot-player.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/mascot-player.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/mascot-ui.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/mascot-ui.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/mascot.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/mascot.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/migration-ui.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/migration-ui.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/migration.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/migration.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/preferences.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/preferences.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/preferences.host.spec.ts",
+      "to": "packages/client/olumi-ui/tests/preferences.host.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/prefs-parity-migration.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/prefs-parity-migration.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/prefs-parity.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/prefs-parity.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tests/settings.client.spec.tsx",
+      "to": "packages/client/olumi-ui/tests/settings.client.spec.tsx"
+    },
+    {
+      "from": "plugins/ui/tests/theme.client.spec.ts",
+      "to": "packages/client/olumi-ui/tests/theme.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/tsconfig.client.json",
+      "to": "packages/client/olumi-ui/tsconfig.client.json"
+    },
+    {
+      "from": "plugins/ui/tsconfig.host.json",
+      "to": "packages/client/olumi-ui/tsconfig.host.json"
+    },
+    {
+      "from": "plugins/ui/tsconfig.json",
+      "to": "packages/client/olumi-ui/tsconfig.json"
+    },
+    {
+      "from": "plugins/ui/tsdown.config.ts",
+      "to": "packages/client/olumi-ui/tsdown.config.ts"
     },
     {
       "from": "plugins/input/README.md",
@@ -1039,6 +4107,17 @@
       ]
     },
     {
+      "id": "ui-composer",
+      "patch": "engine/patches/ui-composer.patch",
+      "purpose": "提供输入区布局标记和权限选择请求入口，保留原编辑器、权限确认与提交回调",
+      "test": "olumi-ui composer、ui-conversation input-bar、ui-permission-presets permission-select",
+      "retire": "官方公开等效的布局标记和带确认的权限选择接口",
+      "files": 4,
+      "dependsOn": [
+        "conversation"
+      ]
+    },
+    {
       "id": "layout",
       "patch": "engine/patches/layout.patch",
       "purpose": "侧栏开合与焦点",
@@ -1137,7 +4216,9 @@
       "test": "tests/build.test.mjs",
       "retire": "上游提供按目标复用构建和运行时的入口",
       "files": 2,
-      "dependsOn": ["desktop"]
+      "dependsOn": [
+        "desktop"
+      ]
     },
     {
       "id": "archive-reuse",
@@ -1146,7 +4227,9 @@
       "test": "tests/archive-reuse.test.mjs",
       "retire": "上游提供本地增量归档",
       "files": 2,
-      "dependsOn": ["incremental"]
+      "dependsOn": [
+        "incremental"
+      ]
     },
     {
       "id": "runtime-reuse",
@@ -1155,7 +4238,9 @@
       "test": "tests/runtime-reuse.integration.mjs",
       "retire": "上游支持已安装生产依赖的增量更新",
       "files": 1,
-      "dependsOn": ["archive-reuse"]
+      "dependsOn": [
+        "archive-reuse"
+      ]
     },
     {
       "id": "documentation",
@@ -1174,7 +4259,7 @@
       "purpose": "既有定制的回归与测试适配",
       "test": "vitest",
       "retire": "对应行为由上游测试覆盖",
-      "files": 206,
+      "files": 207,
       "dependsOn": [
         "workspace",
         "models",
@@ -1197,12 +4282,30 @@
       ]
     },
     {
+      "id": "ui-distribution",
+      "patch": "engine/patches/ui-distribution.patch",
+      "purpose": "从桌面依赖和内置检查器中排除第三方宣传图片，保留运行代码和许可",
+      "test": "runtime-file-policy.spec、devtools-build.e2e、macOS 安装包清单",
+      "retire": "上游不再打包 SDK 仓库标志和检查器宣传图",
+      "files": 4,
+      "dependsOn": []
+    },
+    {
+      "id": "ui-config",
+      "patch": "engine/patches/ui-config.patch",
+      "purpose": "保护常驻 UI 入口，按原配置的角标停用记录设置独立开关",
+      "test": "config-editor profile-rows、plugin-manager manager",
+      "retire": "上游支持跨插件配置迁移与产品级常驻插件声明",
+      "files": 4,
+      "dependsOn": []
+    },
+    {
       "id": "integration",
       "patch": "engine/patches/integration.patch",
       "purpose": "引擎组装、构建及跨服务接入",
       "test": "build:check",
       "retire": "上游原生构建及相关接入满足产品需求",
-      "files": 55,
+      "files": 56,
       "dependsOn": [
         "sessions",
         "inference"

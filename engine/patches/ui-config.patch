@@ -1,0 +1,132 @@
+diff --git a/packages/boot/app-boot/src/compatibility-preflight.ts b/packages/boot/app-boot/src/compatibility-preflight.ts
+--- a/packages/boot/app-boot/src/compatibility-preflight.ts
++++ b/packages/boot/app-boot/src/compatibility-preflight.ts
+@@ -181,7 +181,26 @@ export function prepareProfilePatches(
+   ctx: Context, patches: PatchOptions[], parentURL: string, binName = 'dsh',
+ ): PatchOptions[] {
+   if (ctx.get('profileContext') === undefined) return patches
+-  const entries = applyEntryPatches([], structuredClone(patches), patchWarning(ctx)).data
++  // The retired Dock row is absent by the time plugins run. Resolve its overrides in the
++  // original bundle layer, then discard it before admission or import.
++  const layers = structuredClone(patches)
++  const legacy = { id: 'olumi-desktop-ui', name: '@deepseek-ai/dsh-client-olumi-desktop-ui' }
++  const isUi = (row: EntryOptions) => row.id === 'olumi-ui' && row.name === '@deepseek-ai/dsh-client-olumi-ui'
++  const migrate = layers.some(patch => patch.id === legacy.id && Object.hasOwn(patch, 'disabled'))
++    && !layers.some(patch => patch.insert?.some(row => row.id === legacy.id))
++  const bundle = migrate ? layers.find(patch => !patch.id && patch.insert?.some(isUi))?.insert : undefined
++  bundle?.push(legacy)
++  const entries = applyEntryPatches([], layers, patchWarning(ctx)).data
++  const position = bundle && entries.findIndex(row => row.id === legacy.id && row.name === legacy.name)
++  if (position !== undefined && position >= 0) {
++    const [retired] = entries.splice(position, 1)
++    const ui = entries.find(isUi)
++    const config: unknown = ui?.config ?? {}
++    if (retired?.disabled === true && ui && typeof config === 'object' && config !== null
++      && !Array.isArray(config) && !('__jsExpr' in config) && !('dockBadge' in config)) {
++      ui.config = { ...config, dockBadge: false }
++    }
++  }
+   const rows = prepareProfileEntries(ctx, entries, parentURL, binName)
+   return rows.length === 0 ? [] : [{ insert: rows }]
+ }
+diff --git a/packages/boot/config-editor/tests/profile-rows.spec.ts b/packages/boot/config-editor/tests/profile-rows.spec.ts
+--- a/packages/boot/config-editor/tests/profile-rows.spec.ts
++++ b/packages/boot/config-editor/tests/profile-rows.spec.ts
+@@ -1,7 +1,73 @@
+ /** Row insertion, removal, and config replacement through a real profile, root Include, and Loader. */
+-import { rmSync, writeFileSync } from 'node:fs'
++import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
++import { join } from 'node:path'
+ import { expect, it } from 'vitest'
+ import { FiberState } from '@deepseek-ai/cordis'
++import { boot, prepareProfilePatches, readProfilePatches, reconcileProfilePatches } from '@deepseek-ai/dsh-app-boot'
+ import { editorProfile, HEADER, PROBE, TEMPLATE, WAITING } from './profile-fixture.ts'
+-
++
++it('uses only the last applicable legacy switch, without hiding unrelated patch warnings', async () => {
++  const { ctx, warnings } = await editorProfile()
++  const ui = { id: 'olumi-ui', name: '@deepseek-ai/dsh-client-olumi-ui' }
++  const legacy = { id: 'olumi-desktop-ui', name: '@deepseek-ai/dsh-client-olumi-desktop-ui', disabled: true }
++  const bundle = { insert: [ui, { id: 'other', name: PROBE }] }
++  const patches = [bundle, legacy, { id: 'other', disabled: true }, { id: 'missing', disabled: true }]
++  const before = structuredClone(patches)
++  const base = import.meta.url
++  expect(prepareProfilePatches(ctx, patches, base)).toEqual([{ insert: [
++    { ...ui, config: { dockBadge: false } }, { id: 'other', name: PROBE, disabled: true },
++  ] }])
++  expect(patches).toEqual(before)
++  expect(warnings().flat()).toContain('patch: entry "missing" not found')
++  expect(warnings().flat()).not.toContain('patch: entry "olumi-desktop-ui" not found')
++  expect(prepareProfilePatches(ctx, [bundle], base)).toEqual([bundle])
++  const first = { id: 'first', name: PROBE }
++  expect(prepareProfilePatches(ctx, [{ insert: [first, ui] }, legacy], base))
++    .toEqual([{ insert: [first, { ...ui, config: { dockBadge: false } }] }])
++  expect(prepareProfilePatches(ctx, [legacy, bundle], base)).toEqual([bundle])
++  for (const disabled of [false, null]) {
++    expect(prepareProfilePatches(ctx, [bundle, legacy, { id: legacy.id, disabled }], base)).toEqual([bundle])
++  }
++  expect(prepareProfilePatches(ctx, [bundle, { ...legacy, name: 'another-package' }], base)).toEqual([bundle])
++  for (const config of [{ dockBadge: false }, { dockBadge: true }, { __jsExpr: '({ dockBadge: true })' }]) {
++    const configured = { insert: [{ ...ui, config }] }
++    expect(prepareProfilePatches(ctx, [configured, legacy], base)).toEqual([configured])
++  }
++  const custom = { insert: [ui, { id: legacy.id, name: PROBE }] }
++  expect(prepareProfilePatches(ctx, [custom, { id: legacy.id, disabled: true }], base))
++    .toEqual([{ insert: [ui, { id: legacy.id, name: PROBE, disabled: true }] }])
++})
++
++it('keeps the old Dock opt-out until the user edits the badge, including after restart', async () => {
++  const { ctx, profile, read, row } = await editorProfile()
++  const id = 'olumi-ui'
++  const name = '@deepseek-ai/dsh-client-olumi-ui'
++  const plugin = join(profile.dir, 'node_modules', name)
++  mkdirSync(plugin, { recursive: true })
++  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name, type: 'module', exports: './index.mjs' }))
++  writeFileSync(join(plugin, 'index.mjs'), 'export function apply() {}\n')
++  writeFileSync(join(profile.dir, 'node_modules/test-bundle/cordis.patch.yml'), JSON.stringify([{ insert: [{ id, name }] }]))
++  const legacy = '# keep me\n- id: olumi-desktop-ui\n  disabled: true\n'
++  writeFileSync(profile.patchPath, legacy)
++  await reconcileProfilePatches(ctx, readProfilePatches('test', profile), 'test')
++  expect(read()).toBe(legacy)
++  expect(row(id).fiber?.state).toBe(FiberState.ACTIVE)
++  expect(row(id).options.config).toEqual({ dockBadge: false })
++  await ctx.configEditor.edit(row(id), () => ({ theme: false }))
++  expect(row(id).options.config).toEqual({ theme: false, dockBadge: false })
++  await ctx.configEditor.edit(row(id), current => ({ ...current, dockBadge: true }))
++  const saved = read()
++  expect(saved).toContain(legacy)
++  await ctx.fiber.dispose()
++  const restarted = await boot('test', join(profile.dir, 'cordis.yml'), readProfilePatches('test', profile), host => {
++    host.provide('profileContext', profile)
++  })
++  try {
++    expect(restarted.loader.resolve(`include:${id}`).options.config).toEqual({ theme: false, dockBadge: true })
++    expect(read()).toBe(saved)
++  } finally {
++    await restarted.fiber.dispose()
++  }
++})
++
+ const RESTORE_WARNING = 'Prior profile patches did not reconcile after a rejected write'
+diff --git a/packages/boot/plugin-manager/tests/manager.spec.ts b/packages/boot/plugin-manager/tests/manager.spec.ts
+--- a/packages/boot/plugin-manager/tests/manager.spec.ts
++++ b/packages/boot/plugin-manager/tests/manager.spec.ts
+@@ -1069,6 +1069,7 @@
+ it.each([
+   '@deepseek-ai/dsh-host-plugin-inventory',
+   '@deepseek-ai/dsh-typert-registry',
++  '@deepseek-ai/dsh-client-olumi-ui',
+   '@deepseek-ai/dsh-api-remotes',
+   '@deepseek-ai/dsh-api-remote-access',
+ ])('protects the management dependency %s and its containing bundle', async (name) => {
+diff --git a/packages/util/official-bundles/src/plugin-manager.ts b/packages/util/official-bundles/src/plugin-manager.ts
+--- a/packages/util/official-bundles/src/plugin-manager.ts
++++ b/packages/util/official-bundles/src/plugin-manager.ts
+@@ -10,6 +10,7 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
+   '@deepseek-ai/cordis-plugin-include', '@deepseek-ai/dsh-api-gateway',
+   '@deepseek-ai/dsh-host-webserver', '@deepseek-ai/dsh-client-modules',
+   '@deepseek-ai/dsh-client-ui-plugin-manager',
++  '@deepseek-ai/dsh-client-olumi-ui',
+   '@deepseek-ai/dsh-host-plugin-inventory', '@deepseek-ai/dsh-typert-registry',
+   '@deepseek-ai/dsh-api-remotes', '@deepseek-ai/dsh-api-remote-access',
+   '@deepseek-ai/cordis-plugin-timer', '@deepseek-ai/dsh-client-connection',

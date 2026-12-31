@@ -1,0 +1,59 @@
+/* The host workspace picker already selects its main folder. Do not hide a
+   remote/subdirectory choice or a contribution from another plugin. */
+body[data-olumi-active][data-dsh-claude-style] [data-olumi-directory]:has([data-olumi-default-folder]) { display: none; }
+body[data-olumi-active][data-dsh-claude-style] [data-composer-context] [data-composer-options]:has([data-olumi-directory]) {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-olumi-directory] { display: flex; min-width: 0; max-width: 100%; }
+[data-olumi-directory] > [data-slot] > span { min-width: 0; max-width: 100%; }
+
+/* Keep the host's resident editor, placeholder, attachment rail, model selector and action states. */
+body[data-olumi-active]:not([data-dsh-claude-style]) [data-conversation-variant='main'][data-content-phase='hero'] {
+  & [data-conversation-scroll] { justify-content: safe center; }
+  & [data-composer-seat] { --dsh-composer-card-max-width: var(--olumi-composer-width); }
+
+  & [data-composer-context], & [data-composer-options] {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--olumi-gap-inline);
+  }
+  & [data-composer-context] { padding-inline: var(--dsh-composer-side-clearance); }
+  & [data-composer-options] { max-width: 100%; flex: 1 1 12em; justify-content: flex-end; }
+
+  & [data-composer-card] {
+    container: olumi-workbench / inline-size;
+    --dsw-radius-panel: var(--olumi-composer-radius);
+    font-size: calc(15px + var(--dsh-content-font-delta, 0px));
+  }
+  & [data-composer-card]:has([data-composer-input]:focus-visible) {
+    --dsw-elevation-stroke-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  }
+  & [data-composer-placeholder] { color: var(--dsw-alias-label-secondary); }
+  & [data-composer-toolbar], & [data-composer-tools], & [data-composer-trailing] {
+    gap: var(--olumi-gap-inline);
+    max-width: 100%;
+  }
+  & [data-composer-tools] { flex-wrap: wrap; }
+
+  @media (pointer: coarse) {
+    & [data-composer-card] { font-size: max(16px, calc(15px + var(--dsh-content-font-delta, 0px))); }
+  }
+
+  @container olumi-workbench (max-width: 420px) {
+    & [data-composer-tools] { flex-basis: 100%; }
+    /* With two rows the model can keep its name even when the one-row measurement requests an icon. */
+    & [data-slot='conversation.input.model'] {
+      --dsh-composer-model-text-display: block;
+      --dsh-composer-model-icon-display: none;
+    }
+    & [data-slot='conversation.input.model'] button[aria-haspopup='menu'] { max-width: 100%; }
+  }
+}
+
+body[data-olumi-theme]:not([data-dsh-claude-style]) [data-conversation-variant='main'][data-content-phase='hero'] [data-composer-primary] {
+  --dsw-alias-button-info-fill: var(--dsw-alias-button-primary-fill);
+  --dsw-alias-button-info-hover: var(--dsw-alias-button-primary-hover);
+  --dsw-alias-label-on-color: var(--dsw-alias-label-primary-foreground);
+}

@@ -1,0 +1,29 @@
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--dsw-font-xs-13);
+}
+
+.sample {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--olumi-gap-field);
+  font: var(--dsw-font-s-14);
+}
+
+.picker .sample { text-align: start; }
+.manual { display: flex; align-items: center; gap: var(--olumi-gap-inline); }
+.hint { font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-secondary); }
+
+@container olumi-field (max-width: 460px) {
+  .sample { text-align: start; }
+}

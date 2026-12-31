@@ -1,0 +1,96 @@
+diff --git a/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx b/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
+index bea761a6e3148a56306b3efd359ae487b2fb9dc3..02866ec77d81ce11945a3b196fc0fc0837781825 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
+@@ -508,8 +508,8 @@ export const InputBar = memo(function InputBar({
+           hint={hint}
+           showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
+         />
+-        <div ref={rowRef} className={css.row}>
+-          <div className={css.tools} hidden={activity}>
++        <div ref={rowRef} className={css.row} data-composer-toolbar="">
++          <div className={css.tools} data-composer-tools="" hidden={activity}>
+             <Tooltip label={t('input.commands')} side="top" delayMs={500} portal>
+               <button
+                 type="button"
+@@ -541,7 +541,7 @@ export const InputBar = memo(function InputBar({
+               ? null
+               : renderSlot('conversation.input.left', {})}
+           </div>
+-          <div className={clsx(css.trailing, activity && css.trailingActive)}>
++          <div className={clsx(css.trailing, activity && css.trailingActive)} data-composer-trailing="">
+             <div className={css.standardControls} hidden={activity}>
+               {input === undefined || sessionId === undefined
+                 ? null
+@@ -574,6 +574,7 @@ export const InputBar = memo(function InputBar({
+                 <button
+                   type="button"
+                   className={css.primary}
++                  data-composer-primary=""
+                   aria-label={primaryLabel}
+                   aria-busy={sending}
+                   data-sending={sending ? '' : undefined}
+diff --git a/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx b/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+index ce4da7d9cdb2826479a2e301f54c60278830aa90..faf40bd4c8e6461927f11a55332a92cdc319e29b 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+@@ -55,6 +55,7 @@ export function WorkspaceChip({ buttonRef, label, renderSlot, marked = false, me
+       ref={buttonRef}
+       type="button"
+       className={css.workspace}
++      title={label}
+       aria-label={t('hero.chooseWorkspace')}
+       // The name reads the marks and then the button's own label; a list whose marks render nothing adds nothing.
+       {...marked ? { id, 'aria-labelledby': `${markId} ${id}` } : {}}
+diff --git a/packages/client/ui-permission-presets/src/client/PermissionSelect.tsx b/packages/client/ui-permission-presets/src/client/PermissionSelect.tsx
+index af232b11fb665a2b148333667c1515e63de17ff5..d1ad4fdbf17fe668e7686ddbc6d0695d32a8ece2 100644
+--- a/packages/client/ui-permission-presets/src/client/PermissionSelect.tsx
++++ b/packages/client/ui-permission-presets/src/client/PermissionSelect.tsx
+@@ -187,4 +187,17 @@ export function PermissionSelect({
+             title={current === undefined ? undefined : optionDescription(current, t)}
+             disabled={locked || busy}
++            ref={button => {
++              if (!button) return
++              // Alternate composer renderers request a pick on this session's
++              // trigger. The existing catalog, lock and risk dialog still own it.
++              const request = (event: Event) => {
++                if (event.target !== button || button.disabled || !(event instanceof CustomEvent)) return
++                const value: unknown = event.detail
++                if (typeof value !== 'string' || !catalog.options.some(option => option.value === value)) return
++                choose(value)
++              }
++              button.addEventListener('olumi:permission-pick', request)
++              return () => button.removeEventListener('olumi:permission-pick', request)
++            }}
+             onClick={() => { setOpen(!open) }}
+           >
+diff --git a/packages/client/ui-permission-presets/tests/permission-select.client.spec.tsx b/packages/client/ui-permission-presets/tests/permission-select.client.spec.tsx
+index 78654aef56d8446c67dd6a66795e531788e0e7f5..5099353a82bef4a1e065f3c7da0111b85096cbea 100644
+--- a/packages/client/ui-permission-presets/tests/permission-select.client.spec.tsx
++++ b/packages/client/ui-permission-presets/tests/permission-select.client.spec.tsx
+@@ -62,4 +62,25 @@ function trigger(): HTMLButtonElement {
+ 
+ describe('PermissionSelect', () => {
++  it.each(['auto', 'danger-full-access'])('keeps confirmation for a composer request for %s', preset => {
++    const { select } = setup()
++    fireEvent(trigger(), new CustomEvent('olumi:permission-pick', { detail: preset }))
++    expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
++    fireEvent.click(screen.getByRole('button', { name: '取消' }))
++    expect(select).not.toHaveBeenCalled()
++  })
++
++  it('rejects stale or locked composer choices and submits a valid choice once', async () => {
++    const { props, select, view } = setup({ locked: true })
++    const request = (detail: string) => fireEvent(trigger(), new CustomEvent('olumi:permission-pick', { detail }))
++    request('read-only')
++    view.rerender(<PermissionSelect {...props} locked={false} />)
++    request('absent')
++    request('workspace-write')
++    expect(select).not.toHaveBeenCalled()
++    request('read-only')
++    expect(select).toHaveBeenCalledExactlyOnceWith('read-only')
++    await act(async () => {})
++  })
++
+   it('renders only when both the Session selection and process catalog exist', () => {
+     const missingSelection = setup({ selection: undefined })

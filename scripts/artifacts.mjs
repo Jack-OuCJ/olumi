@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { engine, git, lock, product, state } from './engine.mjs'
 
@@ -16,6 +16,11 @@ const bundle = join(engine, macStage, 'olumi.app')
 export const trace = join(state, 'build.json')
 export const isMac = command => command === 'mac' || command === 'mac-development'
 export const needsDesktop = command => isMac(command) || ['desktop', 'verify'].includes(command)
+
+export function productDigest(root) {
+  const inputs = ['package.json', 'scripts', 'engine', 'product', 'tests', 'modules', 'plugins', 'desktop', 'docs']
+  return digest(root, inputs.filter(name => existsSync(join(root, name))))
+}
 
 export function digest(dir, names) {
   const hash = createHash('sha256')
@@ -206,7 +211,7 @@ export function stagedApp() {
   return lstatSync(bundle, { bigint: true, throwIfNoEntry: false })?.birthtimeNs
 }
 
-function macArtifact(commit, env) {
+export function macArtifact(commit, env) {
   if (!stagedApp()) throw Error(`Missing ${bundle}`)
   // The engine's read-only inspector checks the plist, executable, ASAR and all internal links.
   const result = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '-e', `

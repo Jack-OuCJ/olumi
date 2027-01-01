@@ -210,7 +210,10 @@ async function publish(io, staged, arm, fence) {
     assert.equal(digest(path), hashes[name], `数据发生变化：${name}`)
   }
   const original = identity(app), candidate = identity(staged)
-  verify(staged, 'new'); verify(app, 'old')
+  verify(source, 'new'); verify(staged, 'new'); verify(app, 'old')
+  // Keychain and Git can block. Drain write notifications and confirm the
+  // app is still stopped after that lookup. Never gate rollback on a release.
+  io.recheck()
   await fence()
   assert.deepEqual(identity(app), original)
   assert.deepEqual(identity(staged), candidate)

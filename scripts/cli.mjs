@@ -8,7 +8,7 @@ async function main() {
   if (JSON.parse(readFileSync(join(root, 'package.json'))).version !== product.version) throw Error('Product versions differ')
   if (command === 'check') return checkRelease(args[0])
   if (command === 'export') return exportCandidate(args[0])
-  if (command === 'prepare' || command === 'refresh') return prepare({ refresh: command === 'refresh' })
+  if (command === 'prepare' || command === 'refresh') return prepare()
   if (command === 'upgrade') return prepare({ onPrepared: record => upgrade(args[0], record) })
   if (command === 'deploy') {
     const { deploy } = await import('./deploy.mjs')

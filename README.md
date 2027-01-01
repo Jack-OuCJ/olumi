@@ -8,7 +8,7 @@ olumi 是基于 DeepSeek Harness（DSH）的独立产品，提供 Web 和桌面�
 | --- | --- |
 | olumi `0.1.0+1` | [产品声明](product/product.json)记录版本和构建号。产品版本须与 [package.json](package.json) 一致。 |
 | DSH `0.4.0-rc.1` | [引擎锁](engine/engine.lock.json)固定官方提交 `a27af8b` 和基础树 `baseTree`。插件兼容性按 DSH 版本判断。 |
-| 集成树 `tree` | 组装后的预期 Git 树。`referenceTree` 仅用于对照原 Fork `3fccda9`，不作为重构后的验收值。 |
+| 集成树 `tree` | 组装后的完整 Git 树，记录在候选和构建回执中。锁中的 `referenceTree` 仅用于对照原 Fork `3fccda9`。 |
 
 在[组装清单](engine/overlay.json)中查找文件归属。`files` 将 `plugins/` 下的独立包和 `modules/` 下的宿主适配代码映射到引擎。修改上游已有文件时，更新 `engine/patches/` 下对应的功能补丁和清单中的文件数。每个目标路径只能有一个来源。
 
@@ -65,11 +65,11 @@ pnpm run dev
 
 回到独立开发或试合并官方版本前，执行 `unset OLUMI_DSH_SOURCE OLUMI_DSH_SPLIT`。
 
-修改产品源码后，先核对差异。只有预期的组装内容发生变化时，才运行以下命令更新 `tree`。检查锁文件差异后，重新启动开发服务。
+修改产品源码后，检查源码和组装清单的差异。重新组装只更新本地候选，不改引擎锁。旧命令 `engine:refresh` 与 `engine:prepare` 等效。
 
 ```sh
-pnpm run engine:refresh
-git diff -- engine/engine.lock.json
+pnpm run engine:prepare
+git -C .olumi/engine rev-parse HEAD 'HEAD^{tree}'
 ```
 
 ## 内置插件
@@ -110,11 +110,9 @@ pnpm run dev --patch "$PWD/disable-models.yml"
 
 ### 单包构建
 
-在产品根目录检查源码差异。新增文件须在组装清单中声明，目标为 `packages/client/olumi-<包名>/`。更新集成树后，以下命令只打包 `models`，不运行桌面打包或安装。
+在产品根目录检查源码差异。新增文件须在组装清单中声明，目标为 `packages/client/olumi-<包名>/`。以下命令自动组装，只打包 `models`，不运行桌面打包或安装。
 
 ```sh
-pnpm run engine:refresh
-git diff -- engine/engine.lock.json
 pnpm run build:plugin models
 ```
 
@@ -144,9 +142,15 @@ pnpm run build:plugin models
 
 功能开发和测试在工单工作区完成。确认 PR 已合入远端默认分支后，将本机固定原仓快进到获准的提交。正式版本只在该原仓运行 `pnpm run package:mac`，并从同一原仓安装。
 
+正式打包时，Worker 从干净产品提交另取一份源码，在独立的 Git 仓库复算集成树。脚本复核安装包和产品输入后，自动保存发布记录（Release）。看到 `Release verified and saved` 才算成功。开发包不生成发布记录。
+
+每份检出在 `~/.olumi-releases/` 有独立记录。目录权限为 `0700`，文件权限为 `0600`。macOS 登录钥匙串保存当前记录的文件身份和内容指纹。新一轮正式打包开始使用缓存前，旧记录失效。未通过核验的缓存成品不能直接沿用。
+
+预检和安装自动核对发布记录与实际包，不再接受 `--expected` 或 `--approve`。机主无需保存或输入摘要。记录缺失、被替换或钥匙串不可用时停止。先排查原因，再从获准提交重新正式打包，不用待安装包或回执补写记录。
+
 由机主手动退出，脚本只替换 `~/Applications/olumi.app`，保留配置和外部插件。保持现有本地版运行，不要并行打包或部署。**退出会中断任务**，请先保存工作。
 
-1. 在独立于 olumi 的 macOS 终端中进入产品仓根目录。运行只读预检，核对 `Verified` 行中的包路径、产品和集成提交。记下行末的 SHA-256 摘要。
+1. 在独立于 olumi 的 macOS 终端中进入产品仓根目录。运行只读预检，核对 `Verified` 行中的包路径、产品和集成提交。
 
    ```sh
    pnpm run deploy:mac --check
@@ -158,14 +162,15 @@ pnpm run build:plugin models
    - 默认备份 Desktop 配置、会话和附件，还包括已有的存储、状态、搜索缓存及 Electron 数据。逐个用 `--data-dir <绝对路径>` 补充独立的插件数据目录。只指定不重叠的真实目录，不要指定整个用户目录。
    - 脚本会盘点 Host 打开的 SQLite 库。其他需核验的库可逐个追加文件绝对路径。库必须在备份范围内；符号链接只保留链接本身。
 
-3. 先按[部署备份](#部署备份)标记需要长期保留的版本。请机主确认本次目标、备份范围和成功后的自动轮换。获准在约定时间切换后，将占位符换成预检的完整摘要，执行一次：
+3. 先按[部署备份](#部署备份)标记需要长期保留的版本。在约定的切换时间运行安装命令，沿用预检的数据参数：
 
    ```sh
-   pnpm run deploy:mac --approve '<SHA-256>'
+   pnpm run deploy:mac --install
    ```
 
-4. 等终端显示「监测已就绪」，再在 olumi 中亲自按 **⌘Q**，如有原生弹窗就点「退出」。请在两分钟内完成，不用在终端输入「退出」。保持终端打开，不要自行重开应用。
-5. 等待终端报告核验通过。脚本确认主程序和 Host 正常退出，在关键目录停止写入后冷备并检查 SQLite 完整性。交换应用后只在后台重开一次。应用和本机服务核验通过后，脚本在 `~/.dsh/backups/olumi-v2-<本次编号>/` 写入 `success.json`。
+4. 请机主核对目标与备份范围。接受成功后的自动轮换，并同意现在切换时，由机主在终端输入 `确认切换`。其他输入取消安装，非交互终端不能确认。
+5. 等终端显示「监测已就绪」，再在 olumi 中亲自按 **⌘Q**，如有原生弹窗就点「退出」。请在两分钟内完成，不用在终端输入「退出」。保持终端打开，不要自行重开应用。
+6. 等待终端报告核验通过。脚本确认主程序和 Host 正常退出，在关键目录停止写入后冷备并检查 SQLite 完整性。交换应用后只在后台重开一次。应用和本机服务核验通过后，脚本在 `~/.dsh/backups/olumi-v2-<本次编号>/` 写入 `success.json`。
 
 没有成功回执时，保留本次目录，核对终端最后一步和已安装版本。不要重试或自行重开。只有交换后新版校验失败且仍能确认停机和新旧包身份时，脚本才尝试换回已核验的旧版。启动后不自动回退。等待退出超时时，脚本仅在确认原进程仍在、未交换且暂存包无占用时回收本轮暂存包。
 
@@ -215,7 +220,8 @@ pnpm run backups apply '<预览摘要>'
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `Product tree differs` | 组装结果与锁定树不符 | 核对清单和输入差异。恢复意外改动，不要用刷新命令跳过检查。 |
+| `Stale candidate` | 组装输入或引擎检出与候选不符 | 核对清单和输入差异。先保存本地修改，再重新组装。 |
+| `Build receipt differs from expected release` | 回执与独立发布记录不符 | 停止部署，核查获准版本和包来源。不要用当前回执替换预期值。 |
 | 引擎目录检查失败 | 本地改动、基线错误或索引异常 | 停止相关进程，检查并备份改动。将 `.olumi/engine/` 移到仓外保留，重跑 `pnpm run engine:prepare`。 |
 | `Cannot initialize engine` | 抓取或核对上游失败 | 保留 `.olumi/fetch-*` 诊断目录，核对来源和锁定提交后重试。 |
 | `Busy or interrupted operation` | 另一进程正在运行或上次操作中断 | 核对 `.olumi/prepare.lock` 内的进程号。确认操作已结束后才移开残留锁，检查报错所指目录再重试。 |
@@ -245,7 +251,7 @@ pnpm run backups apply '<预览摘要>'
    pnpm run engine:export "$version"
    ```
 
-6. 进入命令打印的 `.olumi/export-<版本>-<随机后缀>` 目录，运行 `pnpm run verify` 和 `pnpm run build:trace`。核对集成树与导出锁文件一致，再把审核过的差异带回产品仓，包含删除项。
+6. 进入命令打印的 `.olumi/export-<版本>-<随机后缀>` 目录，运行 `pnpm run verify` 和 `pnpm run build:trace`。核对集成树与导出时的 `Expected staged tree` 一致，再把审核过的差异带回产品仓，包含删除项。
 7. 在升级记录中写明新旧标签和提交，附上集成树及冲突处理说明。列出验证结果和未覆盖项，记录保留或移除补丁的理由。
 
 试合并和导出都不改原锁。升级中断或输入变更时，保留诊断目录。确认无进程占用后，将旧候选移到仓外再试。放弃升级时继续使用原锁和对应源码。

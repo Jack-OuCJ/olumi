@@ -5,12 +5,23 @@ import * as fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
+import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { latest, preview, rotate, seal } from './backup-rotation.mjs'
 import { withBackupLock } from './backups.mjs'
 import { observeExits, waitForOwner, waitForRelease, writers } from './manual-macos.mjs'
 import { inventory, upgrade } from './manual-upgrade.mjs'
+
+async function confirmInstall() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('安装须由机主在独立终端确认')
+  const input = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    console.log('请机主确认上述目标、备份范围、自动轮换和现在切换。输入「确认切换」继续，其他输入取消。')
+    for await (const line of input) return line === '确认切换'
+    return false
+  } finally { input.close() }
+}
 
 async function macOS() {
   const home = homedir(), desktop = join(process.cwd(), 'apps/desktop')
@@ -23,7 +34,7 @@ async function macOS() {
   const koffi = createRequire(join(desktop, 'package.json'))('koffi')
   const rename = await loadMacOSRename()
   return {
-    home, installedMacOSApp, runningPid, verifyHost, reopen, deploymentDatabases, withStagedMacOSBuild,
+    home, installedMacOSApp, runningPid, verifyHost, reopen, deploymentDatabases, withStagedMacOSBuild, confirmInstall,
     exchange: (from, to) => rename(from, to, true),
     observe: pids => observeExits(koffi, pids),
     status: pid => withDesktop(join(home, '.dsh/deploy', `${pid}.sock`), pid, async client => client.ready),
@@ -122,17 +133,23 @@ export async function deployLocal(request, platform) {
   for (const db of databases) {
     assert.ok(Object.values(roots).some(root => db.startsWith(root + sep)), `请用 --data-dir 指定数据库所属数据目录：${db}`)
   }
+  console.log('安装目标：', app, '版本：', target.version, '产品提交：', product)
   console.log('停机备份范围：', Object.values(roots), '数据库数：', databases.length)
+  console.log('成功后自动轮换受管备份，默认保留最近三次。需长期保留的版本请在部署前用 backups keep 标记。')
   const events = platform.observe([pid, original.hostPid])
   try {
+    verify(app, 'old'); verify(source, 'new')
+    writers(watched)
+    recheck()
     if (check) {
-      verify(app, 'old'); verify(source, 'new')
-      writers(watched)
       assert.ok(!events.poll())
-      console.log('成功后自动轮换受管备份，默认保留最近三次。需长期保留的版本请在部署前用 backups keep 标记。')
       console.log('只读预检通过。请先保存工作，退出会中断运行中的任务。')
       return
     }
+    if (await platform.confirmInstall() !== true) throw Error('机主已取消安装')
+    recheck()
+    assert.deepEqual(dataRoots(home, directories), roots, '备份范围已变化')
+    assert.deepEqual(await currentHost(), original)
     fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
     owned(parent)
     assert.equal(fs.statSync(parent).dev, fs.statSync(app).dev, '备份与应用必须在同一卷')
@@ -143,7 +160,7 @@ export async function deployLocal(request, platform) {
       let complete = false
       await platform.withStagedMacOSBuild(dirname(dirname(source)), async pending => {
         assert.equal(pending, source)
-        complete = await upgrade({ app, source, roots, record, basis, builds, verify, databases, exchange: platform.exchange,
+        complete = await upgrade({ app, source, roots, record, basis, builds, verify, recheck, databases, exchange: platform.exchange,
           async confirmRunning() {
             assert.equal(runningPid(app), pid)
             assert.deepEqual(await currentHost(), original)
@@ -158,6 +175,7 @@ export async function deployLocal(request, platform) {
             await waitForQuit(events, status, original)
             await delay(1500)
             assert.ok(!(await waitForRelease(watched)).length, '仍有可写或未确认的文件占用')
+            recheck()
           },
           stopped() {
             assert.equal(installedMacOSApp(apps), app)

@@ -1,10 +1,13 @@
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtins, dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
-import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, packageCache, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
+import { checkOutput, checkWorkspace, inspectArtifacts, isMac, macArtifact, needsDesktop, packageCache, productDigest, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
+import { readReleaseFile, receiptDigest, releaseLocation, trustedRelease } from './release.mjs'
+import { home, item, keychain, pin, security } from './release-keychain.mjs'
 import { compileDelta } from './compile-delta.mjs'
 import { fingerprint, nativeToolchain, planBuild, restorePackages, seedRuntimeDownloads, takePreviousBuild } from './incremental.mjs'
 import { seedElectron } from './electron-cache.mjs'
@@ -43,7 +46,7 @@ const regressions = [
   'apps/desktop/tests/installer-packaging.spec.ts',
 ]
 
-function splitSource() {
+function splitSource(tree) {
   const split = process.env.OLUMI_DSH_SPLIT
   if (split === undefined) return {}
   const cwd = process.env.OLUMI_DSH_SOURCE
@@ -51,8 +54,9 @@ function splitSource() {
     throw Error('Expected the split checkout root in OLUMI_DSH_SOURCE and a full commit in OLUMI_DSH_SPLIT')
   }
   const run = args => git(args, { cwd }).trim()
-  if (run(['rev-parse', '--show-toplevel', 'HEAD', 'HEAD^{tree}']) !== [cwd, split, lock.tree].join('\n') || dirtyCheckout(run)) {
-    throw Error('Expected a clean split checkout at the requested commit matching the locked product tree')
+  if (run(['rev-parse', '--show-toplevel', 'HEAD']) !== [cwd, split].join('\n') || dirtyCheckout(run) ||
+      (tree !== undefined && run(['rev-parse', 'HEAD^{tree}']) !== tree)) {
+    throw Error('Expected a clean split checkout at the requested commit matching the assembled product tree')
   }
   return { split }
 }
@@ -63,10 +67,9 @@ function assetInput(stage) {
   return uiAssets(root, directory, stage)
 }
 
-function productSource(assets) {
-  const files = ['package.json', 'scripts', 'engine', 'product', 'tests', 'modules', 'plugins', 'desktop', 'docs'].filter(name => existsSync(join(root, name)))
-  const sha256 = digest(root, files)
-  const paired = { ...splitSource(), uiAssets: assets.id }
+function productSource(assets, tree) {
+  const sha256 = productDigest(root)
+  const paired = { ...splitSource(tree), uiAssets: assets.id }
   if (!existsSync(join(root, '.git'))) return { kind: 'snapshot', sha256, ...paired }
   const run = args => git(args, { cwd: root }).trim()
   const commit = run(['rev-parse', '--verify', 'HEAD'])
@@ -74,9 +77,9 @@ function productSource(assets) {
 }
 
 function inspect(command, record, source, pnpm, env, { priorCache, store = priorCache?.store } = {}) {
-  const integration = requireIntegration(record.commit)
+  const integration = requireIntegration(record.commit, record.tree, command === 'mac' ? source.commit : undefined)
   const assets = assetInput()
-  if (!commands.includes(command) || !isDeepStrictEqual(source, productSource(assets))) throw Error('Build inputs changed')
+  if (!commands.includes(command) || !isDeepStrictEqual(source, productSource(assets, record.tree))) throw Error('Build inputs changed')
   // The fingerprint checks output paths before any inspector can follow a link.
   const cache = fingerprint(command, undefined, store)
   if (priorCache && !isDeepStrictEqual(priorCache, cache)) return
@@ -85,11 +88,54 @@ function inspect(command, record, source, pnpm, env, { priorCache, store = prior
   return { command, source, ...integration, node: process.version, pnpm, artifacts, cache }
 }
 
-function publish(result, previous) {
+// No public writer or receipt-import command. Only the locked formal build
+// owns this attempt; both the fresh and cached paths must pass inspect().
+function beginRelease(checkout) {
+  const { account, file } = releaseLocation(checkout, true)
+  function updatePin(value) {
+    // Public fingerprint, not a signing key or credential.
+    execFileSync(security, ['add-generic-password', '-U', ...item(account), '-w', value, keychain], {
+      env: { HOME: home }, stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    if (pin(account) !== value) throw Error('Cannot verify release pin')
+  }
+  let previous
+  try { previous = trustedRelease(checkout) } catch { /* no trusted cache: require fresh packaging */ }
+  const id = randomUUID()
+  const pending = `pending-${id}`
+  updatePin(pending)
+  return {
+    previous,
+    publish(result, bytes) {
+      if (result.command !== 'mac' || result.source.kind !== 'clean' || pin(account) !== pending) {
+        throw Error('Unexpected release attempt')
+      }
+      const record = JSON.stringify({ format: 1, id, checkout: account, arch: process.arch,
+        product: result.source.commit, tree: result.tree, commit: result.commit,
+        package: result.artifacts.mac.digest, receipt: receiptDigest(bytes) }) + '\n'
+      const temp = `${file}.${id}.tmp`
+      writeFileSync(temp, record, { flag: 'wx', mode: 0o600, flush: true })
+      const saved = readReleaseFile(temp)
+      if (saved.bytes !== record) throw Error('Release changed during publication')
+      renameSync(temp, file)
+      updatePin(saved.fingerprint)
+      if (trustedRelease(checkout).id !== id) throw Error('Release changed during publication')
+    },
+  }
+}
+
+function publish(result, previous, release, env) {
   const output = join(previous, 'build.json')
-  writeFileSync(output, JSON.stringify(result, null, 2) + '\n', { flag: 'wx' })
+  const bytes = JSON.stringify(result, null, 2) + '\n'
+  if (result.command === 'mac') {
+    if (!isDeepStrictEqual(macArtifact(result.commit, env), result.artifacts.mac) ||
+        !isDeepStrictEqual(productSource(assetInput(), result.tree), result.source)) throw Error('Release inputs or app changed')
+  }
+  writeFileSync(output, bytes, { flag: 'wx' })
   renameSync(output, trace)
+  if (result.command === 'mac') release.publish(result, bytes)
   console.log(`Verified ${product.name} ${product.version} (${result.source.kind}), DSH ${lock.version}, ${result.tree} | ${trace}`)
+  if (release) console.log(`Release verified and saved for product ${result.source.commit}`)
 }
 
 // A product-only commit may leave the entire integration unchanged. Compare all
@@ -235,7 +281,8 @@ export function build(command, args) {
       cwd: root, stdio: 'inherit', env: { ...env, OLUMI_DSH_SOURCE: process.env.OLUMI_DSH_SOURCE },
     })
     let pnpm
-    prepare({ onPrepared(record) {
+    prepare({ productCommit: command === 'mac' ? source.commit : undefined, onPrepared(record) {
+      splitSource(record.tree)
       const previous = mkdtempDisposableSync(join(state, 'previous-'))
       try {
         if (command === 'plugin') {
@@ -255,15 +302,15 @@ export function build(command, args) {
           }
           const tool = install(env, args[0] === 'ui' ? assetStage : undefined)
           tool.run('--filter', name, '--fail-if-no-match', 'run', 'bundle')
-          requireIntegration(record.commit)
-          if (!isDeepStrictEqual(source, productSource(assetInput()))) throw Error('Build inputs changed')
+          requireIntegration(record.commit, record.tree)
+          if (!isDeepStrictEqual(source, productSource(assetInput(), record.tree))) throw Error('Build inputs changed')
           if (args[0] === 'ui') verifyUiAssets(engine, assets)
           console.log(`Built ${name} for ${record.tree} | entry digest ${inspectPlugin()} (not a release build)`)
           return
         }
         checkWorkspace()
-        const receipt = takePreviousBuild(previous.path)
-        // A different pack invalidates the whole pipeline, including staged apps and materialized DSH.
+        const release = command === 'mac' ? beginRelease(root) : undefined
+        const receipt = takePreviousBuild(previous.path, release)
         const saved = receipt?.source?.uiAssets === source.uiAssets ? receipt : undefined
         const tool = install(env, assetStage)
         if (command === 'verify') execFileSync(process.execPath, ['--test', 'tests/runtime-reuse.integration.mjs'], {
@@ -273,7 +320,7 @@ export function build(command, args) {
           const hit = cachedApp(saved, command, record, source, tool.version, env)
           if (hit) {
             console.log('reuse: staged app (verified); skipping compilation and packaging')
-            return publish(hit, previous.path)
+            return publish(hit, previous.path, release, env)
           }
         }
         const native = nativeToolchain()
@@ -324,7 +371,7 @@ export function build(command, args) {
         }
         const result = inspect(command, record, source, tool.version, env)
         if (result.cache.native !== native) throw Error('Native toolchain changed during build')
-        publish(result, previous.path)
+        publish(result, previous.path, release, env)
       } finally {
         previous.remove()
       }

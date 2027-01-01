@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { engine, git, hiddenOrUnmerged, lock, requireCheckout, requireIntegration, root, source, state, safeRelative, withPrepareLock } from './engine.mjs'
+import { assemble, engine, git, hiddenOrUnmerged, lock, requireCheckout, requireIntegration, root, source, state, safeRelative, withPrepareLock } from './engine.mjs'
 
 const releasePattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/
 function versionName(target) {
@@ -219,7 +219,7 @@ function exportStaged(version) {
   if (meta.version !== version || meta.digest !== digest || readFileSync(join(dir,'HEAD'),'utf8').trim() !== meta.sourceCommit ||
       readFileSync(join(dir,'MERGE_HEAD'),'utf8').trim() !== meta.incoming ||
       run(['rev-parse','HEAD^{tree}','HEAD^','MERGE_HEAD^','MERGE_HEAD^{tree}','refs/olumi/target^{tree}']).trim() !==
-        [lock.tree,lock.commit,lock.commit,meta.baseTree,meta.baseTree].join('\n')) throw Error('Stale candidate')
+        [meta.sourceTree,lock.commit,lock.commit,meta.baseTree,meta.baseTree].join('\n')) throw Error('Stale candidate')
   const tree = stagedTree(run)
   if (meta.conflicts.length) {
     const resolutions = run(['--literal-pathspecs','diff','--no-ext-diff','--no-textconv','--unified=0',meta.commit,tree,'--',...meta.conflicts])
@@ -246,8 +246,12 @@ function exportStaged(version) {
     put(patch.patch,run(['--literal-pathspecs','diff','--no-renames','--no-ext-diff','--no-textconv','--full-index','--binary',meta.commit,tree,'--',...list],'buffer'))
   }
   writeJson(join(out,'engine/overlay.json'),map)
+  if (assemble(map, new Map(), {cwd, directory:out, base:meta}) !== tree) {
+    throw Error(`Export does not reproduce staged tree: ${out}`)
+  }
   if (digest !== inputs().digest || tree !== stagedTree(run)) throw Error(`Stale candidate. Incomplete export: ${out}`)
-  writeJson(join(out,'engine/engine.lock.json'),{...lock,version,commit:meta.commit,baseTree:meta.baseTree,tree})
+  writeJson(join(out,'engine/engine.lock.json'),{...lock,version,commit:meta.commit,baseTree:meta.baseTree})
+  console.log(`Expected staged tree: ${tree}`)
   console.log(`Exported isolated candidate: ${out}. Verify it before updating the product repository.`)
   return out
 }

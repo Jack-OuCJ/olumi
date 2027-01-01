@@ -51,7 +51,7 @@ function fixture(t) {
     '',
   ].join('\n'))
   const commit = upstream(['-c','user.name=test','-c','user.email=test@olumi.invalid','commit-tree',baseTree,'-m','upstream'])
-  const lock = {...pinned, commit, baseTree, tree:baseTree}
+  const lock = {...pinned, commit, baseTree}
   const map = {
     files:[{from:'modules/bin', to:'bin/tool', mode:'100755'}, {from:'modules/data', to:'asset.bin'}],
     patches:[{id:'remove', patch:'engine/patches/remove.patch', files:1}],
@@ -74,6 +74,71 @@ function fixture(t) {
   }
   return {temp, cwd, engine, env, lock, map, put, read, json, git, cli}
 }
+
+test('independent product edits merge without rewriting the upstream lock', t => {
+  const {cwd, git, cli, put, json, read} = fixture(t)
+  const run = (...args) => git(['-c','user.name=test','-c','user.email=test@olumi.invalid',...args], undefined, cwd)
+  const commit = () => {
+    run('add','.')
+    run('commit','-qm','fixture')
+    return run('rev-parse','HEAD')
+  }
+  put('.gitignore', '.olumi/\n')
+  run('init','-q')
+  const base = commit()
+  const before = read(lockFile)
+  put('modules/data', 'a')
+  cli('refresh')
+  const a = commit()
+  const tree = json(recordFile).tree
+  run('switch','-q','--detach',base)
+  put('modules/bin', 'b')
+  cli('refresh')
+  const b = commit()
+  assert.notEqual(json(recordFile).tree, tree)
+  const merged = run('merge-tree','--write-tree',a,b)
+  assert.equal(run('diff','--name-only',base,merged), 'modules/bin\nmodules/data')
+  assert.equal(read(lockFile), before)
+  assert.equal('tree' in json(lockFile), false)
+})
+
+test('release verification reproduces a committed tree and rejects stale or ignored inputs', t => {
+  const {cwd, env, git, cli, put, json, read} = fixture(t)
+  const run = (...args) => git(['-c','user.name=test','-c','user.email=test@olumi.invalid',...args], undefined, cwd)
+  put('.gitignore', '.olumi/\n')
+  run('init','-q')
+  run('add','.')
+  run('commit','-qm','fixture')
+  const commit = run('rev-parse','HEAD')
+  const verify = () => spawnSync(process.execPath, ['--input-type=module','-e', `
+    import { requireIntegration } from './scripts/engine.mjs'
+    import { readFileSync } from 'node:fs'
+    const {commit,tree} = JSON.parse(readFileSync('${recordFile}'))
+    requireIntegration(commit, tree, '${commit}')
+  `], {cwd,env,encoding:'utf8'})
+  cli('prepare')
+  const record = json(recordFile)
+  const result = verify()
+  assert.equal(result.status, 0, result.stderr)
+  put('modules/bin', 'different')
+  assert.match(verify().stderr, /Stale candidate/)
+  cli('prepare')
+  assert.match(verify().stderr, /differs from product commit/)
+  put('modules/bin', '#!/bin/sh\n')
+  cli('prepare')
+  assert.deepEqual(json(recordFile), record)
+  assert.equal(read('.olumi/engine/bin/tool'), '#!/bin/sh\n')
+  put('.gitignore', '.olumi/\nmodules/bin\n')
+  run('rm','--cached','modules/bin')
+  run('add','.gitignore')
+  run('commit','-qm','ignore input')
+  assert.equal(run('status','--porcelain'), '')
+  const ignored = spawnSync(process.execPath, ['--input-type=module','-e', `
+    import { prepare } from './scripts/engine.mjs'
+    prepare({productCommit:'${run('rev-parse','HEAD')}'})
+  `], {cwd,env,encoding:'utf8'})
+  assert.match(ignored.stderr, /differs from product commit/)
+})
 
 test('assembly can feed patches and binary plugin sources to Git without streaming stdin', t => {
   const { cli, git, put, temp } = fixture(t)
@@ -99,7 +164,7 @@ test('refresh records an executable, binary, deletion and pinned parent; prepare
   assert.equal(git(['rev-parse','HEAD^']), lock.commit)
   assert.equal(git(['rev-parse','HEAD']), record.commit)
   assert.equal(git(['rev-parse','HEAD^{tree}']), record.tree)
-  assert.equal(record.tree, json(lockFile).tree)
+  assert.deepEqual(json(lockFile), lock)
   assert.equal(record.engine, lock.commit)
   assert.equal(record.engineVersion, lock.version)
   assert.deepEqual(record.product, json('product/product.json'))
@@ -218,16 +283,12 @@ test('a mismatched base ref, foreign HEAD or interrupted index cannot be adopted
   cli('prepare')
 })
 
-test('a failed assembly leaves HEAD, index and lock intact; explicit refresh accepts reviewed product edits', t => {
+test('a failed assembly leaves HEAD, index and lock intact; prepare accepts product edits', t => {
   const {cli, map, put, git, read, json} = fixture(t)
   cli('refresh')
   const before = read(lockFile)
   const record = json(recordFile)
-  put(mapFile, {...map, files:map.files.slice(1)})
-  cli('prepare', /Product tree differs/)
-  put(mapFile, map)
   put('modules/bin', 'edited')
-  cli('prepare', /Product tree differs/)
   const original = read(map.patches[0].patch)
   put(map.patches[0].patch, original.replace('remove me','incorrect'))
   cli('refresh', /patch (failed|does not apply)/)
@@ -237,8 +298,9 @@ test('a failed assembly leaves HEAD, index and lock intact; explicit refresh acc
   assert.equal(git(['rev-parse','HEAD']), record.commit)
   assert.equal(git(['write-tree']), record.tree)
   assert.equal(git(['status','--porcelain']), '')
-  cli('refresh')
-  assert.notEqual(json(lockFile).tree, record.tree)
+  cli('prepare')
+  assert.notEqual(json(recordFile).tree, record.tree)
+  assert.equal(read(lockFile), before)
   assert.equal(read('.olumi/engine/bin/tool'), 'edited')
   cli('prepare')
 })
@@ -254,7 +316,7 @@ test('local changes, including index flags hiding edits, block refresh without o
   cli('refresh', /Local engine changes/)
   assert.equal(read('.olumi/engine/keep.txt'), 'local')
   assert.equal(git(['rev-parse','HEAD']), record.commit)
-  assert.equal(json(lockFile).tree, record.tree)
+  assert.deepEqual(json(recordFile), record)
 })
 
 test('refresh does not publish mislabeled engine versions or incorrect upstream trees', t => {

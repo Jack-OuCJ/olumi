@@ -1,18 +1,14 @@
 import { CHAT_TURN_ATTRIBUTE, PEER_SHEET_SELECTOR } from '../../../../contracts/src/dom.ts'
+import { USER_ROW_SELECTOR } from '../../../../engine/src/chat-dom.ts'
 import { conversationSessionId, findConversationSession, findForeground } from '../../../../engine/src/host.ts'
-import { easeScrollFor, holdReader, scrollPositionFor, writeScroll } from '../../../../engine/src/scroll-owner.ts'
+import { requestFrame } from '../../../../engine/src/frame.ts'
+import { holdReader, writeScroll } from '../../../../engine/src/scroll-owner.ts'
 import { motionReduced } from '../../core/prefs'
-import { motionMs } from '../../shared/motion'
+import { motionEaseAt, motionMs } from '../../shared/motion'
 import type { createTurnNavHost } from '../../shared/turn-nav-host'
 
 /** On the first row of the turn a jump landed on, while its line shows. */
 const TURN_NAV_LANDED_ATTR = 'data-dsh-claude-turn-nav-landed'
-/**
- * The last stretch of a jump that is glided: about a third of a second on
- * the scroll curve. Neighbouring turns sit a screen or more apart, and
- * gliding the whole way kept the reader waiting most of a second.
- */
-const TURN_NAV_GLIDE_LEAD_PX = 480
 /** How long a jump to a turn outside the loaded window may take to bring its rows in. */
 const LANDING_WAIT_MS = 10000
 /**
@@ -52,11 +48,10 @@ export function createTurnNavJump({ host, scheduleRefresh }: TurnNavJumpDeps) {
   /** The turn the last key went to, and when. */
   let keyJump: { sessionId: string, turn: number, at: number } | null = null
   /** The turn whose first row should show the landing line once it is in the window. */
-  let landing: { turn: number, since: number } | null = null
+  let landing: { sessionId: string, turn: number, since: number } | null = null
   let landedRow: Element | null = null
   let landedTimer: ReturnType<typeof setTimeout> | null = null
-  /** Set by teardown: a glide in flight gives way. */
-  let stopped = false
+  let cancelGlide: (() => void) | undefined
 
   /**
    * Walk the conversation from where it was to where the host just put it,
@@ -69,16 +64,34 @@ export function createTurnNavJump({ host, scheduleRefresh }: TurnNavJumpDeps) {
    * gives way the moment anybody else moves the position — the reader's
    * wheel, the host correcting for a row that changed size.
    */
-  function glideLanding(scroller: HTMLElement | null, before: number | null) {
+  function glideLanding(scroller: HTMLElement | null, before: number | null, sessionId: string) {
     if (scroller === null || before === null || motionReduced()) return
     const landed = scroller.scrollTop
     if (Math.abs(landed - before) <= 1) return
     if (!writeScroll(scroller, before, 'jump')) return
-    easeScrollFor(scroller, 'jump', () => landed, () => {
-      if (stopped) return false
-      const written = scrollPositionFor(scroller)
-      return written === null || Math.abs(scroller.scrollTop - written) <= 1.5
-    }, TURN_NAV_GLIDE_LEAD_PX)
+    // The follow spring is velocity-limited. A jump instead has a bounded
+    // duration, including when the two rows are thousands of lines apart.
+    const duration = motionMs('--dsh-claude-duration-flight')
+    const started = performance.now()
+    let written = scroller.scrollTop
+    const scroll = (now: number) => {
+      cancelGlide = undefined
+      if (!scroller.isConnected || conversationSessionId(findConversationSession()) !== sessionId
+        || Math.abs(scroller.scrollTop - written) > 1.5) {
+        landing = null
+        return
+      }
+      const progress = motionReduced() ? 1 : Math.min(1, Math.max(0, now - started) / duration)
+      const value = before + (landed - before) * motionEaseAt('--dsh-claude-ease-standard', progress)
+      if (!writeScroll(scroller, value, 'jump')) {
+        landing = null
+        return
+      }
+      written = scroller.scrollTop
+      if (progress < 1) cancelGlide = requestFrame({ scroll })
+      else scheduleRefresh()
+    }
+    cancelGlide = requestFrame({ scroll })
   }
 
   /** Take the landing line off its row. */
@@ -95,13 +108,13 @@ export function createTurnNavJump({ host, scheduleRefresh }: TurnNavJumpDeps) {
 
   /** Put the landing line on the landed turn's first row, once that row is in the window. */
   function stampLanding() {
-    if (landing === null) return
-    if (Date.now() - landing.since > LANDING_WAIT_MS) {
+    if (landing === null || cancelGlide) return
+    const session = findConversationSession()
+    if (session === null || conversationSessionId(session) !== landing.sessionId || Date.now() - landing.since > LANDING_WAIT_MS) {
       landing = null
       return
     }
-    const session = findConversationSession()
-    const row = session === null ? null : session.querySelector(`[${CHAT_TURN_ATTRIBUTE}="${landing.turn}"]:not([hidden]):not([hidden] *)`)
+    const row = session.querySelector(`${USER_ROW_SELECTOR}[${CHAT_TURN_ATTRIBUTE}="${landing.turn}"]:not([hidden]):not([hidden] *)`)
     if (row === null) return
     landing = null
     clearLanded()
@@ -111,20 +124,30 @@ export function createTurnNavJump({ host, scheduleRefresh }: TurnNavJumpDeps) {
   }
 
   /** Press the host's mark for one turn, glide to where it lands, and line the landed turn. */
-  function jumpTo(turn: number, onTouchPressed?: () => void) {
-    host.jumpToTurn(turn, (scroller, before) => {
+  function jumpTo(turn: number, single?: HTMLElement) {
+    const sessionId = conversationSessionId(findConversationSession())
+    if (sessionId === null) return
+    cancelGlide?.()
+    cancelGlide = undefined
+    clearLanded()
+    landing = null
+    const pressed = (scroller: HTMLElement | null, before: number | null) => {
       // A jump is the reader choosing where to read: the follow stands down the
       // way it does after his own wheel, or the next burst of output drags him
       // back to the end. Landing at the end releases the hold again.
       if (scroller !== null) holdReader(scroller)
-      if (onTouchPressed === undefined) glideLanding(scroller, before)
-      else onTouchPressed()
-      landing = { turn, since: Date.now() }
+      glideLanding(scroller, before, sessionId)
+      landing = { turn, sessionId, since: Date.now() }
       // A loaded turn has landed by now; one outside the window lands when
       // its rows arrive, which a pass sees.
       stampLanding()
       scheduleRefresh()
-    })
+    }
+    // A single turn has no native rail. Its opening message starts the transcript.
+    if (single) {
+      const before = single.scrollTop
+      if (writeScroll(single, 0, 'jump')) pressed(single, before)
+    } else host.jumpToTurn(turn, pressed)
   }
 
   /** Alt+↑ / Alt+↓: the previous or the next turn, from the one being read. */
@@ -151,12 +174,14 @@ export function createTurnNavJump({ host, scheduleRefresh }: TurnNavJumpDeps) {
     jumpTo(items[to].turn)
   }
 
-  function stop() {
-    stopped = true
+  function reset() {
+    cancelGlide?.()
+    cancelGlide = undefined
+    host.cancelJump()
     clearLanded()
     landing = null
     keyJump = null
   }
 
-  return { jumpTo, stampLanding, onKey, stop }
+  return { jumpTo, stampLanding, onKey, reset }
 }

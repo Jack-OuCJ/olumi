@@ -3491,6 +3491,14 @@
       "to": "packages/client/olumi-ui/presentation/tests/model-parity.client.spec.ts"
     },
     {
+      "from": "plugins/ui/presentation/tests/turn-nav-host.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/turn-nav-host.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/turn-nav.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/turn-nav.client.spec.ts"
+    },
+    {
       "from": "plugins/ui/presentation/tsconfig.json",
       "to": "packages/client/olumi-ui/presentation/tsconfig.json"
     },

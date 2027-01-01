@@ -6,6 +6,7 @@
   "scopeAll": { "zh": "全部", "en": "All" },
   "heroHint": { "zh": "描述任务或提出问题", "en": "How can I help you today?" },
   "defaultHint": { "zh": "输入 / 以使用命令", "en": "Type / for commands" },
+  "skillReference": { "zh": "技能：{name}", "en": "Skill: {name}" },
   "composerBottomGapTitle": { "zh": "底部间距", "en": "Bottom gap" },
   "gapCompact": { "zh": "紧凑", "en": "Compact" },
   "gapTheme": { "zh": "默认", "en": "Default" },

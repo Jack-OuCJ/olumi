@@ -287,6 +287,10 @@
       "to": "apps/desktop/tests/performance/trace.ts"
     },
     {
+      "from": "tests/regression/apps/web/tests/composer-skill.e2e.ts",
+      "to": "apps/web/tests/composer-skill.e2e.ts"
+    },
+    {
       "from": "tests/regression/apps/web/tests/desktop-deployment.snapshot.ts",
       "to": "apps/web/tests/desktop-deployment.snapshot.ts"
     },
@@ -1537,6 +1541,14 @@
     {
       "from": "plugins/ui/presentation/packages/client/src/features/composer/responsive.ts",
       "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/responsive.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/skill-reference.css",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/skill-reference.css"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/composer/skill-reference.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/composer/skill-reference.ts"
     },
     {
       "from": "plugins/ui/presentation/packages/client/src/features/composer/vars.css",

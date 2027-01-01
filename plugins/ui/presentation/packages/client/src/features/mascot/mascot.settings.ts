@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { MASCOT_CLAUDEGIRL, MASCOT_OFF } from '../../constants'
+import { MASCOT_KNITGIRL, MASCOT_OFF } from '../../constants'
 import { pageHidden, subscribePageHidden } from '../../core/page-visibility'
 import { useMotionReduced } from '../../shared/page-state'
 import { PREVIEW_CARD_CLASS, PREVIEW_PICKER_CLASS, activateOnCardKey } from '../../shared/preview-cards'
@@ -85,18 +85,16 @@ function MascotSpritePreview(props: { spec: typeof cards[number], reduced: boole
   )
 }
 
-const available = cards.filter(card => card.body)
-
 function MascotToggle(props: SettingsRowView) {
   const active = props.prefs.mascot
   return React.createElement('div', { className: 'dsh-claude-mascot-tools' },
-    active === MASCOT_OFF || !available.some(card => card.id === active) ? null : React.createElement(MascotPreviewButton, { id: active }),
+    React.createElement(MascotPreviewButton, { id: active === MASCOT_OFF ? MASCOT_KNITGIRL : active }),
     React.createElement(ClaudeStyleSwitch, {
       on: active !== MASCOT_OFF,
       disabled: props.disabled,
       label: copy('mascotTitle'),
       onPick(next: boolean) {
-        props.write({ mascot: next ? available[0]?.id ?? MASCOT_CLAUDEGIRL : MASCOT_OFF })
+        props.write({ mascot: next ? MASCOT_KNITGIRL : MASCOT_OFF })
       },
     }),
   )
@@ -108,14 +106,13 @@ function MascotPicker(props: SettingsRowView) {
 
   if (prefs.mascot === MASCOT_OFF) return null
 
-  if (!available.length) return React.createElement('span', null, copy('mascotUnavailable'))
   const active = prefs.mascot
   const pick = (id: MascotName) => { if (!disabled) write({ mascot: id }) }
 
   return React.createElement(
     'div',
     { className: `${PREVIEW_PICKER_CLASS} dsh-claude-mascot-cards`, role: 'group', 'aria-label': copy('mascotTitle') },
-    available.map(spec => {
+    cards.map((spec) => {
       const selected = spec.id === active
       const label = copy(characters[spec.id].labelKey)
       return React.createElement(
@@ -137,5 +134,6 @@ function MascotPicker(props: SettingsRowView) {
         React.createElement('span', { className: 'dsh-claude-settings-card-label' }, label),
       )
     }),
+    !cards.some(card => card.body) && React.createElement('span', { style: { gridColumn: '1 / -1' } }, copy('mascotUnavailable')),
   )
 }

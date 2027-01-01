@@ -11,6 +11,17 @@ body[data-dsh-claude-style][data-dsh-claude-palette="claude"] [data-composer-car
   --dsw-alias-label-caption: var(--dsh-claude-input-ink-caption);
   color: var(--dsh-claude-input-ink-primary);
 }
+/* Keep the 16px default on small screens too. An explicit choice takes
+   precedence over the general mobile input rule and optional card restyle. */
+body[data-dsh-claude-style][data-dsh-claude-composer-font-size] [data-composer-card] :is([data-composer-input], [data-composer-placeholder], [data-dsh-synthetic-placeholder]) {
+  font-size: var(--olumi-composer-font-size) !important;
+}
+
+body[data-dsh-claude-style][data-dsh-claude-toolbar-font-size] [data-composer-toolbar] :is(button, [data-dsh-claude-part~="trigger-label"], [data-dsh-claude-part~="trigger-effort"], .dsh-claude-model-seat, .dsh-claude-inline-stats),
+body[data-dsh-claude-style][data-dsh-claude-toolbar-font-size] [data-composer-context] button {
+  font-size: var(--olumi-toolbar-font-size) !important;
+}
+
 /* @composer-gate */
 /* Everything from here down is the "Composer restyle" preference's territory:
    the build stamps `[data-dsh-claude-composer-active]` onto every rule below

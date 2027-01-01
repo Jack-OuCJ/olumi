@@ -63,7 +63,7 @@ beforeEach(() => {
   savedFonts = { uiFont: 'Inter', fontUi: ['Arial'] }
   savedSchemes = [JSON.stringify({ id: 'mine', name: 'Ocean', base: 'deepseek' })]
   revision = 1
-  const value = { motion: 'off', paletteSchemes: savedSchemes }
+  const value = { motion: 'off', paletteSchemes: savedSchemes, codeFont: 'Consolas' }
   const form = { getSnapshot: () => ({ status: 'ready', revision, value: { ...value, ...savedFonts } }), mutate }
   adoptSettingsForm({ get: () => ({ get: () => form }), effect() {} })
 })
@@ -92,6 +92,15 @@ function key(input: EventTarget, key: string, isComposing = false) {
   act(() => { input.dispatchEvent(event) })
   return event
 }
+
+it('restores the product code font, not an empty host stack', async () => {
+  await act(async () => { toggleTypefacePopover('code', anchor) })
+  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] [data-action="reset"]')!.click() })
+  expect(mutate.mock.calls[0][0]).toEqual([
+    { op: 'set', path: ['fontCode'], value: [] },
+    { op: 'set', path: ['codeFont'], value: 'Maple Mono' },
+  ])
+})
 
 it('does not add a font or close the picker while choosing an IME candidate', async () => {
   const input = await picker()

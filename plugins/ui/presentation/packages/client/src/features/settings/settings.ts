@@ -1,9 +1,9 @@
 import * as React from 'react'
-import { SETTINGS_SCROLLER_ATTR, SETTINGS_SECTION_SLOT, USERNAME_MAX } from '../../constants'
+import { SETTINGS_SCROLLER_ATTR, USERNAME_MAX } from '../../constants'
 import { SEGMENT_CLASS } from '../../shared/segment-control'
 import { loadModelCopy, onModelCopyLoaded } from '../../shared/model-copy'
 import { createHostAccountMenu } from '../../shared/host-account-menu'
-import { adoptSettingsForm, motionReduced, readPrefs, savePrefs, subscribePrefs } from '../../core/prefs'
+import { adoptSettingsForm, motionReduced, prefsFromForm, readPrefs, savePrefs, subscribePrefs } from '../../core/prefs'
 import { hostSlots } from '../../../../engine/src/host.ts'
 import { motionMs } from '../../shared/motion'
 import { createSettingsControls, headerAside, tabRows } from './settings-controls'
@@ -47,7 +47,7 @@ type PageDirection = 'forward' | 'back'
  */
 let quickProviderHandle: (() => QuickProvidersHandle | null) | null = null
 
-export const SETTINGS_SECTION_ID = 'olumi-appearance'
+const SETTINGS_CONTENT_SLOT = 'olumi.settings.content'
 
 /** The page's tabs, in strip order, and the controls their rows are built from. */
 export const SETTINGS_TABS: SettingsTab[] = [
@@ -123,7 +123,13 @@ function stillOfVisibleRows(rows: HTMLElement, scroller: HTMLElement | null) {
   return still
 }
 
-export function ClaudeStyleSettingsSection(props: { close?: () => void }) {
+export function ClaudeStyleSettingsSection(props: { close?: () => void; children?: React.ReactNode }) {
+  // Do not replace the basic editor with defaults while the Host form is still loading.
+  const ready = React.useSyncExternalStore(subscribePrefs, prefsFromForm)
+  return ready ? React.createElement(SettingsTabs, { close: props.close }) : props.children
+}
+
+function SettingsTabs(props: { close?: () => void }) {
   const state = React.useState(readPrefs())
   const prefs = state[0]
   const setPrefs = state[1]
@@ -235,9 +241,12 @@ export function ClaudeStyleSettingsSection(props: { close?: () => void }) {
    */
   const write = (patch: Partial<Prefs>) => {
     setError(null)
-    setPrefs(Object.assign({}, prefs, patch))
-    savePrefs(patch).then(result => {
-      if (result === null) setError(copy('unavailable'))
+    setPrefs(current => ({ ...current, ...patch }))
+    savePrefs(patch).then((result) => {
+      if (result !== null) return
+      // A read-only or disconnected form can reject before publishing another snapshot.
+      setPrefs(readPrefs())
+      setError(copy('unavailable'))
     })
   }
 
@@ -362,7 +371,6 @@ export function ClaudeStyleSettingsSection(props: { close?: () => void }) {
   return React.createElement(
     'div',
     { ref: pageRef, className: 'dsh-claude-settings' },
-    React.createElement('div', { className: 'dsh-claude-settings-title' }, copy('title')),
     React.createElement(ClaudeStyleSettingsTabStrip, { active: activeTab, onPick: pickTab }),
     React.createElement(
       'div',
@@ -372,22 +380,11 @@ export function ClaudeStyleSettingsSection(props: { close?: () => void }) {
       React.createElement('div', { ref: leavingRef, className: 'dsh-claude-settings-leaving' }),
       React.createElement('fieldset', { ref: rowsRef, className: 'dsh-claude-settings-rows', role: 'tabpanel', key: tab.id, [PAGE_ENTER_ATTR]: enterState[0] ?? undefined }, tabRows(tab, view)),
     ),
-    error === null ? null : React.createElement('div', { className: 'dsh-claude-settings-error' }, error),
+    error === null ? null : React.createElement('div', { role: 'alert', className: 'dsh-claude-settings-error' }, error),
   )
 }
 
-/**
- * Register the settings section.
- *
- * Two waits are needed, and both are declarative rather than polling:
- *
- *   1. `ctx.inject(['slots'], …)` waits for the slot registry service. The
- *      renderer provides it, so reading `ctx.get('slots')` directly during
- *      `apply` could see nothing and silently drop the section.
- *   2. `slots.inject('settings.section', …)` waits for the slot *declaration*,
- *      which `dsh-client-ui-settings-general` publishes later. Registering
- *      eagerly instead would throw and fail the boot.
- */
+/** Wait for the resident section's child slot; the presentation never owns a navigation entry. */
 export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   loadModelCopy()
   // The flip's transition suppression rides this page: both exist exactly
@@ -432,15 +429,8 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   const fiber = ctx.inject(['slots'], scope => {
     const slots = hostSlots(scope)
     if (slots === undefined || slots === null || typeof slots.inject !== 'function') return
-    scope.effect(() => slots.inject(SETTINGS_SECTION_SLOT, () => slots.register(
-      {
-        name: SETTINGS_SECTION_SLOT,
-        id: SETTINGS_SECTION_ID,
-        order: 22,
-        // A function, so the navigation entry localizes once the copy
-        // document has arrived; the literal is the pre-fetch fallback.
-        label() { return copy('title') },
-      },
+    scope.effect(() => slots.inject(SETTINGS_CONTENT_SLOT, () => slots.register(
+      { name: SETTINGS_CONTENT_SLOT, id: 'olumi-ui' },
       ClaudeStyleSettingsSection,
     )), 'olumi-ui: appearance settings')
   })

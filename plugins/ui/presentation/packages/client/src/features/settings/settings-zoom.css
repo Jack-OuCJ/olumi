@@ -113,3 +113,32 @@ body[data-dsh-claude-style] .dsh-claude-settings-zoom-range:focus {
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-range:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
+
+body[data-dsh-claude-style] .dsh-claude-size-sample {
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+body[data-dsh-claude-style] .dsh-claude-size-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 260px);
+  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
+}
+
+body[data-dsh-claude-style] .dsh-claude-size-controls input {
+  min-width: 0;
+  height: 28px;
+}
+
+body[data-dsh-claude-style] .dsh-claude-size-controls output {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-dsh-claude-style] .dsh-claude-size-controls [role="alert"] {
+  grid-column: 1 / -1;
+}

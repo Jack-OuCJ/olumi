@@ -5,6 +5,7 @@ import { basename, resolve } from 'node:path'
 import { test } from 'node:test'
 import { Script } from 'node:vm'
 import { buildSync } from 'esbuild'
+import { parse } from 'postcss'
 import { presentationPlugin } from './compile.mjs'
 import { loadTokens, resolvePalette } from './build/theme-tokens.mjs'
 import { accentHover, accentInk, contrastRatio } from '../packages/client/src/shared/contrast.ts'
@@ -65,6 +66,17 @@ test('the compiled theme gates composer restyling and mounts surface and reveal 
   assert.equal(COMBINE_WORDS.openai, 'GPT')
   assert.ok(!('claude' in COMBINE_WORDS))
   assert.ok(PALETTE_CARDS.some(card => card.id === 'forest'))
+})
+
+test('the history snapshot fills its panel in local units under page zoom', async () => {
+  const generated = await load('generated')
+  const { STYLESHEET } = await import(`data:text/javascript;base64,${Buffer.from(generated).toString('base64')}`)
+  const sizes = {}
+  parse(STYLESHEET.text.join('')).walkRules(rule => {
+    if (!rule.selectors.some(selector => selector.endsWith('[data-dsh-claude-history-panel]::view-transition-group(claude-history)'))) return
+    rule.walkDecls(/^(width|height)$/, decl => { sizes[decl.prop] = decl.value })
+  })
+  assert.deepEqual(sizes, { width: '100%', height: '100%' })
 })
 
 test('feature imports preserve deferred installation, eager copy and separately loaded settings controls', () => {

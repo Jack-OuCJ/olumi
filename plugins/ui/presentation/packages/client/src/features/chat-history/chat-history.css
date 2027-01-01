@@ -10,6 +10,12 @@ body[data-dsh-claude-style] [data-dsh-claude-history-panel] {
   view-transition-name: claude-history;
   pointer-events: none;
 }
+/* Chromium gives the scoped group already-zoomed viewport dimensions.
+   Size it against the panel instead so body zoom applies only once. */
+body[data-dsh-claude-style] [data-dsh-claude-history-panel]::view-transition-group(claude-history) {
+  width: 100%;
+  height: 100%;
+}
 body[data-dsh-claude-style] [data-dsh-claude-history-panel]::view-transition-group(*),
 body[data-dsh-claude-style] [data-dsh-claude-history-panel]::view-transition-image-pair(*),
 body[data-dsh-claude-style] [data-dsh-claude-history-panel]::view-transition-old(*) {

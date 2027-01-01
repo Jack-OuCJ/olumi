@@ -59,7 +59,7 @@ body[data-dsh-claude-style] button[data-dsh-claude-part~="panel-row"] {
   background: transparent;
   color: var(--dsw-alias-label-primary, #161616);
   font-family: var(--dsw-font-family);
-  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
+  font-size: var(--olumi-sidebar-font-size, calc(13px * var(--dsh-claude-interface-font-scale, 1)));
   font-weight: 500;
   /* Explicit, so the label's x does not depend on the host's gap: every sidebar
      row places its text at padding + 20px icon box + 6px. */
@@ -313,13 +313,13 @@ body[data-dsh-claude-style] :is([data-pane="sidebar"], [data-dsh-claude-part~="s
   font-family: var(--dsw-font-family);
 }
 body[data-dsh-claude-style] [data-dsh-claude-part~="project-row"] [data-dsh-claude-part~="row-title"] {
-  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 18px;
+  font-size: var(--olumi-sidebar-font-size, calc(13px * var(--dsh-claude-interface-font-scale, 1)));
+  line-height: clamp(18px, 1.25em, 24px);
   letter-spacing: normal;
 }
 body[data-dsh-claude-style] [data-dsh-claude-part~="session-row"] [data-dsh-claude-part~="row-title"] {
-  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 18px;
+  font-size: var(--olumi-sidebar-font-size, calc(13px * var(--dsh-claude-interface-font-scale, 1)));
+  line-height: clamp(18px, 1.25em, 24px);
   letter-spacing: normal;
   color: var(--dsw-alias-label-secondary, #70686a);
   transition: color var(--dsh-claude-timing-feedback);
@@ -335,8 +335,8 @@ body[data-dsh-claude-style] [data-dsh-claude-part~="session-row"] [data-dsh-clau
   line-height: 16px;
 }
 body[data-dsh-claude-style] [data-dsh-claude-part~="section-label"] {
-  font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 16px;
+  font-size: var(--olumi-sidebar-font-size, calc(12px * var(--dsh-claude-interface-font-scale, 1)));
+  line-height: max(16px, 1.2em);
   color: var(--dsw-alias-label-tertiary, #91888a);
 }
 

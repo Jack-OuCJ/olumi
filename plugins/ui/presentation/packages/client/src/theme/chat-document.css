@@ -9,6 +9,51 @@ body[data-dsh-claude-style][data-dsh-claude-chat-style="host"] [data-chat-flow-k
   font-family: var(--dsh-claude-font-code);
 }
 
+/* Keep the transcript independent of compact reasoning, previews and controls.
+   Both the submission echo and the settled user row render the same bubble. */
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size] [data-chat-flow] [data-message-bubble],
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) {
+  font-size: var(--olumi-chat-font-size);
+  line-height: calc(1em + 8px);
+}
+
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) :is(th, td),
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) li::marker {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Inline code normally scales with its parent. While prose is customized,
+   resolve that ratio against the original size, not the new paragraph size. */
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) {
+  --olumi-code-base: var(--dsh-content-font-size, 14px);
+}
+
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size][data-dsh-claude-chat-style="host"] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) :is(th, td) {
+  --olumi-code-base: var(--dsh-content-font-size-secondary, 13px);
+}
+
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size]:not([data-dsh-claude-chat-style="desktop"]) [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"] :is(h1, h2, h3, h4, h5, h6) {
+  --olumi-code-base: 1em;
+}
+
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size]:not([data-dsh-claude-code-font-size])[data-dsh-claude-chat-style="classic"] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) :is(pre, code:not(pre code)) {
+  font-size: calc(var(--olumi-code-base) - 1px) !important;
+}
+
+body[data-dsh-claude-style][data-dsh-claude-chat-font-size]:not([data-dsh-claude-code-font-size]):not([data-dsh-claude-chat-style="classic"]) [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) code:not(pre code) {
+  font-size: calc(var(--olumi-code-base) * var(--olumi-heading-scale, 1) * 0.875) !important;
+}
+
+body[data-dsh-claude-style][data-dsh-claude-code-font-size] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) :is(pre, code) {
+  font-size: var(--olumi-code-font-size) !important;
+  line-height: 1.2;
+}
+
+body[data-dsh-claude-style][data-dsh-claude-code-font-size] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) :is(pre, pre code) {
+  line-height: max(19px, 1.4em) !important;
+}
+
 /* Only the host's transcript answers use the document rhythm. Compact
    reasoning, settings and file previews share the Markdown renderer (D3). */
 body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) {
@@ -19,7 +64,7 @@ body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flo
   --dsl-markdown-image-half-gap: calc(var(--dsh-chat-paragraph) / 2);
   --dsl-markdown-paragraph-gap: var(--dsh-chat-paragraph);
   font-family: var(--dsh-claude-font-custom-prose, var(--dsw-font-family));
-  font-size: var(--dsh-content-font-size, 14px);
+  font-size: var(--olumi-chat-font-size, var(--dsh-content-font-size, 14px));
   line-height: 1.4;
 }
 
@@ -37,18 +82,21 @@ body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flo
 }
 
 body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) h1 {
-  font-size: 1.4em;
+  --olumi-heading-scale: 1.4;
+  font-size: calc(var(--olumi-heading-scale) * 1em);
   line-height: 1.3333;
   font-weight: 700;
 }
 
 body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) h2 {
-  font-size: 1.2em;
+  --olumi-heading-scale: 1.2;
+  font-size: calc(var(--olumi-heading-scale) * 1em);
   line-height: 1.39;
 }
 
 body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flow-kind="assistant-step"] [data-dsh-claude-part~="markdown"]:not([data-markdown-variant="compact"]) h3 {
-  font-size: 1.067em;
+  --olumi-heading-scale: 1.067;
+  font-size: calc(var(--olumi-heading-scale) * 1em);
   line-height: 1.44;
 }
 

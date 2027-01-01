@@ -2,7 +2,8 @@ import * as React from 'react'
 import { BRAND_CLAUDE, BRAND_DEEPSEEK, INTERFACE_FONT_SIZE_DEFAULT, INTERFACE_FONT_SIZE_MAX, INTERFACE_FONT_SIZE_MIN, PAGE_ZOOM_DEFAULT, PAGE_ZOOM_MAX, PAGE_ZOOM_MIN, PALETTE_COLORING_BRAND, USERNAME_MAX } from '../../constants'
 import { PALETTE_CARDS } from 'virtual:dsh-claude-style/generated'
 import { createHostToast } from '../../shared/host-toast'
-import { interfaceFontSizePercent } from '../../shared/interface-font-size'
+import { FONT_AREAS, interfaceFontSizePercent } from '../../shared/interface-font-size'
+import { FontSizeRow } from './settings-font-sizes'
 import { pageZoomPercent } from '../../shared/page-zoom'
 import { cardSchemes, presetLabel, schemeLabel } from './palette-parts'
 import { PercentControl } from './settings-percent-control'
@@ -140,6 +141,12 @@ export function createSettingsGeneralTab(): SettingsTab {
     label: () => copy('tabGeneral'),
     groups: () => [
       { id: 'general', label: () => copy('groupBasics'), rows },
+      {
+        id: 'font-sizes', label: () => copy('fontSizes'),
+        rows: ({ prefs, controls }) => FONT_AREAS.map((area, rank) => ({
+          rank, node: React.createElement(FontSizeRow, { key: area, area, prefs, row: controls.row }),
+        })),
+      },
       { id: 'billing', label: () => copy('groupBilling') },
     ],
   }

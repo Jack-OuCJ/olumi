@@ -1,5 +1,5 @@
 /** Real and injected settings pages use the same slot component. */
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_PREFERENCES } from '../../preferences.ts'
 import { Button, Feedback, Select, SettingsRow, StatusIndicator, Switch } from '../components/index.ts'
 import { SettingsGroup, SettingsLayout } from '../layouts/index.ts'
@@ -11,8 +11,15 @@ import type { Migration } from './migration/service.ts'
 import { MigrationGroup } from './migration/MigrationGroup.tsx'
 import { MascotPreview } from '../mascot/MascotPreview.tsx'
 
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    /** The host renders the basic fields when the presentation is absent or its wrapper crashes. */
+    'olumi.settings.content': { kind: 'hoc'; scope: 'root'; owner: { close: () => void } }
+  }
+}
+
 type Editor = ReturnType<typeof createEditor>
-type Props = PropsRuntime<'settings.section'> & PropsLocale<SettingsLocale> & InjectFace<{
+type Props = PropsRuntime<'settings.section'> & PropsLocale<SettingsLocale> & Partial<PropsRenderSlots<'olumi.settings.content'>> & InjectFace<{
   hooks: { preferences: Editor['source']; external: ObservableSnapshot<boolean> }
   migration: Migration | undefined
   setPaused: (value: boolean) => Promise<void>
@@ -25,7 +32,7 @@ type Props = PropsRuntime<'settings.section'> & PropsLocale<SettingsLocale> & In
  * @param props - Bound settings source and available platform features.
  * @returns The settings column in the host scroll container.
  */
-export function SettingsPage({ t, usePreferences, save, dock, fonts, useExternal, migration, setPaused }: Props) {
+export function SettingsPage({ t, usePreferences, save, dock, fonts, useExternal, migration, setPaused, close, renderSlot }: Props) {
   const { values, requests, saved } = usePreferences(value => value)
   const external = useExternal(value => value)
   function row(key: Exclude<Field, 'homeLayout'>) {
@@ -60,16 +67,20 @@ export function SettingsPage({ t, usePreferences, save, dock, fonts, useExternal
         action={{ label: t('retry'), onClick: () => { void save(key, values[key]) } }} />}
     </SettingsRow>
   }
-  return <SettingsLayout key={saved.resetKey} title={t('title')}>
-    {migration && <MigrationGroup t={t} migration={migration} external={external} paused={saved.presentationPaused}
-      setPaused={setPaused} version={saved.migrationVersion} />}
-    <SettingsGroup title={t('appearance')}>{row('themeEnabled')}</SettingsGroup>
+  const active = !external && !saved.presentationPaused
+  const basic = <>
     <SettingsGroup title={t('fonts')}>{row('bodyFont')}{row('uiFont')}{row('codeFont')}</SettingsGroup>
     <SettingsGroup title={t('character')}>
       {row('mascot')}
-      {!external && !saved.presentationPaused && <MascotPreview mascot={values.mascot} motion={values.motion} t={t} />}
+      {active && <MascotPreview mascot={values.mascot} motion={values.motion} t={t} />}
       {row('motion')}
     </SettingsGroup>
+  </>
+  return <SettingsLayout key={saved.resetKey} title={t('title')}>
+    {migration && <MigrationGroup t={t} migration={migration} external={external} paused={saved.presentationPaused}
+      setPaused={setPaused} version={saved.migrationVersion} />}
+    {migration ? row('themeEnabled') : <SettingsGroup title={t('appearance')}>{row('themeEnabled')}</SettingsGroup>}
+    {migration && active && renderSlot ? renderSlot('olumi.settings.content', { close }, { children: basic }) : basic}
     <SettingsGroup title={t('home')}>{row('homeStats')}</SettingsGroup>
     {dock && <SettingsGroup title={t('desktop')}>{row('dockBadge')}</SettingsGroup>}
   </SettingsLayout>

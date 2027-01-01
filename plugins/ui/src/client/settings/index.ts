@@ -40,8 +40,11 @@ function mountSection(ctx: Context, options: SettingsSectionOptions, external: O
     scope.effect(() => scope.locale.register(locale, dictionaries))
     const t = scope.locale.bind(locale)
     const { source, save } = createEditor(store)
+    // Independent previews use the basic form and never declare or consume the product's enhancement.
+    const children = migration ? { 'olumi.settings.content': { kind: 'hoc', scope: 'root' } } as const : {}
     scope.slots.inject('settings.section', () => scope.slots.register({
       name: 'settings.section', id, order, locale, label: label ?? (() => t('title')),
+      children,
       inject: () => ({
         hooks: { preferences: source, external }, save, dock, fonts, migration,
         setPaused: (presentationPaused: boolean) => store.save({ presentationPaused }),

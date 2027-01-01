@@ -37,7 +37,7 @@ body[data-dsh-claude-style] .dsh-claude-ws-menu-trigger {
   border-radius: 6px;
   background: transparent;
   font-family: var(--dsw-font-family);
-  font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
+  font-size: var(--olumi-sidebar-font-size, calc(12px * var(--dsh-claude-interface-font-scale, 1)));
   font-weight: 500;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary, #91888a);

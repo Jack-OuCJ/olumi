@@ -1,7 +1,7 @@
 import { writeBodyProperty } from '../../../engine/src/body-properties.ts'
 import { BACKGROUND_OPACITY_ATTR, BACKGROUND_OPACITY_MAX, BACKGROUND_OPACITY_VAR, BRAND_ATTR, CHAT_STYLE_ATTR, COMPOSER_ATTR, COMPOSER_GAP_ATTR, COMPOSER_GAP_THEME, CONTEXT_DISPLAY_ATTR, CONTEXT_NUMBERS_ATTR, EFFORT_ACCENT_ATTR, FOOTER_ATTR, INTERFACE_FONT_SIZE_ATTR, INTERFACE_FONT_SIZE_VAR, MASCOT_ATTR, MOTION_ATTR, MOTION_FULL, MOTION_REDUCED, ONGOING_INDICATOR_ATTR, ONGOING_SIDE_ATTR, PAGE_ZOOM_ATTR, PAGE_ZOOM_VAR, PACKAGE_NAME, PALETTE_ATTR, PALETTE_CARD_ATTR, SEARCH_STYLE_ATTR, SIDEBAR_BRAND_ATTR, SIDEBAR_LAYOUT_ATTR, STATS_POSITION_ATTR, STATUS_MOTION_ATTR, TURN_NAV_POSITION_ATTR, TYPEFACE_ATTR } from '../constants'
 import { backgroundOpacityOf, projectBackgroundOpacity } from '../shared/background-opacity'
-import { interfaceFontSizeOf, projectInterfaceFontSize } from '../shared/interface-font-size'
+import { FONT_AREAS, fontSizePx, interfaceFontSizeOf, projectInterfaceFontSize } from '../shared/interface-font-size'
 import { pageZoomOf, pageZoomText, projectPageZoomFactor } from '../shared/page-zoom'
 import { clearCustomTypefaces, projectCustomTypefaces } from '../shared/typeface'
 import type { PrefKey, Prefs } from '../constants'
@@ -183,6 +183,13 @@ export function adoptPrefs(next: Prefs) {
     // scale, written here rather than a frame later by the scale watcher.
     projectPageZoomFactor()
     projectInterfaceFontSize()
+    for (const area of FONT_AREAS) {
+      const px = fontSizePx(area, paint[`${area}FontSize`])
+      const attr = `data-dsh-claude-${area}-font-size`
+      if (px === null) document.body.removeAttribute(attr)
+      else if (document.body.getAttribute(attr) !== String(px)) document.body.setAttribute(attr, String(px))
+      writeBodyProperty(`--olumi-${area}-font-size`, px === null ? null : `${px}px`)
+    }
     // The canvas fills' opacity rides the same channel: the property is written
     // from the attribute here, like the scale above.
     projectBackgroundOpacity()
@@ -210,6 +217,10 @@ export function clearPrefsAttributes() {
   clearDocumentMarks()
   writeBodyProperty(PAGE_ZOOM_VAR, null)
   writeBodyProperty(INTERFACE_FONT_SIZE_VAR, null)
+  for (const area of FONT_AREAS) {
+    document.body.removeAttribute(`data-dsh-claude-${area}-font-size`)
+    writeBodyProperty(`--olumi-${area}-font-size`, null)
+  }
   writeBodyProperty(BACKGROUND_OPACITY_VAR, null)
   clearCustomTypefaces()
 }

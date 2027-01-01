@@ -6,7 +6,7 @@ import { actionLabel, copy } from './copy'
 import { actionExit, isGestureStrip, playActionCycle, poseKeyframes } from './action-cycle'
 import { knitGirlExit, knitGirlTransition } from './knit-girl-motion'
 import { animatePreview, frameTranslate } from './preview-animation'
-import { characters, previewStrip } from './preview-characters'
+import { cards, characters, previewStrip } from './preview-characters'
 import type { MascotName } from './mascot-player'
 
 function prepareStrip(body: HTMLElement, spec: ReturnType<typeof previewStrip>, label: string) {
@@ -138,14 +138,29 @@ function ActionPlayer({ id, action, take }: { id: MascotName, action: string, ta
   )
 }
 
-function ActionPreview({ id, close }: { id: MascotName, close(): void }) {
+function ActionPreview({ id: initial, close }: { id: MascotName; close(): void }) {
+  const [id, setId] = React.useState(initial)
   const [selection, select] = React.useState({ action: 'idle', take: 0 })
   const title = copy('mascotPreviewTitle', { name: copy(characters[id].labelKey) })
   return React.createElement(
     ModalFrame,
     { label: title, closeLabel: copy('mascotClose'), panelClass: 'dsh-claude-mascot-preview', close },
-    React.createElement('h2', null, title),
-    React.createElement(ActionPlayer, { id, ...selection }),
+    React.createElement('div', null,
+      React.createElement('h2', null, title),
+      React.createElement('div', { className: 'dsh-claude-mascot-actions', role: 'group', 'aria-label': copy('mascotTitle') },
+        cards.map(card => React.createElement('button', {
+          key: card.id, type: 'button', 'aria-pressed': card.id === id,
+          onClick() {
+            if (card.id === id) return
+            select({ action: 'idle', take: 0 })
+            setId(card.id)
+          },
+        }, copy(characters[card.id].labelKey))),
+      ),
+    ),
+    cards.some(card => card.id === id && card.body)
+      ? React.createElement(ActionPlayer, { key: id, id, ...selection })
+      : React.createElement('span', { role: 'status' }, copy('mascotUnavailable')),
     React.createElement('div', { className: 'dsh-claude-mascot-actions', role: 'group', 'aria-label': copy('mascotPreview') },
       Object.keys(characters[id].sheets).map(action => React.createElement('button', {
         key: action,

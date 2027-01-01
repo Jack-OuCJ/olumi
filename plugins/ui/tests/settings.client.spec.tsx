@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PREFERENCES, type Preferences } from '../src/preferences.ts'
 import { registerSettings, registerSettingsSection } from '../src/client/settings/index.ts'
+import type {} from '../src/client/settings/SettingsPage.tsx'
 
 function fixture(initial: Partial<Preferences> = {}) {
   let values = { ...DEFAULT_PREFERENCES, ...initial, resetKey: 0 }
@@ -61,6 +63,55 @@ it('registers independent product and example sections, follows locale changes a
   expect(ctx.slots.entries('settings.section')).toEqual([])
   expect(real.store.save).not.toHaveBeenCalled()
   expect(example.store.save).not.toHaveBeenCalled()
+})
+
+it('enhances only the product section and restores basic controls on pause, unload and render failure', async () => {
+  const { ctx, runtime } = await mount()
+  const external = createSnapshotStore(false)
+  const { store, update } = fixture()
+  await ctx.plugin((scope) => { registerSettings(scope, store, external) }).await()
+  await ctx.plugin((scope) => {
+    registerSettingsSection(scope, { id: 'example', order: 1001, store: fixture().store, fonts: [], dock: false })
+  }).await()
+  runtime.renderRoot()
+  const fonts = () => screen.getAllByRole('button', { name: 'Body font: Default' })
+  expect(fonts()).toHaveLength(2)
+  const theme = screen.getAllByRole('switch', { name: 'Theme enhancements' })[0]!
+  const advanced = ctx.inject(['slots'], (scope) => {
+    scope.slots.inject('olumi.settings.content', () => scope.slots.register({
+      name: 'olumi.settings.content', id: 'advanced',
+    }, () => <button role="tab">Appearance</button>))
+  })
+  await act(async () => { await advanced.await(); await runtime.flush() })
+  expect(ctx.slots.entries('settings.section').map(row => row.options.id)).toEqual(['olumi-ui', 'example'])
+  expect(fonts()).toHaveLength(1)
+  const tab = screen.getByRole('tab')
+  await act(async () => { fireEvent.click(theme) })
+  expect(theme.getAttribute('aria-checked')).toBe('false')
+  expect(screen.getByRole('tab')).toBe(tab)
+  await act(async () => { fireEvent.click(theme) })
+  act(() => { update({ presentationPaused: true }) })
+  expect(fonts()).toHaveLength(2)
+  act(() => { update({ presentationPaused: false }) })
+  expect(fonts()).toHaveLength(1)
+  act(() => { external.set(true) })
+  expect(fonts()).toHaveLength(2)
+  act(() => { external.set(false) })
+  expect(fonts()).toHaveLength(1)
+  await act(async () => { await advanced.dispose(); await runtime.flush() })
+  expect(fonts()).toHaveLength(2)
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  onTestFinished(() => { log.mockRestore() })
+  const crash = vi.fn(() => { throw new Error('settings unavailable') })
+  await act(async () => {
+    await ctx.inject(['slots'], (scope) => {
+      scope.slots.inject('olumi.settings.content', () => scope.slots.register({ name: 'olumi.settings.content', id: 'fault' }, crash))
+    }).await()
+    await runtime.flush()
+  })
+  expect(crash).toHaveBeenCalled()
+  expect(fonts()).toHaveLength(2)
+  expect(store.save.mock.calls).toEqual([[{ themeEnabled: false }], [{ themeEnabled: true }]])
 })
 
 async function renderPage(initial: Partial<Preferences> = {}, fonts: readonly string[] = []) {

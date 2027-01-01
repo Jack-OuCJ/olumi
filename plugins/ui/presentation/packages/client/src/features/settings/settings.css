@@ -10,27 +10,14 @@ body[data-dsh-claude-style]:not([data-ds-dark-theme]) :is([data-dsh-claude-part~
    control rather than two lookalikes; the switch and the brand cards are new
    here. The rows follow the host's own settings rows (ui-chat's PreferenceRow):
    full width, 16px above and below, a hairline between two rows.
-   No side padding of its own: the host's options column already carries 24px
-   (`.options { padding: 0 24px 24px }`), and a second inset here set the skin's
-   rows 24px inside every other page's. The 16px on top is the host's own row
-   padding, so the page's heading lands where their first row's text does. */
+   The resident settings layout owns the title and spacing above the tabs. */
 body[data-dsh-claude-style] .dsh-claude-settings {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 16px 0 0;
+  min-width: 0;
   box-sizing: border-box;
   font-family: var(--dsw-font-family);
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: calc(15px * var(--dsh-claude-interface-font-scale, 1));
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
 }
 
 /* The six-tab strip stretches across one line while the column holds all six

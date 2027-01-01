@@ -22,7 +22,7 @@ body[data-dsh-claude-style] [data-sidebar-section] [data-dsh-claude-part~="secti
 body[data-dsh-claude-style] [data-sidebar-section] [data-dsh-claude-part~="section-label"] {
   left: auto;
   font-weight: 600;
-  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
+  font-size: var(--olumi-sidebar-font-size, calc(13px * var(--dsh-claude-interface-font-scale, 1)));
   color: var(--dsw-alias-label-primary);
 }
 body[data-dsh-claude-style] [data-sidebar-section] [data-dsh-claude-part~="section-header"] > button[aria-expanded] > svg,
@@ -37,7 +37,7 @@ body[data-dsh-claude-style] [data-task-day] > button[aria-expanded] > svg {
 body[data-dsh-claude-style] [data-task-day] > button[aria-expanded] {
   padding-inline: 8px 2px;
   color: var(--dsw-alias-label-secondary);
-  font: 600 calc(12px * var(--dsh-claude-interface-font-scale, 1))/16px var(--dsw-font-family);
+  font: 600 var(--olumi-sidebar-font-size, calc(12px * var(--dsh-claude-interface-font-scale, 1)))/max(16px, 1.2em) var(--dsw-font-family);
 }
 body[data-dsh-claude-style] [data-task-day] > button[aria-expanded="true"]::after {
   content: "";
@@ -118,7 +118,7 @@ body[data-dsh-claude-style] [data-sidebar-section] [aria-selected="true"] [data-
 }
 body[data-dsh-claude-style] [data-task-day] [data-dsh-claude-part~="session-row"] [data-dsh-claude-part~="row-title"] {
   --dsh-claude-row-ink: var(--dsw-alias-label-secondary);
-  font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
+  font-size: var(--olumi-sidebar-font-size, calc(12px * var(--dsh-claude-interface-font-scale, 1)));
 }
 
 /* Order the title before ui-schedule's interactive slot. The clock and the

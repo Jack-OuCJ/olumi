@@ -1,0 +1,63 @@
+/* Resolve em on the editor, before collapsing the literal text in a decorated span. */
+@property --olumi-skill-size {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --olumi-skill-line {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+body[data-dsh-claude-style] [data-composer-input] {
+  --olumi-skill-size: 1em;
+  --olumi-skill-line: 1lh;
+}
+
+body[data-dsh-claude-style] [data-composer-input] [data-olumi-skill]:not([data-olumi-skill-editing]) {
+  --skill-accent: var(--dsw-alias-brand-primary);
+  position: relative;
+  box-sizing: border-box;
+  padding: 0 6px 0 calc(6px + 1.28 * var(--olumi-skill-size));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--skill-accent) 12%, transparent);
+  color: oklch(from var(--skill-accent) 0.46 min(c, 0.16) h);
+  font-size: 0;
+  line-height: 0;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+body[data-dsh-claude-style][data-ds-dark-theme] [data-composer-input] [data-olumi-skill]:not([data-olumi-skill-editing]) {
+  color: oklch(from var(--skill-accent) 0.82 min(c, 0.16) h);
+}
+
+@media (hover: hover) {
+  body[data-dsh-claude-style] [data-composer-input] [data-olumi-skill]:not([data-olumi-skill-editing]):hover {
+    background: color-mix(in srgb, var(--skill-accent) 19%, transparent);
+  }
+}
+
+body[data-dsh-claude-style] [data-olumi-skill]:not([data-olumi-skill-editing])::before,
+body[data-dsh-claude-style] [data-olumi-skill]:not([data-olumi-skill-editing])::after {
+  font-size: var(--olumi-skill-size);
+  line-height: min(1.4em, var(--olumi-skill-line));
+}
+
+body[data-dsh-claude-style] [data-olumi-skill]:not([data-olumi-skill-editing])::before {
+  content: attr(data-olumi-skill) / '';
+}
+
+body[data-dsh-claude-style] [data-olumi-skill]:not([data-olumi-skill-editing])::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: calc((1lh - 1em) / 2);
+  width: 1em;
+  height: 1em;
+  background: var(--skill-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 8q0-1 .9-1.6l8.5-5a1.7 1.7 0 0 1 1.8 0l4 2.4q.8.5.8 1.5V16q0 1-.9 1.5l-8.5 5a1.7 1.7 0 0 1-1.8 0l-4-2.4Q4 19.6 4 18.6Z'/%3E%3Cpath d='m4.3 7.1 5.4 3.3L19.8 4.6M9.7 10.4v12.2M4 13l5.7 3.5L20 10.6'/%3E%3C/svg%3E") center / contain no-repeat;
+}

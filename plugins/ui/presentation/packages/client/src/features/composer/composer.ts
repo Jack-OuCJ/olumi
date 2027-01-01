@@ -16,9 +16,12 @@ import { captureComposerCaret, composerComposing, focusKeepingComposerCaret } fr
 import { createPlaceholderCopy, SYNTHETIC_ATTR } from './placeholder-copy'
 import { createComposerResponsive } from './responsive'
 import { createComposerViewportFollow } from './visual-viewport'
+import { createSkillReferences } from './skill-reference'
 
 /** Inspection views where the host's composer seat stands down; content and plugin views keep it. */
-const COMPOSER_HIDDEN_VIEWS: ReadonlySet<string> = new Set([CONVERSATION_VIEW_TRAJECTORY, CONVERSATION_VIEW_CONTEXT, CONVERSATION_VIEW_STATS])
+const COMPOSER_HIDDEN_VIEWS: ReadonlySet<string> = new Set([
+  CONVERSATION_VIEW_TRAJECTORY, CONVERSATION_VIEW_CONTEXT, CONVERSATION_VIEW_STATS,
+])
 
 /** What other features read off the composer's reading (ui.composer). */
 export interface ComposerHandle extends FeatureHandle {
@@ -59,11 +62,12 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   const placeholderCopy = createPlaceholderCopy(cards, placeholders, composerComposing)
   const responsive = createComposerResponsive()
   const stopViewportFollow = createComposerViewportFollow()
+  const skills = createSkillReferences()
   /**
    * The attachment tiles the skin marked, read once at install so a generation
    * whose teardown a hot reload dropped still has its marks swept.
    */
-  const markedTiles = new Set<Element>(document.querySelectorAll(`[data-dsh-claude-attachment]`))
+  const markedTiles = new Set<Element>(document.querySelectorAll('[data-dsh-claude-attachment]'))
 
   /**
    * A composition has landed: the hint's writes were held back while one was in
@@ -358,6 +362,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     document.body.toggleAttribute(COMPOSER_ATTR, active)
     syncMobilePortrait(found)
     syncComposing(found)
+    skills.sync(found)
     syncAttachments(found)
     // Before the draft mark: the draft mark reads the host's own hint, and
     // the skin's stand-in must have left the card before that reading.
@@ -423,7 +428,10 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
    * `observeMatches` listens without `beforePaint`, so on a large batch it
    * is a task late and the card this batch mounted is not in its list yet.
    */
-  const stopMutations = subscribeMutations(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: [COMPOSER_COMPOSING_ATTRIBUTE], skipQuiet: true, beforePaint: true }, (records) => {
+  const stopMutations = subscribeMutations(document.body, {
+    childList: true, characterData: true, subtree: true, attributes: true,
+    attributeFilter: [COMPOSER_COMPOSING_ATTRIBUTE], skipQuiet: true, beforePaint: true,
+  }, (records) => {
     const currentCards = liveCards()
     if (records.some(record => record.type === 'attributes')) syncComposing(currentCards)
     // A third-party control can change its content width without moving the
@@ -451,6 +459,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     }
     if (controlsChanged) responsive.measure()
     const { affected, pending } = affectedCards(records)
+    skills.sync(affected)
     if (pending.length === 0) {
       if (active) placeholderCopy.beforePaint(affected, hero)
       return
@@ -510,7 +519,8 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     if (event.key.toLowerCase() !== 'u' || event.ctrlKey === event.metaKey || event.altKey || event.shiftKey || event.isComposing) return
     const found = liveCards()
     const rememberedHero = heroCard !== null && heroCard.isConnected ? heroCard : null
-    const card = closestComposerCard(event.target) ?? rememberedHero ?? found.find(item => item.closest(SIDEBAR_CHAT_SELECTOR) === null) ?? found[0]
+    const card = closestComposerCard(event.target) ?? rememberedHero
+      ?? found.find(item => item.closest(SIDEBAR_CHAT_SELECTOR) === null) ?? found[0]
     const input = card?.querySelector<HTMLInputElement>(COMPOSER_FILE_INPUT_SELECTOR)
     if (!input || input.disabled) return
     // The capture-phase scheduler sees the key before the editor's line-editing
@@ -526,7 +536,8 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     sync: syncComposer,
     get skipOnContentOnly() {
       // Skip streaming-only passes once the conversation root's transcript mark already reflects the column's presence (D40).
-      return transcriptRoot !== null && transcriptRoot.isConnected && transcriptRoot.hasAttribute(TRANSCRIPT_ATTR) === (active && conversationColumn() !== null)
+      return transcriptRoot !== null && transcriptRoot.isConnected
+        && transcriptRoot.hasAttribute(TRANSCRIPT_ATTR) === (active && conversationColumn() !== null)
     },
     isHero() { return hero },
     heroCard() { return heroCard },
@@ -537,6 +548,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     isChatHidden() { return chatHidden },
     onCopyChange() {
       readState()
+      skills.sync(liveCards())
     },
     onInput() {
       placeholderCopy.onInput(hero, active)
@@ -551,7 +563,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
       if (reason === 'scroll') return
       responsive.measure()
       if (reason === 'composer') followTranscript()
-    }
+    },
   }
   readState()
 
@@ -563,6 +575,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     placeholderCopy.dispose()
     responsive.dispose()
     stopViewportFollow()
+    skills.dispose()
     cards.release()
     placeholders.release()
     document.body.removeAttribute(COMPOSER_ATTR)

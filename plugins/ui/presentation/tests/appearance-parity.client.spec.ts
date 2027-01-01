@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { createElement } from 'react'
+import { render, fireEvent, within } from '@testing-library/react'
+import { clampPrefs } from '../packages/contracts/src/prefs.ts'
+import { controls } from '../packages/client/src/features/mascot/mascot.settings.ts'
 import { createAccountRows } from '../packages/client/src/features/account/rows.ts'
 import { installBrandSlots } from '../packages/client/src/features/brand/brand-slots.ts'
 import settings from '../packages/client/src/features/settings/settings.copy.json'
@@ -9,6 +13,11 @@ vi.mock('../packages/client/src/shared/identity.ts', () => ({
   resolveAvatarUrl: () => null,
 }))
 vi.mock('../packages/client/src/features/account/copy.ts', () => ({ copy: () => 'Settings' }))
+// Mount the picker without generated animation tokens or a host modal layer.
+vi.mock('../packages/client/src/shared/motion.ts', () => ({ motionMs: () => 0 }))
+vi.mock('../packages/client/src/shared/modal-host.ts', () => ({
+  createModalHost: () => ({ open: vi.fn(), close: vi.fn() }),
+}))
 
 it('keeps the account name static and delegates the settings action to the host', () => {
   const openSettings = vi.fn()
@@ -46,8 +55,29 @@ it.each(['claude', 'deepseek'])('replaces all host marks for %s and restores the
   expect(wrappers.every(node => node.style.display === 'contents')).toBe(true)
 })
 
-it('names the advanced page separately and offers colour choices without third-party branding', () => {
-  expect(settings.title).toEqual({ zh: '外观与布局', en: 'Appearance and layout' })
+it('can choose both characters without artwork and offers preview even while the character is off', () => {
+  document.body.setAttribute('data-dsh-claude-motion', 'reduced')
+  onTestFinished(() => { document.body.removeAttribute('data-dsh-claude-motion') })
+  const write = vi.fn()
+  const picker = render(createElement(controls['mascot-picker'], { prefs: clampPrefs({ mascot: 'knitgirl' }), write, disabled: false }))
+  try {
+    const page = within(picker.container)
+    expect(page.getByRole('button', { name: 'Warm tea girl' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(page.getByRole('button', { name: 'Young lady' }))
+    expect(write).toHaveBeenCalledExactlyOnceWith({ mascot: 'claudegirl' })
+    picker.rerender(createElement(controls['mascot-toggle'], { prefs: clampPrefs({ mascot: 'off' }), write, disabled: false }))
+    expect(page.getByRole('button', { name: 'Preview actions' })).toBeTruthy()
+    expect(write).toHaveBeenCalledOnce()
+  } finally {
+    picker.unmount()
+  }
+})
+
+it('keeps the six embedded tabs and sidebar mark without another page title or third-party branding', () => {
+  expect(settings).not.toHaveProperty('title')
+  expect([settings.tabGeneral, settings.tabAppearance, settings.tabConversation, settings.tabComposer,
+    settings.tabSidebar, settings.tabMotion].map(label => label.zh)).toEqual(['通用', '外观', '对话', '输入', '侧栏', '动效'])
+  expect(settings.brandLockupTitle.zh).toBe('显示侧栏标识')
   for (const locale of ['zh', 'en'] as const) {
     expect(settings.brandClaude[locale]).not.toBe(settings.brandDeepseek[locale])
     const lines = Object.values(settings).map(line => line[locale]).join('\n')

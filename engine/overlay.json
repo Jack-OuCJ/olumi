@@ -2467,6 +2467,10 @@
       "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-controls.ts"
     },
     {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-font-sizes.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-font-sizes.ts"
+    },
+    {
       "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-percent-control.ts",
       "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-percent-control.ts"
     },
@@ -3485,6 +3489,10 @@
     {
       "from": "plugins/ui/presentation/tests/appearance-parity.client.spec.ts",
       "to": "packages/client/olumi-ui/presentation/tests/appearance-parity.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/font-sizes.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/font-sizes.client.spec.ts"
     },
     {
       "from": "plugins/ui/presentation/tests/host-parity.host.spec.ts",

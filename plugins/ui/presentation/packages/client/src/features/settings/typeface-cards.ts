@@ -13,7 +13,7 @@ import type { Prefs } from '../../constants'
 import { activateOnCardKey } from '../../shared/preview-cards'
 import { Glyph } from '../../shared/settings-glyphs'
 import type { SettingsView } from './settings-controls'
-import { activeTypefacePopoverRole, subscribeTypefacePopover, toggleTypefacePopover } from './typeface-popover'
+import { activeTypefacePopoverRole, defaultFontStack, subscribeTypefacePopover, toggleTypefacePopover } from './typeface-popover'
 import { copy } from './copy'
 import type { CopyKey } from './copy'
 
@@ -61,10 +61,11 @@ export function TypefaceCards(props: { prefs: Prefs, write: SettingsView['write'
     FONT_ROLES.map(role => {
       const prefKey = FONT_PREF_KEYS[role]
       const stack = prefs[prefKey]
-      const customized = stack.length > 0
+      const defaults = defaultFontStack(role)
+      const customized = stack.length !== defaults.length || stack[0] !== defaults[0]
       const isOpen = openRole === role
       const title = copy(ROLE_TITLES[role])
-      const primary = customized ? stack[0] : defaultFamilyLabel(prefs.typeface, role)
+      const primary = stack[0] ?? defaultFamilyLabel(prefs.typeface, role)
       const resetLabel = copy('typefaceResetRole', { role: title })
 
       return React.createElement(
@@ -107,7 +108,7 @@ export function TypefaceCards(props: { prefs: Prefs, write: SettingsView['write'
                   'aria-label': resetLabel,
                   onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
                     event.stopPropagation()
-                    write({ [prefKey]: [] })
+                    write({ [prefKey]: defaults })
                   },
                 },
                 React.createElement(Glyph, { name: 'refresh' }),

@@ -70,7 +70,7 @@ export interface FeatureStylesheetGenerated {
 
 export type SettingsTabId = 'general' | 'appearance' | 'conversation' | 'composer' | 'sidebar' | 'motion'
 
-export type SettingsGroupId = 'billing' | 'conversation-header' | 'statistics'
+export type SettingsGroupId = 'font-sizes' | 'billing' | 'conversation-header' | 'statistics'
 
 export type SettingsRowSlot = SettingsTabId | SettingsGroupId
 

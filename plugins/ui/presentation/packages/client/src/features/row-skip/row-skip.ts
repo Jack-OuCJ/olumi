@@ -27,7 +27,7 @@ import { createRowHeightCache, rowHeightKey } from './row-heights'
  * first frame. Without that, a switch lays every row of a long transcript out
  * only to skip it afterwards, which is the expensive half of the switch. A
  * height holds only for the layout it was taken at, so a change of column
- * width, interface text size or chat style drops every one of them (D90).
+ * width, text or code size, or chat style drops every one of them (D90).
  *
  * A row under a `hidden` element (a folded process group's body, a folded
  * turn's members) has no layout to remember, so it carries no mark: one marked
@@ -290,10 +290,11 @@ export function install() {
   const stopCachedArrivals = subscribeMutations(document.body, { subtree: true, childList: true, beforePaint: true, skipQuiet: true }, onCachedArrivals)
   const stopArrivals = subscribeMutations(document.body, { subtree: true, childList: true, skipQuiet: true }, onArrivals)
   // A style change can rewrap every row without changing the column width (D90).
-  let chatStyle = readPrefs().chatStyle
-  const stopPrefs = subscribePrefs(next => {
-    if (next.chatStyle === chatStyle) return
-    chatStyle = next.chatStyle
+  let previous = readPrefs()
+  const stopPrefs = subscribePrefs((next) => {
+    if (next.chatStyle === previous.chatStyle && next.chatFontSize === previous.chatFontSize
+      && next.codeFontSize === previous.codeFontSize) return
+    previous = next
     relayAll()
   })
   collect()

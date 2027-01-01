@@ -1,5 +1,6 @@
 import * as React from 'react'
 import * as reactDom from 'react-dom/client'
+import { DEFAULT_PREFERENCES } from '../../../../../../src/preferences.ts'
 import {
   FONT_PREF_KEYS,
   FONT_RECOMMENDATIONS,
@@ -27,6 +28,11 @@ import { copy } from './copy'
 
 const POPOVER_NAME = 'typeface-picker'
 const DRAG_THRESHOLD_PX = 4
+
+/** Clearing a stack selects the host; resetting it restores the product default. */
+export function defaultFontStack(role: FontRole): string[] {
+  return role === 'code' ? [DEFAULT_PREFERENCES.codeFont] : []
+}
 
 interface ActivePopover {
   role: FontRole
@@ -396,7 +402,7 @@ function TypefacePopoverBody(props: { owner: ActivePopover, close(): void }) {
               disabled: save.busy,
               title: copy('typefaceReset'),
               'aria-label': copy('typefaceReset'),
-              onClick: () => commit([]),
+              onClick: () => commit(defaultFontStack(role)),
             },
             React.createElement(Glyph, { name: 'refresh' }),
           ),

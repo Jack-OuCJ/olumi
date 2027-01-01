@@ -14,17 +14,20 @@ body[data-dsh-claude-style] .dsh-claude-settings-zoom {
   margin-left: auto;
 }
 
-/* 输入框：借输入框的外壳，收窄到三个数字加一个 %。外壳自带的 width/max-width 是给
-   用户名那种长输入用的，这里换成自己的宽度，免得百分比在行内被压扁。聚焦时外壳换成
-   品牌色，与别的输入框一致。 */
+/* 百分比直接显示当前值，悬停或编辑时才显示输入框。 */
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-field {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex: none;
-  width: 92px;
-  max-width: none;
+  width: max(76px, 6em);
+  background: transparent;
+  border-color: transparent;
   padding: 6px 8px;
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-zoom-field:is(:hover, :focus-within) {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-input {
@@ -36,22 +39,21 @@ body[data-dsh-claude-style] .dsh-claude-settings-zoom-input {
   color: inherit;
   font: inherit;
   font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 18px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
   text-align: right;
   outline: none;
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-unit {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
+  color: var(--dsw-alias-label-primary);
 }
 
 /* 「恢复默认」：站在输入框左边的静默文字按钮（共享基础规则在 settings-cards.css），
    页面的缩放已经是默认值时它不出现。按下它把缩放写回设置表里的默认值。 */
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-reset {
-  flex: none;
-  line-height: 18px;
+  min-height: 28px;
+  line-height: 1.5;
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-reset:focus-visible {
@@ -65,7 +67,7 @@ body[data-dsh-claude-style] .dsh-claude-settings-zoom-track {
   position: absolute;
   top: 100%;
   right: 0;
-  width: 240px;
+  width: min(240px, 100cqi);
   padding: 10px 10px 8px;
   transform-origin: 100% 0;
 }
@@ -93,28 +95,25 @@ body[data-dsh-claude-style] .dsh-claude-settings-zoom-range::-webkit-slider-runn
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-zoom-range::-webkit-slider-thumb {
-  width: 12px;
-  height: 12px;
-  margin-top: -4px;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
   appearance: none;
-  border: none;
+  border: 1px solid var(--dsw-alias-brand-primary);
   border-radius: 50%;
-  background: var(--dsw-alias-brand-primary);
+  corner-shape: round;
+  background: var(--dsw-static-neutral-bluish-00);
   box-shadow: 0 1px 3px rgba(20, 20, 19, 0.3);
   transition: box-shadow var(--dsh-claude-timing-feedback);
 }
 
-body[data-dsh-claude-style] .dsh-claude-settings-zoom-range:focus {
-  outline: none;
-}
-
-/* 键盘落在这条滑块上时，光环长在滑块自己身上：整条轨道外面再套一圈框会跟
-   其他控件的描边撞在一起。 */
-body[data-dsh-claude-style] .dsh-claude-settings-zoom-range:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+body[data-dsh-claude-style] .dsh-claude-settings-zoom-range:focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 2px;
 }
 
 body[data-dsh-claude-style] .dsh-claude-size-sample {
+  display: block;
   color: var(--dsw-alias-label-secondary);
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -122,10 +121,11 @@ body[data-dsh-claude-style] .dsh-claude-size-sample {
 
 body[data-dsh-claude-style] .dsh-claude-size-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(4em, auto);
   align-items: center;
   gap: 12px;
   width: min(100%, 260px);
+  color: var(--dsw-alias-label-primary);
   font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
 }
 
@@ -141,4 +141,23 @@ body[data-dsh-claude-style] .dsh-claude-size-controls output {
 
 body[data-dsh-claude-style] .dsh-claude-size-controls [role="alert"] {
   grid-column: 1 / -1;
+}
+
+/* Keep the sliders aligned when a default needs no reset. A changed value
+   always offers its action, including on touch and keyboard-only devices. */
+body[data-dsh-claude-style] .dsh-claude-size-controls[aria-busy="false"] .dsh-claude-settings-zoom-reset[disabled] {
+  visibility: hidden;
+}
+
+@container (max-width: 460px) {
+  body[data-dsh-claude-style] .dsh-claude-settings-row-text:has(+ .dsh-claude-size-controls) {
+    flex-flow: row wrap;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-size-controls {
+    width: 100%;
+    gap: 8px;
+  }
 }

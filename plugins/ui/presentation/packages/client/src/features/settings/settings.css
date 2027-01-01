@@ -4,70 +4,16 @@ body[data-dsh-claude-style]:not([data-ds-dark-theme]) :is([data-dsh-claude-part~
   background: var(--dsw-alias-bg-base);
 }
 
-/* The advanced page in the settings dialog. Its
-   segmented controls reuse the composer permission picker's classes
-   (`.dsh-claude-segments` / `.dsh-claude-segment`), so the two are literally one
-   control rather than two lookalikes; the switch and the brand cards are new
-   here. The rows follow the host's own settings rows (ui-chat's PreferenceRow):
-   full width, 16px above and below, a hairline between two rows.
-   The resident settings layout owns the title and spacing above the tabs. */
+/* Measure the actual settings column, independent of the host window. */
 body[data-dsh-claude-style] .dsh-claude-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  container-type: inline-size;
+  width: 100%;
+  max-width: 760px;
   min-width: 0;
+  margin-inline: auto;
   box-sizing: border-box;
   font-family: var(--dsw-font-family);
-}
-
-/* The six-tab strip stretches across one line while the column holds all six
-   labels (`> 39em` at the strip's own scaled font size), and switches to a
-   balanced 3×2 grid below that threshold so neither narrow columns nor enlarged
-   interface font scales ever strand a single wrapped tab on the second line
-   (shared/sliding-pill.ts). */
-body[data-dsh-claude-style] .dsh-claude-settings-strip {
-  container-type: inline-size;
-  align-self: stretch;
-  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-tabs {
-  display: flex;
-  width: 100%;
-  box-sizing: border-box;
-  flex-wrap: wrap;
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-tabs > [role="tab"] {
-  flex: 1 1 0;
-  min-width: max-content;
-  padding: 4px 8px;
-  font-size: inherit;
-  white-space: nowrap;
-}
-
-@container (max-width: 39em) {
-  body[data-dsh-claude-style] .dsh-claude-settings-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  body[data-dsh-claude-style] .dsh-claude-settings-tabs > [role="tab"] {
-    min-width: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-}
-
-/* Each tab wears its own mark before its label, on the label's line: the strip
-   stays one text line tall, and the mark takes the tab's colour with it. */
-body[data-dsh-claude-style] .dsh-claude-settings-tabs > [role="tab"] .dsh-claude-settings-tab-icon {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-right: 5px;
-  vertical-align: -2px;
+  overflow-wrap: anywhere;
 }
 
 /* The rows sit in a fieldset so a read-only page disables every control at
@@ -82,55 +28,9 @@ body[data-dsh-claude-style] .dsh-claude-settings-rows {
   border: 0;
 }
 
-/* A tab change slides the pages the way the strip reads: the open tab arrives
-   from the side it sits on through a short blur while the still copy of the
-   tab it replaced leaves to the other side, laid over it and out of the way of
-   every press (transitions.dev's "Page side-by-side", MIT; settings.ts). The
-   tab the page opens on arrives without motion. */
-body[data-dsh-claude-style] .dsh-claude-settings-pages {
-  position: relative;
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-leaving {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  pointer-events: none;
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-rows[data-dsh-claude-page-enter] {
-  animation: dsh-claude-page-in var(--dsh-claude-duration-open) var(--dsh-claude-ease-settle);
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-rows[data-dsh-claude-page-enter="forward"],
-body[data-dsh-claude-style] .dsh-claude-settings-rows[data-dsh-claude-page-leave="back"] {
-  --dsh-claude-page-shift: var(--dsh-claude-distance-travel);
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-rows[data-dsh-claude-page-enter="back"],
-body[data-dsh-claude-style] .dsh-claude-settings-rows[data-dsh-claude-page-leave="forward"] {
-  --dsh-claude-page-shift: calc(-1 * var(--dsh-claude-distance-travel));
-}
-
-body[data-dsh-claude-style] .dsh-claude-settings-rows[data-dsh-claude-page-leave] {
-  animation: dsh-claude-page-out var(--dsh-claude-duration-open) var(--dsh-claude-ease-settle) forwards;
-}
-
-@keyframes dsh-claude-page-in {
-  from { opacity: 0; transform: translateX(var(--dsh-claude-page-shift)); filter: blur(var(--dsh-claude-blur-enter)); }
-  to { opacity: 1; transform: none; filter: blur(0); }
-}
-
-@keyframes dsh-claude-page-out {
-  from { opacity: 1; transform: none; filter: blur(0); }
-  to { opacity: 0; transform: translateX(var(--dsh-claude-page-shift)); filter: blur(var(--dsh-claude-blur-enter)); }
-}
-
-/* A tab's opening line, above its first row, which keeps no hairline under it. */
 body[data-dsh-claude-style] .dsh-claude-settings-notice {
   font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 18px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -138,30 +38,21 @@ body[data-dsh-claude-style] .dsh-claude-settings-rows > :first-child {
   border-top: none;
 }
 
-body[data-dsh-claude-style] .dsh-claude-settings-tab-notice {
-  padding-top: 16px;
-}
-
 body[data-dsh-claude-style] .dsh-claude-settings-tab-notice + .dsh-claude-settings-row {
   border-top: none;
 }
 
-/* A grouped tab's section headings (General, Chat, Composer). The label opens
-   its group with no hairline under it, so the label and its rows read as one
-   section; a group after another carries the line that separates the two. */
+/* The preceding row contributes its bottom padding to the group gap. */
 body[data-dsh-claude-style] .dsh-claude-settings-group {
-  padding: 24px 0 4px;
-  border-top: 0.5px solid var(--dsh-claude-divider, var(--dsw-alias-border-l2));
-  font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
+  padding: var(--olumi-gap-group, 24px) 0 var(--olumi-gap-tight, 4px);
+  font-size: calc(16px * var(--dsh-claude-interface-font-scale, 1));
   font-weight: 600;
-  line-height: 18px;
-  letter-spacing: .04em;
-  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-group:first-child {
-  padding-top: 16px;
-  border-top: none;
+  padding-top: 0;
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-group + .dsh-claude-settings-row {
@@ -195,12 +86,9 @@ body[data-dsh-claude-style] [data-dsh-claude-settings-scroller] {
   scrollbar-gutter: stable;
 }
 
-body[data-dsh-claude-style] .dsh-claude-settings-row-sub[data-disabled] {
-  opacity: 0.5;
-}
-
 body[data-dsh-claude-style] .dsh-claude-settings-row-sub[data-disabled] :is(button, input, [role="button"]) {
   cursor: not-allowed;
+  opacity: 0.5;
 }
 
 /* A row keeps its control on the right while the two share one line, and hands
@@ -214,9 +102,33 @@ body[data-dsh-claude-style] .dsh-claude-settings-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px 8px;
-  padding: 16px 0;
-  border-top: 0.5px solid var(--dsh-claude-divider, var(--dsw-alias-border-l2));
+  box-sizing: border-box;
+  min-height: 53px;
+  gap: var(--olumi-gap-inline, 8px) var(--olumi-gap-field, 16px);
+  padding: 10px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-row > *,
+body[data-dsh-claude-style] .dsh-claude-settings-row .dsh-claude-segments {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-row .dsh-claude-segments {
+  flex-wrap: wrap;
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-row .dsh-claude-segment {
+  font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
+  line-height: 1.5;
+  padding: 4px 10px;
+  overflow-wrap: anywhere;
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-row :is(button, [role="button"], input:not([type="range"])):focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 2px;
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-row-segment > .dsh-claude-settings-row-text {
@@ -229,7 +141,6 @@ body[data-dsh-claude-style] .dsh-claude-settings-row-text {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-right: 48px;
 }
 
 /* A custom inline control keeps its permission or status words beside the
@@ -242,14 +153,11 @@ body[data-dsh-claude-style] .dsh-claude-settings-inline-control {
 }
 body[data-dsh-claude-style] .dsh-claude-settings-inline-control [role="status"] {
   max-width: 240px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 16px;
+  line-height: 1.5;
 }
 
-/* A block row stacks its control under the text — the brand picker's cards
-   and the four-way mascot choice need more room than an inline control slot
-   gives. A control keeps its own width; only the brand cards span the row. */
 /* A block row is a column, so it stands apart from the row's wrap rules: its
    children never wrap sideways, and its text keeps no width basis — in a
    column a flex basis reads as a height. */
@@ -263,7 +171,6 @@ body[data-dsh-claude-style] .dsh-claude-settings-row-block {
 body[data-dsh-claude-style] .dsh-claude-settings-row-block > .dsh-claude-settings-row-text {
   flex: none;
   align-self: stretch;
-  padding-right: 0;
 }
 
 /* Sub-fields inside an expanded block configurator share the row's title,
@@ -292,14 +199,14 @@ body[data-dsh-claude-style] .dsh-claude-settings-row-title {
   font-size: calc(14px * var(--dsh-claude-interface-font-scale, 1));
   font-weight: 400;
   letter-spacing: normal;
-  line-height: 22px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-primary);
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-row-desc {
   font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* A row marked experimental carries the host's tag beside its title, on the
@@ -317,7 +224,7 @@ body[data-dsh-claude-style] .dsh-claude-settings-row-tag {
 
 /* A row whose behaviour another plugin owns right now, or whose feature waits for
    another setting: the control refuses input and dims, while the row's own copy
-   stays readable and a line in the accent colour says who owns it or what it
+   stays readable and a line below says who owns it or what it
    waits for. The reader's stored answer is what the control shows, so it already
    tells what will happen once that changes. */
 body[data-dsh-claude-style] :is(.dsh-claude-settings-row:not(.dsh-claude-settings-row-sub) :is(button:disabled, input:disabled, [role="button"][aria-disabled="true"]), .dsh-claude-settings-button:disabled) {
@@ -328,7 +235,7 @@ body[data-dsh-claude-style] :is(.dsh-claude-settings-row:not(.dsh-claude-setting
 body[data-dsh-claude-style] :is(.dsh-claude-settings-row-note, .dsh-claude-stats-bar-hint) {
   display: block;
   margin-top: 2px;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-error {
@@ -337,28 +244,32 @@ body[data-dsh-claude-style] .dsh-claude-settings-error {
   color: var(--dsw-alias-state-error-primary, #c0392b);
 }
 
-/* The switch borrows the segment track's palette and radius so a page of rows
-   reads as one control set rather than two. */
+/* Keep the thumb light on both themes, including a dark inactive track. */
 body[data-dsh-claude-style] .dsh-claude-settings-switch {
+  --dsh-claude-switch-knob: 17px;
+  --dsh-claude-switch-travel: 15px;
   flex: none;
   appearance: none;
   margin: 0;
   border: 0;
   cursor: pointer;
-  width: 36px;
-  height: 20px;
+  width: calc(var(--dsh-claude-switch-knob) + var(--dsh-claude-switch-travel) + 4px);
+  height: calc(var(--dsh-claude-switch-knob) + 4px);
   padding: 2px;
   box-sizing: border-box;
-  border-radius: 10px;
+  border-radius: 999px;
   /* A strict capsule: the page inherits superellipse corners from <html>, which
      squarish the track's caps away from the knob's true circle. */
   corner-shape: round;
-  background: var(--dsw-specific-selector);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent);
   transition: background-color var(--dsh-claude-timing-feedback);
 }
 
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) .dsh-claude-settings-switch {
-  background: var(--dsh-claude-chip);
+@container (max-width: 460px) {
+  body[data-dsh-claude-style] .dsh-claude-settings-switch {
+    --dsh-claude-switch-knob: 20px;
+    --dsh-claude-switch-travel: 16px;
+  }
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-switch[data-on] {
@@ -367,14 +278,13 @@ body[data-dsh-claude-style] .dsh-claude-settings-switch[data-on] {
 
 body[data-dsh-claude-style] .dsh-claude-settings-switch-knob {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: var(--dsh-claude-switch-knob);
+  height: var(--dsh-claude-switch-knob);
   border-radius: 50%;
   /* A true circle: the page inherits superellipse corners from <html>. */
   corner-shape: round;
-  background: var(--dsw-alias-bg-overlay, #ffffff);
+  background: var(--dsw-static-neutral-bluish-00);
   box-shadow: 0 1px 2px rgba(20, 20, 19, 0.18);
-  --dsh-claude-switch-travel: 16px;
   --dsh-claude-switch-overshoot: 1px;
   translate: 0 0;
 }
@@ -388,11 +298,11 @@ body[data-dsh-claude-style] .dsh-claude-settings-switch[data-on] .dsh-claude-set
    (transitions.dev's "Toggle", MIT). Only a switch the reader has pressed is
    armed (data-moved, settings-controls.ts): a knob drawn by a page opening
    stands where it is. */
-body[data-dsh-claude-style] .dsh-claude-settings-switch[data-moved][data-on] .dsh-claude-settings-switch-knob {
+body[data-dsh-claude-style]:not([data-dsh-claude-motion="reduced"]) .dsh-claude-settings-switch[data-moved][data-on] .dsh-claude-settings-switch-knob {
   animation: dsh-claude-switch-on var(--dsh-claude-duration-bounce) var(--dsh-claude-ease-spring) both;
 }
 
-body[data-dsh-claude-style] .dsh-claude-settings-switch[data-moved]:not([data-on]) .dsh-claude-settings-switch-knob {
+body[data-dsh-claude-style]:not([data-dsh-claude-motion="reduced"]) .dsh-claude-settings-switch[data-moved]:not([data-on]) .dsh-claude-settings-switch-knob {
   animation: dsh-claude-switch-off var(--dsh-claude-duration-bounce) var(--dsh-claude-ease-spring) both;
 }
 
@@ -420,16 +330,15 @@ body[data-dsh-claude-style] :is(.dsh-claude-settings-input, .dsh-claude-settings
   padding: 6px 10px;
   font: inherit;
   font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 18px;
+  line-height: 1.4;
 }
 
 /* Custom username input: same row rhythm as the switch/segments, but wide
    enough to read a name and narrow enough not to push the description. */
-body[data-dsh-claude-style] .dsh-claude-settings-input {
+body[data-dsh-claude-style] .dsh-claude-settings-row > input.dsh-claude-settings-input {
   flex: none;
-  width: 180px;
-  max-width: 45%;
-  outline: none;
+  width: 168px;
+  text-align: right;
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-input:is(:focus, :focus-within) {
@@ -437,24 +346,41 @@ body[data-dsh-claude-style] .dsh-claude-settings-input:is(:focus, :focus-within)
 }
 
 body[data-dsh-claude-style] .dsh-claude-settings-input::placeholder {
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
 }
 
-/* The quick-provider trigger belongs to the same control family as the username
-   input: one bordered plate that opens a picker. Its card is the shared popover
-   card (features/permissions/permissions.css), so only the trigger is styled here. */
+/* The current selection stays quiet until the picker is hovered or opened. */
 body[data-dsh-claude-style] .dsh-claude-settings-picker {
   flex: none;
-  min-width: 140px;
-  max-width: 45%;
-  text-align: left;
+  max-width: min(100%, 320px);
+  background: transparent;
+  border-color: transparent;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-body[data-dsh-claude-style] .dsh-claude-settings-picker:hover {
-  border-color: var(--dsw-alias-border-l2);
+body[data-dsh-claude-style] .dsh-claude-settings-picker::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px 10px;
+  border: solid var(--dsw-alias-label-secondary);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
 }
-body[data-dsh-claude-style] .dsh-claude-settings-picker[aria-expanded="true"] {
-  border-color: var(--dsw-alias-brand-primary, #d97757);
+body[data-dsh-claude-style] .dsh-claude-settings-picker:is(:hover, [aria-expanded="true"]) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+@container (max-width: 460px) {
+  body[data-dsh-claude-style] .dsh-claude-settings-row > input.dsh-claude-settings-input {
+    width: 100%;
+    text-align: left;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-settings-row-segment > .dsh-claude-settings-row-text {
+    flex-basis: 100%;
+  }
 }
 
 /* The palette buttons are plates of the same
@@ -474,7 +400,10 @@ body[data-dsh-claude-style] :is(.dsh-claude-settings-button, .dsh-claude-billing
    the bottom right, as the model picker's card does. */
 body[data-dsh-claude-style] .dsh-claude-quick-popover {
   position: fixed !important;
-  min-width: 248px !important;
+  min-width: min(248px, 100vw - 32px) !important;
+  max-width: calc(100vw - 32px);
+  max-height: min(340px, 100dvh - 32px);
+  overflow-y: auto;
   display: flex !important;
   flex-direction: column !important;
   gap: 6px !important;

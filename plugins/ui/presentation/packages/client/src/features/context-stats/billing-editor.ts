@@ -244,5 +244,5 @@ function BillingModal(props: BillingModalProps & { close(): void }) {
 const billingModal = createModalHost<BillingModalProps>('billing-table', BillingModal)
 
 export function openBillingEditor(entries: readonly string[], currency: string, write: BillingTableWrite) {
-  billingModal.open({ entries, currency, write })
+  return billingModal.open({ entries, currency, write })
 }

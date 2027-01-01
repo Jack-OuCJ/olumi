@@ -4,6 +4,7 @@
    done with its record. The panel around it is palette-schemes.css. */
 
 body[data-dsh-claude-style] .dsh-claude-scheme-pane {
+  container-type: inline-size;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -324,6 +325,7 @@ body[data-dsh-claude-style] .dsh-claude-scheme-options .dsh-claude-segments {
    the left, what can be done with its record on the right. */
 body[data-dsh-claude-style] .dsh-claude-scheme-foot {
   display: flex;
+  flex-wrap: wrap;
   flex: none;
   align-items: center;
   gap: 8px;
@@ -379,4 +381,45 @@ body[data-dsh-claude-style] .dsh-claude-scheme-danger:is(:hover, [data-confirmin
 
 body[data-dsh-claude-style] .dsh-claude-scheme-danger[data-confirming] {
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c0392b) 10%, transparent);
+}
+
+/* Keep both appearances comparable. Stack the disc, hex and contrast inside
+   a narrow cell instead of truncating the editable colour value. */
+@container (max-width: 560px) {
+  body[data-dsh-claude-style] .dsh-claude-scheme-editor {
+    --dsh-claude-scheme-label: 20%;
+    padding: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  body[data-dsh-claude-style] :is(.dsh-claude-scheme-grid, .dsh-claude-scheme-options) {
+    column-gap: 4px;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-specimen {
+    padding: 8px;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-specimen-button {
+    padding-inline: 6px;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-well {
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 2px;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-hex {
+    flex: 0 1 auto;
+    white-space: normal;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-options .dsh-claude-segments {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
 }

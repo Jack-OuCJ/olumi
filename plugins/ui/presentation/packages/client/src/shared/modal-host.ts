@@ -18,7 +18,9 @@ export const MODAL_CLOSE_CLASS = 'dsh-claude-scheme-close'
 const LEAVING_ATTR = 'data-leaving'
 
 export interface ModalHost<P> {
-  open(props: P): void
+  /** Return a cleanup scoped to this opening, not a later replacement. */
+  open(props: P): () => void
+  /** Owner teardown cannot depend on the stylesheet still being mounted. */
   close(): void
 }
 
@@ -27,48 +29,46 @@ export function createModalHost<P extends object>(
   name: string,
   Body: (props: P & { close(): void }) => React.ReactElement | null,
 ): ModalHost<P> {
-  let host: HTMLElement | null = null
-  let root: reactDom.Root | null = null
-
-  const release = () => {
-    if (host === null) return null
-    const closing = root
-    const node = host
-    root = null
-    host = null
-    unregisterPopover(name)
-    // Unmounting synchronously during a React commit warns; defer to the next microtask.
-    return {
-      node,
-      unmount: () => queueMicrotask(() => {
-        closing?.unmount()
-        node.remove()
-      }),
-    }
-  }
+  let current: { node: HTMLElement, root: reactDom.Root, exiting: Element | null } | null = null
 
   const close = () => {
-    const released = release()
-    if (released === null) return
-    const panel = released.node.querySelector(`.${MODAL_PANEL_CLASS}`)
-    if (panel === null) {
-      released.unmount()
-      return
-    }
-    released.node.setAttribute(LEAVING_ATTR, '')
-    panel.addEventListener('animationend', event => {
-      if (event.target === panel) released.unmount()
+    if (current === null) return
+    const { node, root, exiting } = current
+    current = null
+    if (exiting === null) unregisterPopover(name)
+    else exiting.removeEventListener('animationend', finishExit)
+    // An owner may be in a React commit. Unmount its separate root just after it.
+    queueMicrotask(() => {
+      root.unmount()
+      node.remove()
     })
   }
 
+  function finishExit(event: Event) {
+    if (event.target === event.currentTarget) close()
+  }
+
+  // Keep the exiting root reachable until animationend or owner teardown.
+  const dismiss = () => {
+    if (current === null || current.exiting !== null) return
+    const panel = current.node.querySelector(`.${MODAL_PANEL_CLASS}`)
+    if (panel === null) return close()
+    unregisterPopover(name)
+    current.exiting = panel
+    current.node.setAttribute(LEAVING_ATTR, '')
+    panel.addEventListener('animationend', finishExit)
+  }
+
   const open = (props: P) => {
-    release()?.unmount()
-    host = document.createElement('div')
-    host.className = 'dsh-claude-scheme-host'
-    document.body.append(host)
-    root = reactDom.createRoot(host)
-    root.render(React.createElement(Body, { ...props, close }))
-    registerPopover(name, close)
+    close()
+    const node = document.createElement('div')
+    node.className = 'dsh-claude-scheme-host'
+    document.body.append(node)
+    const root = reactDom.createRoot(node)
+    current = { node, root, exiting: null }
+    root.render(React.createElement(Body, { ...props, close: dismiss }))
+    registerPopover(name, dismiss)
+    return () => { if (current?.node === node) close() }
   }
 
   return { open, close }

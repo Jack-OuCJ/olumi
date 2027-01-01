@@ -2,7 +2,7 @@
 
 body[data-dsh-claude-style] .dsh-claude-palette-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
 }
 
 body[data-dsh-claude-style] .dsh-claude-palette-card-actions {
@@ -16,9 +16,9 @@ body[data-dsh-claude-style] .dsh-claude-palette-card-actions {
 
 /* The smallest type, for card tags, record limits and table hints. */
 body[data-dsh-claude-style] :is(.dsh-claude-palette-card-tag, .dsh-claude-preview-card-tag, .dsh-claude-typeface-summary, .dsh-claude-typeface-section-title, .dsh-claude-typeface-group-label, .dsh-claude-scheme-limit, .dsh-claude-billing-units, .dsh-claude-billing-row-head, .dsh-claude-billing-limit, .dsh-claude-billing-hint) {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: calc(11px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
+  line-height: 1.5;
 }
 
 body[data-dsh-claude-style] .dsh-claude-palette-card-tag {
@@ -215,4 +215,27 @@ body[data-dsh-claude-style] .dsh-claude-scheme-rail-foot {
   align-items: flex-start;
   gap: 4px;
   padding: 10px 10px 0;
+}
+
+/* Only the palette manager has a rail. Other users of ModalFrame keep their
+   own grids. Keep the close button above the scrolling list and editor. */
+@container (max-width: 740px) {
+  body[data-dsh-claude-style] .dsh-claude-scheme-panel:has(> .dsh-claude-scheme-rail) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 32% minmax(0, 1fr);
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-rail {
+    padding: 14px 8px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l1);
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-rail-title {
+    padding: 0 40px 8px 8px;
+  }
+
+  body[data-dsh-claude-style] .dsh-claude-scheme-rail-foot {
+    padding: 4px 8px 0;
+  }
 }

@@ -2465,6 +2465,10 @@
       "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-cards.css"
     },
     {
+      "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-navigation.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-navigation.ts"
+    },
+    {
       "from": "plugins/ui/presentation/packages/client/src/features/settings/settings-controls.ts",
       "to": "packages/client/olumi-ui/presentation/packages/client/src/features/settings/settings-controls.ts"
     },
@@ -3489,6 +3493,18 @@
       "to": "packages/client/olumi-ui/presentation/tests/appearance-edit.client.spec.ts"
     },
     {
+      "from": "plugins/ui/presentation/tests/settings-search.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/settings-search.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/settings-modal.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/settings-modal.client.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/settings-session.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/settings-session.client.spec.ts"
+    },
+    {
       "from": "plugins/ui/presentation/tests/appearance-parity.client.spec.ts",
       "to": "packages/client/olumi-ui/presentation/tests/appearance-parity.client.spec.ts"
     },
@@ -4282,6 +4298,15 @@
       "dependsOn": [
         "catalog"
       ]
+    },
+    {
+      "id": "settings-navigation",
+      "patch": "engine/patches/settings-navigation.patch",
+      "purpose": "原有设置内容插槽只在右栏挂载，不能渲染导航；为分组导航及跨分类搜索提供可选入口，保留宿主选中和焦点层",
+      "test": "settings-root.client.spec.tsx、settings.client.spec.tsx、appearance-parity.client.spec.ts",
+      "retire": "宿主支持按 section 提供子分类、搜索与恢复阅读位置",
+      "files": 7,
+      "dependsOn": []
     },
     {
       "id": "todo-panel",

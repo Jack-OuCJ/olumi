@@ -197,6 +197,8 @@ function ContextDisplayPicker(props: SettingsRowView) {
  * before opening it.
  */
 function BillingTableRow(props: SettingsRowView) {
+  const closeEditor = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => () => { closeEditor.current?.() }, [])
   const count = parseBillingTable(props.prefs.billingTable).length
   const missing = unpricedModels().length
   const summary = missing === 0
@@ -204,7 +206,7 @@ function BillingTableRow(props: SettingsRowView) {
     : copy('billingTableCountMissing').replace('{count}', String(count)).replace('{missing}', String(missing))
   const open = () => {
     if (props.disabled) return
-    openBillingEditor(props.prefs.billingTable, props.prefs.billingCurrency, entries => props.write({ billingTable: entries }))
+    closeEditor.current = openBillingEditor(props.prefs.billingTable, props.prefs.billingCurrency, entries => props.write({ billingTable: entries }))
   }
   return React.createElement(
     'span',

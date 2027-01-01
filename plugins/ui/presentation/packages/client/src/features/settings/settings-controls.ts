@@ -44,6 +44,9 @@ export interface SettingsView {
   close?: () => void
   prefs: Prefs
   write(patch: Partial<Prefs>): void
+  pending?(field: keyof Prefs): boolean
+  editingResult?(field: keyof Prefs): boolean
+  feedback?(field: keyof Prefs): React.ReactNode
   controls: SettingsControls
   /** The control a manifest row places in the header of the row for this preference, or null (headerAside). */
   aside(parent: keyof Prefs): React.ReactElement | null
@@ -65,6 +68,16 @@ export interface SettingsRow {
   node: React.ReactNode
 }
 
+export interface SettingsItem extends SettingsRow {
+  pref: keyof Prefs
+  labels: string[]
+  parent?: keyof Prefs
+  requires?: keyof Prefs
+  preview?: boolean
+  fields?: (keyof Prefs)[]
+  hidden?: boolean
+}
+
 /**
  * One labelled group inside a grouped settings tab: its heading label and any
  * imperative rows the tab supplies alongside manifest-owned rows.
@@ -72,61 +85,76 @@ export interface SettingsRow {
 export interface SettingsGroup {
   id: SettingsGroupId | SettingsTabId
   label(): string
-  rows?(view: SettingsView): SettingsRow[]
+  rows?(view: SettingsView): SettingsItem[]
 }
 
-/**
- * One tab that draws a single list of rows: its id, its strip label, the rows
- * it writes itself and, when the page it is open on calls for one, the line it
- * opens with.
- */
-export interface ListSettingsTab {
-  id: SettingsTabId
-  label(): string
-  rows(view: SettingsView): SettingsRow[]
-  notice?(): string | null
-}
-
-/** One tab that draws labelled groups of rows: the main window's conversation side and the composer's. */
-export interface GroupedSettingsTab {
+/** A category owns its label and ordered groups, including single-group pages. */
+export interface SettingsTab {
   id: SettingsTabId
   label(): string
   groups(view: SettingsView): SettingsGroup[]
   notice?(): string | null
 }
 
-export type SettingsTab = ListSettingsTab | GroupedSettingsTab
-
-/**
- * The rows of one slot: the rows the page writes for it and the rows the
- * feature manifests place in it, in rank order.
- */
-function slotRows(id: SettingsRowSlot, own: SettingsRow[], view: SettingsView) {
-  const rows = [...own, ...featureRows(id, view)]
-  return rows.sort((a, b) => a.rank - b.rank).map(row => row.node)
+/** Match only public, localized copy, never the control's value or rendered children. */
+export function matchesSettings(query: string, labels: readonly string[], description?: string): boolean {
+  const term = query.trim().toLowerCase()
+  return !term || labels.some(label => label.toLowerCase().includes(term)) || !!description?.toLowerCase().includes(term)
 }
 
-/**
- * The tab's whole row list: its notice, then the rows of the tab's slot — a
- * single list, or the main window's groups with a label before each one.
- */
-export function tabRows(tab: SettingsTab, view: SettingsView) {
-  let nodes: React.ReactNode[]
-  if ('groups' in tab) {
-    nodes = []
-    for (const group of tab.groups(view)) {
-      const own = group.rows === undefined ? [] : group.rows(view)
-      // The label is the group's heading, so a screen reader can move between
-      // the main window's two halves without passing every row.
-      nodes.push(React.createElement('div', { key: `group-${group.id}`, className: 'dsh-claude-settings-group', role: 'heading', 'aria-level': 3 }, group.label()))
-      nodes.push(...slotRows(group.id, own, view))
-    }
-  } else {
-    nodes = slotRows(tab.id, tab.rows(view), view)
+/** Resolve dependencies across groups, but only among rows already visible on the page. */
+function matchingRows(groups: { title: string; rows: SettingsItem[] }[], query: string, editing: SettingsView['editingResult']) {
+  const byPref = new Map(groups.flatMap(group => group.rows.map(row => [row.pref, row] as const)))
+  const selected = new Set<keyof Prefs>()
+  function include(row?: SettingsItem) {
+    if (!row || selected.has(row.pref)) return
+    selected.add(row.pref)
+    if (row.parent) include(byPref.get(row.parent))
+    if (row.requires) include(byPref.get(row.requires))
   }
+  for (const { title, rows } of groups) {
+    const whole = matchesSettings(query, [title])
+    for (const row of rows) {
+      // A changed parent may hide the only matching child. Retain the
+      // parent (not the hidden child) until its write or retry succeeds.
+      if (whole || matchesSettings(query, row.labels) || editing?.(row.pref) || editing && row.fields?.some(editing)) include(row)
+    }
+  }
+  return selected
+}
+
+/** The host filters its resident basics; the rest use the same ranked rows in browse and search. */
+export function tabRows(tab: SettingsTab, view: SettingsView, query = '', basics?: React.ReactNode): React.ReactNode[] {
+  const nodes: React.ReactNode[] = []
+  const searching = !!query.trim()
+  const groups = tab.groups(view).map(group => ({
+    id: group.id,
+    title: group.label(),
+    rows: [...(group.rows?.(view) ?? []), ...featureRows(group.id, view)]
+      .filter(row => !searching || !row.hidden).sort((a, b) => a.rank - b.rank),
+  }))
+  const category = tab.label()
+  const selected = matchesSettings(query, [category]) ? null : matchingRows(groups, query, view.editingResult)
+  for (const { id, title, rows } of groups) {
+    const visible = selected ? rows.filter(row => selected.has(row.pref) || (row.preview && row.parent && selected.has(row.parent))) : rows
+    const resident = id === 'general' && basics != null && basics !== false
+    if (!visible.length && !resident) continue
+    nodes.push(React.createElement('div', { key: `group-${id}`, className: 'dsh-claude-settings-group', role: 'heading', 'aria-level': 3 },
+      searching ? `${category} · ${title}` : title))
+    if (resident) nodes.push(React.createElement(React.Fragment, { key: 'resident-basics' }, basics))
+    for (const row of visible) {
+      nodes.push(row.node)
+      if (!view.feedback || row.hidden) continue
+      for (const field of [row.pref, ...(row.fields ?? [])]) {
+        const feedback = view.feedback(field)
+        if (feedback != null) nodes.push(React.createElement(React.Fragment, { key: `feedback-${field}` }, feedback))
+      }
+    }
+  }
+  if (!nodes.length) return []
   const notice = tab.notice === undefined ? null : tab.notice()
   if (notice === null) return nodes
-  return [React.createElement('div', { key: 'notice', className: 'dsh-claude-settings-notice dsh-claude-settings-tab-notice', role: 'note' }, notice), ...nodes]
+  return [React.createElement('div', { key: `notice-${tab.id}`, className: 'dsh-claude-settings-notice dsh-claude-settings-tab-notice', role: 'note' }, notice), ...nodes]
 }
 
 /**
@@ -237,7 +265,7 @@ function featureRowParts(feature: Feature, row: FeatureSettingsRow, view: Settin
       { key: `aside-${row.pref}`, className: 'dsh-claude-settings-row-aside' },
       React.createElement(ownAside, { prefs: view.prefs, write: view.write, disabled: off }),
     )
-  return { title, description, control, aside, off, drawn: own !== undefined }
+  return { title, description, control, aside, off, drawn: own !== undefined, labels: [title ?? '', desc, yielded ? copy('chatUxManaged') : note ?? ''] }
 }
 
 /**
@@ -270,20 +298,37 @@ function parentDepth(
   return 1 + parentDepth(above, new Set([...seen, row.parent]), rowsByPref)
 }
 
+/** These editors write several fields through one manifest row. Only expose their expanded labels. */
+function embeddedFields(feature: Feature, pref: keyof Prefs, prefs: Prefs, labels: string[]): (keyof Prefs)[] {
+  if (pref === 'contextDisplay') {
+    labels.push(...['contextRampTitle', 'contextRampDesc', 'contextNumbersTitle'].map(key => rowLine(feature, key)))
+    return ['contextRampMode', 'contextRamp', 'contextNumbers']
+  }
+  if (pref === 'statsPosition' && prefs.statsPosition !== 'off') {
+    const fields: (keyof Prefs)[] = ['statsFooterAlign', 'statsFooterCost', 'statsFooterTotal', 'statsFooterCache',
+      'statsFooterSpeed', 'statsFooterTtft', 'statsFooterCounts']
+    labels.push(rowLine(feature, 'statsMetricsTitle'), rowLine(feature, 'statsMetricsDesc'),
+      ...fields.map(field => rowLine(feature, `${field}Title`)))
+    if (prefs.statsFooterCost && prefs.billingCurrency === 'off') labels.push(rowLine(feature, 'statsCostBillingOffNote'))
+    return fields
+  }
+  return []
+}
+
 /**
  * The rows the feature manifests declare for a slot (D76): a tab of the strip,
  * or one of a tab's labelled groups. A row placed in a header (`placement`)
  * stands in its parent's row instead (headerAside); a titled sub-row whose
  * ancestor `parent` is off folds out of the list.
  */
-function featureRows(slot: SettingsRowSlot, view: SettingsView): SettingsRow[] {
+function featureRows(slot: SettingsRowSlot, view: SettingsView): SettingsItem[] {
   const controls = view.controls
   const rowsByPref = rowsByPrefOf(slot)
   return settingsRowsOf(slot)
     .filter(({ row }) => row.placement !== 'header' && !(row.title !== undefined && ancestorOff(row, new Set(), view.prefs, rowsByPref)))
     .map(({ feature, row }) => {
       const depth = parentDepth(row, new Set(), rowsByPref)
-      const { title, description, control, aside, off, drawn } = featureRowParts(feature, row, view, rowsByPref)
+      const { title, description, control, aside, off, drawn, labels } = featureRowParts(feature, row, view, rowsByPref)
       // A feature's own control (preview cards, an inline field) renders through
       // `row()` so block vs inline layout follows `controlLayout`.
       const node = row.parent === undefined || drawn
@@ -296,7 +341,8 @@ function featureRows(slot: SettingsRowSlot, view: SettingsView): SettingsRow[] {
           aside,
         })
         : controls.subRow(row.pref, title ?? '', description, control, !off, row.experimental === true, depth >= 2)
-      return { rank: row.rank, node }
+      const fields = drawn ? embeddedFields(feature, row.pref, view.prefs, labels) : []
+      return { rank: row.rank, node, labels, fields, pref: row.pref, parent: row.parent, requires: row.requires?.pref, preview: !row.title }
     })
 }
 
@@ -450,5 +496,22 @@ export function createSettingsControls() {
     return row(key, title, description, control, { sub: true, nested, disabled: !enabled, experimental })
   }
 
-  return { segment, toggle, row, subRow }
+  /** Keep a hand-built control and its searchable public text together. */
+  function item(rank: number, pref: keyof Prefs, title: string, description: string | null, control: React.ReactNode,
+    options?: Parameters<typeof row>[4] & Partial<Pick<SettingsItem, 'parent' | 'labels' | 'fields' | 'hidden'>>): SettingsItem {
+    const labels = [title, description ?? '', ...(options?.labels ?? [])]
+    const fields = [...(options?.fields ?? [])]
+    if (options?.aside) {
+      for (const entry of headerRowsOf(pref)) {
+        if (entry.row.title) labels.push(rowLine(entry.feature, entry.row.title))
+        fields.push(entry.row.pref)
+      }
+    }
+    return {
+      rank, pref, labels, fields, parent: options?.parent, hidden: options?.hidden,
+      node: row(pref, title, description, control, options),
+    }
+  }
+
+  return { segment, toggle, row, subRow, item }
 }

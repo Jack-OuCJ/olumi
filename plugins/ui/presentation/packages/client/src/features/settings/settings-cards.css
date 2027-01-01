@@ -20,6 +20,8 @@ body[data-dsh-claude-style] .dsh-claude-settings-row-head {
 
 body[data-dsh-claude-style] .dsh-claude-settings-row-aside {
   flex: none;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* The settings page's pickers are one control: a grid of cards, one per choice,
@@ -33,7 +35,7 @@ body[data-dsh-claude-style] .dsh-claude-settings-row-aside {
    the shell every card stands in. */
 body[data-dsh-claude-style] .dsh-claude-preview-picker {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
   gap: 8px;
 }
 
@@ -52,6 +54,7 @@ body[data-dsh-claude-style] :is(.dsh-claude-preview-card, .dsh-claude-palette-ca
 
 body[data-dsh-claude-style] .dsh-claude-preview-card {
   appearance: none;
+  min-width: 0;
   margin: 0;
   justify-content: center;
   gap: 8px;
@@ -79,7 +82,7 @@ body[data-dsh-claude-style] :is(.dsh-claude-preview-card-action, .dsh-claude-pal
   padding: 0;
   border: 0;
   background: none;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: calc(12px * var(--dsh-claude-interface-font-scale, 1));
   line-height: 16px;
@@ -91,21 +94,66 @@ body[data-dsh-claude-style] :is(.dsh-claude-preview-card-action, .dsh-claude-pal
   color: var(--dsw-alias-label-primary);
 }
 
+/* Only brand choices fit beside their description. Preserve the preview
+   buttons and the accent supplied by each preset, including pinned schemes. */
+body[data-dsh-claude-style] .dsh-claude-settings-row-block:has(> .dsh-claude-preview-picker > .dsh-claude-brand-card) {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-row-block > .dsh-claude-settings-row-text:has(+ .dsh-claude-preview-picker > .dsh-claude-brand-card) {
+  flex: 1 1 140px;
+  align-self: center;
+}
+
+body[data-dsh-claude-style] .dsh-claude-settings-row-block > .dsh-claude-preview-picker:has(> .dsh-claude-brand-card) {
+  align-self: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
 body[data-dsh-claude-style] .dsh-claude-brand-card-logo {
-  width: 32px;
-  height: 32px;
-  mask: var(--dsh-claude-image-olumi-mark) center / contain no-repeat;
+  order: -1;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  corner-shape: round;
 }
 
 body[data-dsh-claude-style] .dsh-claude-brand-card {
   flex-direction: row;
-  gap: 10px;
-  min-height: 64px;
-  padding: 14px 12px;
+  gap: 8px;
+  min-height: 26px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: var(--olumi-menu-row-radius, 6px);
+  background: transparent;
 }
 
-/* A reveal card holds one sample line whose characters arrive one after
-   another, centred and never wrapped. The fade card fades each character in as
+body[data-dsh-claude-style] .dsh-claude-brand-card:not([data-active]) .dsh-claude-settings-card-label {
+  color: var(--dsw-alias-label-secondary);
+}
+
+body[data-dsh-claude-style] .dsh-claude-brand-card:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+body[data-dsh-claude-style] .dsh-claude-preview-card.dsh-claude-brand-card[data-active] {
+  background: var(--dsw-alias-bg-base);
+  box-shadow: 0 1px 3px var(--dsw-alias-border-l2);
+}
+
+body[data-dsh-claude-style] .dsh-claude-brand-card[data-active] .dsh-claude-settings-card-label {
+  font-weight: 600;
+}
+
+/* A reveal card holds sample text whose characters arrive one after
+   another. The fade card fades each character in as
    it is handed its turn; the other hands it over with nothing between, which is
    what the conversation looks like while the fade is off. */
 body[data-dsh-claude-style] .dsh-claude-reveal-card {
@@ -116,9 +164,10 @@ body[data-dsh-claude-style] .dsh-claude-reveal-card {
 
 body[data-dsh-claude-style] .dsh-claude-reveal-sample {
   display: block;
+  max-width: 100%;
   font-size: calc(14px * var(--dsh-claude-interface-font-scale, 1));
-  line-height: 24px;
-  white-space: nowrap;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* One character of the sample: unseen until its turn comes, holding its box
@@ -269,9 +318,11 @@ body[data-dsh-claude-style] .dsh-claude-ongoing-card {
 }
 
 body[data-dsh-claude-style] :is(.dsh-claude-settings-card-label, .dsh-claude-palette-card-name, .dsh-claude-typeface-name) {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: calc(13px * var(--dsh-claude-interface-font-scale, 1));
   font-weight: 500;
-  line-height: 20px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-primary);
 }
 

@@ -112,6 +112,11 @@ export function hostConversation(lookup: HostServiceLookup | null | undefined): 
   return conversation ?? null
 }
 
+/** The settings shell withdraws this service when description access is lost. */
+export function hostSettingsNavigation(lookup: HostServiceLookup): { open(): void } | undefined {
+  return lookup.get('settingsNavigation')
+}
+
 export function hostShortcuts(lookup: HostServiceLookup | null | undefined): HostShortcutsService | null {
   const shortcuts = lookup?.get('shortcuts') as HostShortcutsService | undefined
   return shortcuts ?? null

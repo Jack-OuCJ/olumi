@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -131,13 +131,38 @@ export function requireIntegration(commit, tree = rev('HEAD^{tree}'), productCom
   if (!isDeepStrictEqual(checkoutRecord(), expected) || dirtyCheckout(git) || assemble(overlay, snapshot) !== tree) {
     throw Error('Stale candidate or dirty source engine')
   }
-  if (productCommit) requireCommittedInputs(productCommit, snapshot)
+  if (productCommit) {
+    requireCommittedInputs(productCommit, snapshot)
+    verifyCommittedTree(productCommit, tree)
+  }
   checkInputs(snapshot)
   return expected
 }
 
+// A separate checkout, index and object database: no candidate, generated
+// files or cached integration objects participate in the second assembly.
+function verifyCommittedTree(commit, tree) {
+  const temp = mkdtempDisposableSync(join(tmpdir(), 'olumi-release-'))
+  try {
+    const dir = realpathSync(temp.path)
+    const directory = join(dir, 'product'), cwd = join(dir, 'engine')
+    mkdirSync(directory); mkdirSync(cwd)
+    const options = { cwd: root, env: { GIT_INDEX_FILE: join(dir, 'index') } }
+    git(['read-tree', commit], options)
+    git(['checkout-index', '--all', `--prefix=${directory}/`], options)
+    const base = JSON.parse(readFileSync(join(directory, 'engine/engine.lock.json')))
+    const map = JSON.parse(readFileSync(join(directory, 'engine/overlay.json')))
+    if (!isDeepStrictEqual(base, lock)) throw Error('Committed engine lock changed')
+    git(['init', '-q'], { cwd })
+    git(['fetch', '--quiet', '--no-tags', '--depth=1', '--', engine, base.commit], { cwd })
+    if (git(['rev-parse', 'FETCH_HEAD', 'FETCH_HEAD^{tree}'], { cwd }).trim() !== `${base.commit}\n${base.baseTree}` ||
+        assemble(map, new Map(), { cwd, directory, base }) !== tree) throw Error('Independent release assembly differs')
+  } finally { temp.remove() }
+}
+
 // A clean status alone does not cover ignored files or checkout filters.
 function requireCommittedInputs(commit, snapshot) {
+  if (!/^[a-f0-9]{40}$/.test(commit)) throw Error('Invalid product commit')
   const entries = git(['ls-tree','-rz',commit], {cwd:root}).split('\0').filter(Boolean)
   const blobs = new Map(entries.map(entry => {
     const tab = entry.indexOf('\t')

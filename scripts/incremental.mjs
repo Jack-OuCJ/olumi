@@ -171,13 +171,16 @@ export function fingerprint(command, native, priorStore) {
   }
 }
 
-export function takePreviousBuild(previous) {
+export function takePreviousBuild(previous, release) {
   const stat = lstatSync(trace, { throwIfNoEntry: false })
   if (!stat) return
   if (!stat.isFile() || stat.nlink !== 1 || realpathSync(trace) !== trace) throw Error('Invalid build record')
   const file = join(previous, 'trace')
   renameSync(trace, file)
-  try { return JSON.parse(readFileSync(file)) } catch (error) {
+  const bytes = readFileSync(file)
+  // A previous formal package is reusable only with its original pinned bytes.
+  if (release && release.previous?.receipt !== createHash('sha256').update(bytes).digest('hex')) return
+  try { return JSON.parse(bytes) } catch (error) {
     if (error instanceof SyntaxError) return
     throw error
   }

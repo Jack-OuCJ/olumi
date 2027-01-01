@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { downloadEnvironment } from '../scripts/downloads.mjs'
 
 const source = join(import.meta.dirname, '..')
@@ -40,6 +41,19 @@ function fixture(t) {
   for (const file of ['scripts', 'package.json', '.gitignore', 'product/product.json']) {
     cpSync(join(source, file), join(root, file), { recursive: true })
   }
+  // Never touch the login keychain or real home, even in packaging fixtures.
+  const security = join(dir, 'security')
+  writeFileSync(security, `#!${process.execPath}
+    const fs = require('node:fs'), args = process.argv.slice(2)
+    const file = process.env.HOME + '/pin-' + args[args.indexOf('-a') + 1]
+    if (args[0] === 'add-generic-password') fs.writeFileSync(file, args[args.indexOf('-w') + 1])
+    else if (args[0] === 'find-generic-password') process.stdout.write(fs.readFileSync(file))
+    else process.exit(1)`, { mode: 0o700 })
+  const adapter = join(root, 'scripts/release-keychain.mjs')
+  const code = readFileSync(adapter, 'utf8').replace('userInfo().homedir', JSON.stringify(dir))
+    .replace("'/usr/bin/security'", JSON.stringify(security))
+  assert.ok(!code.includes('/usr/bin/security') && code.includes(JSON.stringify(security)) && code.includes(JSON.stringify(dir)))
+  put(adapter, code)
   put(join(upstream, '.gitignore'), 'node_modules/\nlib/\ndist/\n.env\n.dsh-build/\n.artifacts/\n.build/\n.desktop-build/\n')
   put(join(upstream, 'packages/computer-use/cua-macos/native/Package.swift'), '// fixture')
   put(join(upstream, 'package.json'), { type: 'module', version: '1.0.0', packageManager: 'pnpm@11.28.5' })
@@ -629,17 +643,90 @@ test('redirected packaging parents stop the build before any tool can touch exte
   }
 })
 
+const releaseStore = root => import(pathToFileURL(join(root, 'scripts/release.mjs')))
+
+test('an existing receipt cannot be promoted through a public release writer', async t => {
+  const { root } = fixture(t)
+  const store = await releaseStore(root)
+  assert.equal(typeof store.beginRelease, 'undefined')
+  const lock = join(root, 'engine/engine.lock.json')
+  put(lock, { ...json(lock), repository: 'https://github.com/deepseek-ai/deepseek-harness.git' })
+  const builder = await import(pathToFileURL(join(root, 'scripts/build.mjs')))
+  assert.deepEqual(Object.keys(builder), ['build'])
+  assert.throws(() => store.trustedRelease(root), /trusted release/)
+})
+
+test('protected release rejects replacement, replay, links, unsafe permissions and missing pin', async t => {
+  const { root, dir } = fixture(t)
+  const { trustedRelease } = await releaseStore(root)
+  // Exercise the private storage transaction only in the isolated fixture.
+  const lock = join(root, 'engine/engine.lock.json')
+  put(lock, { ...json(lock), repository: 'https://github.com/deepseek-ai/deepseek-harness.git' })
+  const harness = join(root, 'scripts/storage-test.mjs')
+  put(harness, readFileSync(join(root, 'scripts/build.mjs'), 'utf8') + '\nexport { beginRelease }\n')
+  const { beginRelease } = await import(pathToFileURL(harness))
+  const result = { command: 'mac', source: { kind: 'clean', commit: '1'.repeat(40) }, tree: '2'.repeat(40),
+    commit: '3'.repeat(40), artifacts: { mac: { digest: '4'.repeat(64) } } }
+  const bytes = JSON.stringify(result)
+  const missing = () => assert.throws(() => trustedRelease(root), /trusted release/)
+  missing()
+  const first = beginRelease(root)
+  assert.throws(() => first.publish({ ...result, command: 'mac-development' }, bytes), /Unexpected release/)
+  missing()
+  first.publish(result, bytes)
+  const original = trustedRelease(root)
+  assert.equal(original.receipt, createHash('sha256').update(bytes).digest('hex'))
+  const directory = join(dir, '.olumi-releases'), file = join(directory, original.checkout + '.json')
+  const prior = readFileSync(file)
+  const next = beginRelease(root)
+  assert.deepEqual(next.previous, original)
+  missing()
+  next.publish(result, bytes)
+  assert.notEqual(trustedRelease(root).id, original.id)
+  const current = readFileSync(file)
+  writeFileSync(file, prior); missing()
+  writeFileSync(file, current)
+  chmodSync(file, 0o644); missing(); chmodSync(file, 0o600)
+  chmodSync(directory, 0o755); missing(); chmodSync(directory, 0o700)
+  const other = join(dir, 'other')
+  linkSync(file, other); missing(); rmSync(other)
+  renameSync(file, other); missing()
+  symlinkSync(other, file); missing(); rmSync(file)
+  writeFileSync(file, current, { mode: 0o600 }); missing()
+  renameSync(other, file)
+  assert.equal(trustedRelease(root).receipt, original.receipt)
+  rmSync(join(dir, 'pin-' + original.checkout)); missing()
+})
+
+test('formal cache reuse requires the exact previously pinned receipt', async t => {
+  const { root, dir } = fixture(t)
+  const lock = join(root, 'engine/engine.lock.json')
+  put(lock, { ...json(lock), repository: 'https://github.com/deepseek-ai/deepseek-harness.git' })
+  const { takePreviousBuild } = await import(pathToFileURL(join(root, 'scripts/incremental.mjs')))
+  const bytes = '{"command":"mac"}\n'
+  const previous = { receipt: createHash('sha256').update(bytes).digest('hex') }
+  function take(data, release) {
+    put(join(root, '.olumi/build.json'), data)
+    return takePreviousBuild(mkdtempSync(join(dir, 'previous-')), release)
+  }
+  assert.deepEqual(take(bytes, { previous }), { command: 'mac' })
+  assert.equal(take(bytes, {}), undefined)
+  assert.equal(take(bytes + ' ', { previous }), undefined)
+  assert.deepEqual(take(bytes, undefined), { command: 'mac' })
+})
+
 test('deploy:mac requires an existing macOS package and never assembles or builds one', t => {
   const { root, dir, run, engine } = fixture(t)
-  const result = run('deploy', '--check', '--expected', 'a'.repeat(64))
+  const result = run('deploy', '--check')
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /build\.json|macOS/)
+  assert.match(result.stderr, /trusted release|macOS/i)
+  assert.doesNotMatch(result.stderr, /--expected/)
   assert.equal(existsSync(engine), false)
   assert.equal(existsSync(join(dir, 'calls')), false)
   assert.equal(json(join(root, 'package.json')).scripts['deploy:mac'], 'node scripts/cli.mjs deploy')
 })
 
-test('deploy:mac checks the current continuation against a separate packaging checkout', { skip: process.platform !== 'darwin' }, t => {
+test('deploy:mac checks the current continuation against a separate packaging checkout', { skip: process.platform !== 'darwin' }, async t => {
   const { root, dir, run, env } = fixture(t)
   const packaged = join(dir, 'older checkout')
   const engine = join(packaged, '.olumi/engine')
@@ -685,20 +772,27 @@ test('deploy:mac checks the current continuation against a separate packaging ch
   const file = join(packaged, '.olumi/build.json')
   const receipt = { command: 'mac', source: { kind: 'clean', commit: productCommit,
     sha256: createHash('sha256').digest('hex') }, ...candidate, artifacts: { mac } }
-  const expected = createHash('sha256').update(JSON.stringify(receipt)).digest('hex')
   put(file, receipt)
   const manual = join(root, 'scripts/manual-local.mjs')
   put(manual, `import { writeFileSync } from 'node:fs'
     export async function deployLocal({ check, source, target, product, databases, directories, inspectBundle }) {
       if (!check) writeFileSync(${JSON.stringify(call)}, JSON.stringify({ source, target, product, databases, directories, inspected: inspectBundle(source) }))
     }`)
-  const check = () => run('deploy', '--check', '--expected', expected, '--from', packaged)
-  assert.match(run('deploy', '--from', packaged).stderr, /--approve/)
-  assert.match(run('deploy', '--check', '--from', packaged).stderr, /--expected/)
+  const check = () => run('deploy', '--check', '--from', packaged)
+  assert.match(run('deploy', '--from', packaged).stderr, /--install/)
+  assert.match(check().stderr, /trusted release/)
+  // Seed a separate authority, not a production API for importing receipts.
+  const { releaseLocation, readReleaseFile } = await releaseStore(root)
+  const location = releaseLocation(packaged, true)
+  writeFileSync(location.file, JSON.stringify({ format: 1, id: 'fixture', checkout: location.account,
+    arch: process.arch, product: productCommit, tree: candidate.tree, commit, package: mac.digest,
+    receipt: createHash('sha256').update(JSON.stringify(receipt)).digest('hex') }), { mode: 0o600 })
+  put(join(dir, 'pin-' + location.account), readReleaseFile(location.file).fingerprint)
   const result = check()
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Verified .*olumi\.app/)
-  assert.match(run('deploy', '--expected', expected, '--approve', 'c'.repeat(64), '--from', packaged).stderr, /Approved package changed/)
+  assert.match(run('deploy', '--install', '--approve', mac.digest, '--from', packaged).stderr, /Unknown option/)
+  assert.match(run('deploy', '--check', '--expected', 'a'.repeat(64), '--from', packaged).stderr, /Unknown option/)
   const changed = { ...mac, digest: 'd'.repeat(64) }
   put(join(engine, path, 'identity'), changed)
   assert.match(check().stderr, /Staged olumi.app changed/)
@@ -711,7 +805,7 @@ test('deploy:mac checks the current continuation against a separate packaging ch
   rmSync(join(packaged, 'unreviewed'))
   assert.equal(existsSync(call), false)
   const db = join(dir, 'extra db.sqlite')
-  const request = run('deploy', '--from', packaged, '--expected', expected, '--approve', mac.digest, '--data-dir', dir, db)
+  const request = run('deploy', '--from', packaged, '--install', '--data-dir', dir, db)
   assert.equal(request.status, 0, request.stderr)
   assert.deepEqual(json(call), { source: join(engine, path), target: { commit, version: mac.version, digest: mac.digest },
     product: productCommit, databases: [db], directories: [dir], inspected: mac })
@@ -989,8 +1083,7 @@ test('local source edits reuse native and package inputs but refresh the client 
     assert.equal(reused.OLUMI_REUSE_NATIVE, '1')
     assert.deepEqual(readdirSync(join(engine, 'packages/core/tools/lib')), ['shared-new.js'])
     assert.equal(calls().filter(c => c.args[1] === 'build:artifacts').length, 2)
-    const expected = createHash('sha256').update(readFileSync(join(root, '.olumi/build.json'))).digest('hex')
-    assert.match(run('deploy', '--check', '--expected', expected).stderr, /clean/)
+    assert.match(run('deploy', '--check').stderr, /trusted release/)
     assert.match(run('mac', '--incremental').stderr, /Uncommitted/)
     const target = join(engine, `apps/desktop/.desktop-build/targets/mac-${process.arch}`)
     put(join(target, 'packed/vendor/member.tgz'), 'bad')

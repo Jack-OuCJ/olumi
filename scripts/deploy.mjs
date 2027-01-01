@@ -7,7 +7,8 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { dirtyCheckout, git, lock, product, root } from './engine.mjs'
-import { productDigest, receiptDigest } from './artifacts.mjs'
+import { productDigest } from './artifacts.mjs'
+import { receiptDigest, trustedRelease } from './release.mjs'
 
 function readReceipt(file) {
   const stat = lstatSync(file)
@@ -16,17 +17,19 @@ function readReceipt(file) {
 }
 
 // The caller chooses a trusted packaging checkout, never a loose .app.
-function candidate(cwd, expected) {
+function candidate(cwd, release) {
   const state = dirname(cwd), checkout = dirname(state)
   if (cwd !== join(checkout, '.olumi/engine')) throw Error('Invalid macOS checkout')
-  // The expected digest comes from the operator's separate release record.
+  // Reopen the independent record on every check, including after a long wait.
+  if (!isDeepStrictEqual(trustedRelease(checkout), release)) throw Error('Trusted release changed')
   const bytes = readReceipt(join(state, 'build.json'))
-  if (receiptDigest(bytes) !== expected) throw Error('Build receipt differs from expected release')
+  if (receiptDigest(bytes) !== release.receipt) throw Error('Build receipt differs from expected release')
   const record = JSON.parse(bytes)
   const mac = record.artifacts?.mac
   const path = `apps/desktop/.desktop-build/targets/mac-${process.arch}/local-install/olumi.app`
   if (record.command !== 'mac' || record.source?.kind !== 'clean' || record.engine !== lock.commit || !isDeepStrictEqual(record.product, product) ||
-      !/^[a-f0-9]{40}$/.test(record.tree) || record.engineVersion !== lock.version || !/^[a-f0-9]{40}$/.test(record.source.commit) ||
+      record.tree !== release.tree || record.engineVersion !== lock.version || record.source.commit !== release.product ||
+      record.commit !== release.commit || mac?.digest !== release.package ||
       mac?.path !== path || mac.commit !== record.commit ||
       mac.version !== record.engineVersion || !/^[a-f0-9]{64}$/.test(mac.digest)) throw Error('Expected a clean olumi macOS package')
   for (const [dir, commit] of [[checkout, record.source.commit], [cwd, mac.commit]]) {
@@ -48,23 +51,20 @@ function candidate(cwd, expected) {
 
 export async function deploy(args) {
   const { values, positionals: databases } = parseArgs({ args, allowPositionals: true, options: {
-    from: { type: 'string' }, check: { type: 'boolean' }, approve: { type: 'string' }, expected: { type: 'string' },
+    from: { type: 'string' }, check: { type: 'boolean' }, install: { type: 'boolean' },
     'data-dir': { type: 'string', multiple: true, default: [] },
   } })
   if (process.platform !== 'darwin') throw Error('Deployment requires macOS')
-  if (values.check ? values.approve !== undefined : !/^[a-f0-9]{64}$/.test(values.approve)) {
-    throw Error('Use --check first, then --approve <SHA-256> only for an authorized deployment')
-  }
-  if (!/^[a-f0-9]{64}$/.test(values.expected)) throw Error('Pass --expected <receipt SHA-256> from the trusted release record')
+  if (!!values.check === !!values.install) throw Error('Use --check or --install; installation requires owner confirmation')
   const directories = values['data-dir']
   if (![...directories, ...databases].every(isAbsolute)) throw Error('Pass only absolute data paths')
   const cwd = resolve(values.from ?? root, '.olumi/engine')
-  const build = candidate(cwd, values.expected)
-  if (!values.check && values.approve !== build.target.digest) throw Error('Approved package changed')
+  const release = trustedRelease(dirname(dirname(cwd)))
+  const build = candidate(cwd, release)
   const env = { HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }
   // Stay attached to the owner's independent terminal, outside the Desktop being stopped.
   execFileSync(process.execPath, ['--import', 'tsx/esm', import.meta.filename, JSON.stringify({
-    build, directories, databases, check: !!values.check, approve: values.approve, expected: values.expected,
+    build, directories, databases, check: !!values.check, release,
   })], { cwd, env, stdio: 'inherit' })
 }
 
@@ -78,13 +78,13 @@ async function verifier(cwd) {
   try { return (await import(bundle)).inspectBundle } finally { hooks.deregister() }
 }
 
-async function run({ build, directories, databases, check, approve, expected }) {
+async function run({ build, directories, databases, check, release }) {
   const cwd = process.cwd(), guard = join(dirname(cwd), 'prepare.lock')
-  assert.ok(process.platform === 'darwin' && (check === true || approve === build.target.digest))
+  assert.ok(process.platform === 'darwin' && typeof check === 'boolean' && release.package === build.target.digest)
   if (lstatSync(guard, { throwIfNoEntry: false })) throw Error('Busy package checkout')
   if (!check) writeFileSync(guard, `${process.pid}\n`, { flag: 'wx', mode: 0o600 })
   try {
-    const recheck = () => assert.deepEqual(candidate(cwd, expected), build, 'Package checkout changed')
+    const recheck = () => assert.deepEqual(candidate(cwd, release), build, 'Package checkout changed')
     recheck()
     const { deployLocal } = await import('./manual-local.mjs')
     const inspectBundle = await verifier(cwd)

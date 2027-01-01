@@ -211,9 +211,10 @@ async function publish(io, staged, arm, fence) {
   }
   const original = identity(app), candidate = identity(staged)
   verify(source, 'new'); verify(staged, 'new'); verify(app, 'old')
-  await fence()
-  // The checkout can change during cold backup. Never gate rollback on the new release.
+  // Keychain and Git can block. Drain write notifications and confirm the
+  // app is still stopped after that lookup. Never gate rollback on a release.
   io.recheck()
+  await fence()
   assert.deepEqual(identity(app), original)
   assert.deepEqual(identity(staged), candidate)
   io.exchange(staged, app)

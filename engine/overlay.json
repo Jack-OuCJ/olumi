@@ -18,6 +18,8 @@
     "scripts/manual-local.mjs",
     "scripts/manual-macos.mjs",
     "scripts/manual-upgrade.mjs",
+    "scripts/release-keychain.mjs",
+    "scripts/release.mjs",
     "scripts/ui-assets.json",
     "scripts/ui-assets.mjs",
     "scripts/upgrade.mjs",

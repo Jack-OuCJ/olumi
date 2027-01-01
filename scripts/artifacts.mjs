@@ -22,8 +22,6 @@ export function productDigest(root) {
   return digest(root, inputs.filter(name => existsSync(join(root, name))))
 }
 
-export const receiptDigest = bytes => createHash('sha256').update(bytes).digest('hex')
-
 export function digest(dir, names) {
   const hash = createHash('sha256')
   function visit(name) {
@@ -213,7 +211,7 @@ export function stagedApp() {
   return lstatSync(bundle, { bigint: true, throwIfNoEntry: false })?.birthtimeNs
 }
 
-function macArtifact(commit, env) {
+export function macArtifact(commit, env) {
   if (!stagedApp()) throw Error(`Missing ${bundle}`)
   // The engine's read-only inspector checks the plist, executable, ASAR and all internal links.
   const result = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '-e', `

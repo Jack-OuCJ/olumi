@@ -162,6 +162,23 @@ test('discover a plugin database created after the initial inventory', { skip: !
   assert.equal(JSON.parse(fs.readFileSync(join(io.record, 'snapshot.json'))).databases.length, 2)
 })
 
+for (const change of ['reopen', 'write']) {
+  test(`refuse ${change} during final release lookup before swap`, { skip: !mac }, async t => {
+    const { io, build, launches } = fixture(t)
+    let reopened = false, swaps = 0
+    io.recheck = () => {
+      if (change === 'reopen') reopened = true
+      else fs.writeFileSync(join(io.roots.data, 'late-write'), 'changed')
+    }
+    io.stopped = () => assert.ok(!reopened, 'reopened')
+    io.exchange = () => { swaps++; throw Error('unexpected swap') }
+    await assert.rejects(upgrade(io), /reopened|发生变化/)
+    assert.equal(swaps, 0)
+    assert.equal(launches(), 0)
+    assert.equal(build(io.app), 'old')
+  })
+}
+
 for (const target of ['live', 'archive', 'after swap', 'last before swap', 'last after swap']) {
   test(`reject closed transient writer: ${target}`, { skip: !mac }, async t => {
     const { io, build, launches } = fixture(t)
@@ -287,7 +304,7 @@ test('Darwin exit events and real atomic swap on isolated bundles', {
   assert.equal(fs.existsSync(join(io.record, 'exchange.app')), false)
 })
 
-for (const outcome of ['ready', 'wrong version', 'wrong service', 'changed during quit', 'changed during backup']) {
+for (const outcome of ['ready', 'wrong version', 'wrong service', 'owner refused', 'changed during quit', 'changed during backup']) {
   test(`manual deployment: pin both processes, preserve data and check the reopened Host: ${outcome}`,
     { skip: !mac }, t => exerciseDeployment(t, outcome))
 }
@@ -304,12 +321,13 @@ async function exerciseDeployment(t, outcome) {
   const versions = new Map(builds)
   let old = versions.get('old'), target = versions.get('new')
   const product = 'c'.repeat(40)
-  let pid = 10, launches = 0, closed = false
+  let pid = 10, launches = 0, closed = false, confirmations = 0
   const hosts = []
   const request = { source: io.source, target, product, directories: [io.roots.data], databases: [db],
     inspectBundle: path => versions.get(build(path)), recheck() {}, check: true }
   const platform = {
     home, installedMacOSApp: () => app, runningPid: () => pid,
+    async confirmInstall() { confirmations++; return outcome !== 'owner refused' },
     status: async n => ({ pid: n, hostPid: n + 1, port: 1234, version: n === 10 ? old.version : target.version,
       commit: n === 10 || outcome === 'wrong version' ? old.commit : target.commit, type: 'ready' }),
     async verifyHost(_, ready) {
@@ -334,9 +352,18 @@ async function exerciseDeployment(t, outcome) {
   }
   const { deployLocal } = await import('../scripts/manual-local.mjs')
   await deployLocal(request, platform)
+  assert.equal(confirmations, 0)
   assert.equal(launches, 0)
   assert.equal(fs.existsSync(join(home, '.dsh/backups')), false)
   request.check = false
+  if (outcome === 'owner refused') {
+    await assert.rejects(deployLocal(request, platform), /取消/)
+    assert.equal(confirmations, 1)
+    assert.equal(pid, 10)
+    assert.equal(launches, 0)
+    assert.equal(fs.existsSync(join(home, '.dsh/backups')), false)
+    return
+  }
   if (outcome.startsWith('changed during')) {
     let archived = false, exchanges = 0
     platform.verifySignature = path => { if (basename(path) === 'previous.app') archived = true }

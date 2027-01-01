@@ -4274,6 +4274,15 @@
       ]
     },
     {
+      "id": "todo-panel",
+      "patch": "engine/patches/todo-panel.patch",
+      "purpose": "输入区的原生任务卡没有行级扩展点；显示全量进度，折叠只隐藏已完成项",
+      "test": "todo-panel.client.spec.tsx、todo-row.expected.client.e2e.ts",
+      "retire": "上游任务卡支持按完成状态收起和主题色进度展示",
+      "files": 6,
+      "dependsOn": []
+    },
+    {
       "id": "regression",
       "patch": "engine/patches/regression.patch",
       "purpose": "既有定制的回归与测试适配",

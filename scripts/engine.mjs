@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
@@ -10,7 +11,6 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 export const state = join(root, '.olumi')
 export const engine = join(state, 'engine')
 const manifests = new Map()
-export const lockPath = join(root,'engine/engine.lock.json')
 export const lock = JSON.parse(readInput('engine/engine.lock.json', manifests))
 export const product = JSON.parse(readInput('product/product.json', manifests))
 const overlay = JSON.parse(readInput('engine/overlay.json', manifests))
@@ -64,7 +64,8 @@ function fetchBase() {
 }
 
 export function ensureBase() {
-  for (const key of ['commit','baseTree','tree']) {
+  if ('tree' in lock) throw Error('Unexpected product tree in upstream lock')
+  for (const key of ['commit','baseTree']) {
     if (typeof lock[key] !== 'string' || !/^[0-9a-f]{40}$/.test(lock[key])) throw Error(`Invalid pinned ${key}`)
   }
   ensureState()
@@ -122,13 +123,32 @@ export function requireClean() {
   if (dirtyCheckout(git)) throw Error(`Local engine changes detected. Save them in ${engine} before rebuilding.`)
 }
 
-export function requireIntegration(commit, tree = lock.tree) {
+// Rebuild the index from inputs, never from a candidate or build receipt.
+export function requireIntegration(commit, tree = rev('HEAD^{tree}'), productCommit) {
   requireBase()
   const expected = {product, engine:lock.commit, engineVersion:lock.version, tree, commit}
-  if (tree !== lock.tree || !isDeepStrictEqual(checkoutRecord(), expected) || dirtyCheckout(git)) {
+  const snapshot = new Map(manifests)
+  if (!isDeepStrictEqual(checkoutRecord(), expected) || dirtyCheckout(git) || assemble(overlay, snapshot) !== tree) {
     throw Error('Stale candidate or dirty source engine')
   }
+  if (productCommit) requireCommittedInputs(productCommit, snapshot)
+  checkInputs(snapshot)
   return expected
+}
+
+// A clean status alone does not cover ignored files or checkout filters.
+function requireCommittedInputs(commit, snapshot) {
+  const entries = git(['ls-tree','-rz',commit], {cwd:root}).split('\0').filter(Boolean)
+  const blobs = new Map(entries.map(entry => {
+    const tab = entry.indexOf('\t')
+    return [join(root, entry.slice(tab + 1)), entry.slice(0, tab)]
+  }))
+  for (const [file, bytes] of snapshot) {
+    const id = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+    if (![`100644 blob ${id}`, `100755 blob ${id}`].includes(blobs.get(file))) {
+      throw Error(`Assembly input differs from product commit: ${file}`)
+    }
+  }
 }
 
 export function safeRelative(path) {
@@ -143,8 +163,8 @@ function regularFile(file, optional = false) {
   if (stat && (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== file)) throw Error(`Unexpected link or non-file: ${file}`)
   return stat
 }
-function readInput(path, snapshot) {
-  const file = join(root, safeRelative(path))
+function readInput(path, snapshot, directory = root) {
+  const file = join(directory, safeRelative(path))
   regularFile(file)
   const bytes = readFileSync(file)
   snapshot.set(file, bytes)
@@ -187,7 +207,7 @@ function ownership(paths) {
   return reserve
 }
 
-function applyPatches(patches, take, run, destinations) {
+function applyPatches(patches, take, run, destinations, baseCommit) {
   const ids = new Set()
   const expected = new Set()
   for (const {patch, id, files} of patches) {
@@ -203,7 +223,7 @@ function applyPatches(patches, take, run, destinations) {
     run(['apply','--cached','--whitespace=nowarn'], data)
   }
   // Check the actual index, not just the names reported in patch headers.
-  const raw = run(['diff','--cached','--raw','--no-renames','-z',lock.commit,'--']).split('\0')
+  const raw = run(['diff','--cached','--raw','--no-renames','-z',baseCommit,'--']).split('\0')
   for (let i = 0; i < raw.length - 1; i += 2) {
     const path = raw[i + 1]
     if (!expected.delete(path) || !/^:100(644|755) (100(644|755)|000000) .* [MD]$/.test(raw[i])) {
@@ -214,34 +234,34 @@ function applyPatches(patches, take, run, destinations) {
 }
 
 // Build in a temporary index. A broken patch must never leave half a checkout.
-export function assemble(map = overlay, snapshot = new Map()) {
+export function assemble(map = overlay, snapshot = new Map(), {cwd = engine, directory = root, base = lock} = {}) {
   if (!Array.isArray(map?.files) || !Array.isArray(map?.patches)) throw Error('Invalid overlay: expected files and patches arrays')
   const dir = mkdtempSync(join(tmpdir(), 'olumi-index-'))
   const env = {GIT_INDEX_FILE: join(dir, 'index')}
   // Use the captured bytes, not a second read of the source. A regular file
   // gives each synchronous Git child a definite EOF even for large overlays.
   const run = (args, input) => {
-    if (input === undefined) return git(args, {env})
+    if (input === undefined) return git(args, {cwd, env})
     const file = join(dir, 'input')
     writeFileSync(file, input, {flag:'wx', mode:0o600})
     const stdin = openSync(file, 'r')
-    try { return git(args, {env, stdin}) } finally {
+    try { return git(args, {cwd, env, stdin}) } finally {
       closeSync(stdin)
       unlinkSync(file)
     }
   }
   try {
-    run(['read-tree', lock.commit])
+    run(['read-tree', base.commit])
     const destinations = new Set(run(['ls-files','-z']).split('\0').filter(Boolean))
     const reserve = ownership(destinations)
-    const inputs = new Set([...manifests.keys()].map(pathKey))
+    const inputs = new Set([...manifests.keys()].map(file => pathKey(relative(root, file))))
     function take(path) {
-      const key = pathKey(join(root, safeRelative(path)))
+      const key = pathKey(safeRelative(path))
       if (inputs.has(key)) throw Error(`Duplicate overlay input: ${path}`)
       inputs.add(key)
-      return readInput(path, snapshot)
+      return readInput(path, snapshot, directory)
     }
-    applyPatches(map.patches, take, run, destinations)
+    applyPatches(map.patches, take, run, destinations, base.commit)
     let index = ''
     for (const {from,to,mode = '100644'} of map.files) {
       if (mode !== '100644' && mode !== '100755') throw Error(`Invalid overlay mode: ${to}`)
@@ -251,9 +271,9 @@ export function assemble(map = overlay, snapshot = new Map()) {
     }
     run(['update-index','-z','--index-info'],index)
     if (destinations.has('package.json')) {
-      for (const ref of [lock.commit, '']) {
+      for (const ref of [base.commit, '']) {
         const {version} = JSON.parse(run(['show', `${ref}:package.json`]))
-        if (!lock.version || version !== lock.version) throw Error(`Unexpected engine version: ${version}`)
+        if (!base.version || version !== base.version) throw Error(`Unexpected engine version: ${version}`)
       }
     }
     return run(['write-tree']).trim()
@@ -283,15 +303,15 @@ export function withPrepareLock(callback) {
   }
 }
 
-export function prepare({refresh = false, onPrepared} = {}) {
+export function prepare({productCommit, onPrepared} = {}) {
   return withPrepareLock(() => {
-    const record = prepareCheckout(refresh)
+    const record = prepareCheckout(productCommit)
     onPrepared?.(record)
     return record
   })
 }
 
-function prepareCheckout(refresh) {
+function prepareCheckout(productCommit) {
   const snapshot = new Map(manifests)
   if (manifest.version !== product.version) throw Error('Product versions differ')
   regularFile(candidatePath, true)
@@ -299,7 +319,7 @@ function prepareCheckout(refresh) {
   const head = checkoutRecord()?.commit
   if (head) requireClean()
   const tree = assemble(overlay, snapshot)
-  if (tree !== lock.tree && !refresh) throw Error(`Product tree differs: ${tree}. Review inputs, then run pnpm engine:refresh.`)
+  if (productCommit) requireCommittedInputs(productCommit, snapshot)
   const commit = commitTree(tree, lock.commit, `${product.name} ${product.version}+${product.build} / DSH ${lock.version}`)
   if (head !== commit) {
     if (head !== checkoutRecord()?.commit) throw Error('Engine changed during assembly')
@@ -312,10 +332,6 @@ function prepareCheckout(refresh) {
   checkInputs(snapshot)
   const record = {product, engine:lock.commit, engineVersion:lock.version, tree, commit}
   writeJson(candidatePath, record)
-  if (refresh && tree !== lock.tree) {
-    manifests.set(lockPath, writeJson(lockPath, {...lock,tree}))
-    lock.tree = tree
-  }
   console.log(`${product.name} ${product.version}+${product.build} | DSH ${lock.version} | ${tree} | ${commit}`)
   return record
 }

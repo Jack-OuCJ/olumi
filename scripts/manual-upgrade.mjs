@@ -210,8 +210,10 @@ async function publish(io, staged, arm, fence) {
     assert.equal(digest(path), hashes[name], `数据发生变化：${name}`)
   }
   const original = identity(app), candidate = identity(staged)
-  verify(staged, 'new'); verify(app, 'old')
+  verify(source, 'new'); verify(staged, 'new'); verify(app, 'old')
   await fence()
+  // The checkout can change during cold backup. Never gate rollback on the new release.
+  io.recheck()
   assert.deepEqual(identity(app), original)
   assert.deepEqual(identity(staged), candidate)
   io.exchange(staged, app)

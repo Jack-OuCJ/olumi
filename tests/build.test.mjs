@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -87,7 +88,7 @@ function fixture(t) {
     import { existsSync, writeFileSync } from 'node:fs'
     if (!existsSync('.olumi/prepare.lock') || !existsSync('.olumi/installed')) throw Error('unprepared integration')
     writeFileSync('.olumi/runtime-tested', 'passed')`)
-  put(join(root, 'engine/engine.lock.json'), { version: '1.0.0', repository: upstream, baseTree: tree, tree, commit })
+  put(join(root, 'engine/engine.lock.json'), { version: '1.0.0', repository: upstream, baseTree: tree, commit })
   const product = snapshot(root)
   mkdirSync(store)
   writeFileSync(bin, `#!/usr/bin/env node
@@ -349,7 +350,8 @@ test('paired builds require the clean split checkout at the requested commit and
   assert.match(run('web').stderr, /split checkout/i)
   assert.equal(calls().length, count)
   rmSync(join(env.OLUMI_DSH_SOURCE, 'work-in-progress'))
-  put(join(root, 'engine/engine.lock.json'), { ...pinned, tree: '0'.repeat(40) })
+  put(join(root, 'modules/extra'), 'product only')
+  put(join(root, 'engine/overlay.json'), { patches: [], files: [{ from: 'modules/extra', to: 'extra' }] })
   assert.match(run('web').stderr, /split checkout/i)
 })
 
@@ -402,7 +404,7 @@ test('a trace binds the product revision, engine checkout and actual Web assets 
   assert.equal(trace.source.kind, 'clean')
   assert.equal(trace.product.version, json(join(root, 'package.json')).version)
   assert.equal(trace.engine, pinned.commit)
-  assert.equal(trace.tree, pinned.tree)
+  assert.equal(trace.tree, json(join(root, '.olumi/candidate.json')).tree)
   assert.equal(trace.commit, json(join(root, '.olumi/candidate.json')).commit)
   assert.equal(trace.pnpm, '11.28.5')
   const count = calls().length
@@ -629,7 +631,7 @@ test('redirected packaging parents stop the build before any tool can touch exte
 
 test('deploy:mac requires an existing macOS package and never assembles or builds one', t => {
   const { root, dir, run, engine } = fixture(t)
-  const result = run('deploy', '--check')
+  const result = run('deploy', '--check', '--expected', 'a'.repeat(64))
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /build\.json|macOS/)
   assert.equal(existsSync(engine), false)
@@ -661,39 +663,55 @@ test('deploy:mac checks the current continuation against a separate packaging ch
   put(join(engine, 'node_modules/tsx/esm.js'), '')
   const git = (...args) => execFileSync('git', args, { cwd: engine, env, encoding: 'utf8' }).trim()
   git('init', '-q')
+  const lockFile = join(root, 'engine/engine.lock.json')
+  const pinned = json(lockFile)
+  git('fetch', '-q', env.OLUMI_DSH_SOURCE, pinned.commit)
+  git('update-ref', 'HEAD', pinned.commit)
   git('add', '.')
   git('-c', 'user.name=fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'test')
   const commit = git('rev-parse', 'HEAD')
   const mac = { commit, version: '1.0.0', path, digest: 'b'.repeat(64) }
   put(join(engine, path, 'identity'), mac)
-  const lockFile = join(root, 'engine/engine.lock.json')
-  put(lockFile, { ...json(lockFile), tree: git('rev-parse', 'HEAD^{tree}'), repository: 'https://github.com/deepseek-ai/deepseek-harness.git' })
+  put(lockFile, { ...pinned, repository: 'https://github.com/deepseek-ai/deepseek-harness.git' })
   put(join(packaged, '.gitignore'), '.olumi/\n')
   const productGit = (...args) => execFileSync('git', args, { cwd: packaged, env, encoding: 'utf8' }).trim()
   productGit('init', '-q')
   productGit('add', '.')
   productGit('-c', 'user.name=fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'package')
   const productCommit = productGit('rev-parse', 'HEAD')
-  put(join(packaged, '.olumi/build.json'), { command: 'mac', source: { kind: 'clean', commit: productCommit }, product: json(join(root, 'product/product.json')),
-    engine: json(join(root, 'engine/engine.lock.json')).commit,
-    commit, tree: git('rev-parse', 'HEAD^{tree}'), engineVersion: mac.version, artifacts: { mac } })
+  const candidate = { product: json(join(root, 'product/product.json')), engine: pinned.commit,
+    commit, tree: git('rev-parse', 'HEAD^{tree}'), engineVersion: mac.version }
+  put(join(packaged, '.olumi/candidate.json'), candidate)
+  const file = join(packaged, '.olumi/build.json')
+  const receipt = { command: 'mac', source: { kind: 'clean', commit: productCommit,
+    sha256: createHash('sha256').digest('hex') }, ...candidate, artifacts: { mac } }
+  const expected = createHash('sha256').update(JSON.stringify(receipt)).digest('hex')
+  put(file, receipt)
   const manual = join(root, 'scripts/manual-local.mjs')
   put(manual, `import { writeFileSync } from 'node:fs'
     export async function deployLocal({ check, source, target, product, databases, directories, inspectBundle }) {
       if (!check) writeFileSync(${JSON.stringify(call)}, JSON.stringify({ source, target, product, databases, directories, inspected: inspectBundle(source) }))
     }`)
-  const check = () => run('deploy', '--check', '--from', packaged)
+  const check = () => run('deploy', '--check', '--expected', expected, '--from', packaged)
   assert.match(run('deploy', '--from', packaged).stderr, /--approve/)
+  assert.match(run('deploy', '--check', '--from', packaged).stderr, /--expected/)
   const result = check()
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Verified .*olumi\.app/)
-  assert.match(run('deploy', '--approve', 'c'.repeat(64), '--from', packaged).stderr, /Approved package changed/)
+  assert.match(run('deploy', '--expected', expected, '--approve', 'c'.repeat(64), '--from', packaged).stderr, /Approved package changed/)
+  const changed = { ...mac, digest: 'd'.repeat(64) }
+  put(join(engine, path, 'identity'), changed)
+  assert.match(check().stderr, /Staged olumi.app changed/)
+  put(file, { ...receipt, artifacts: { mac: changed } })
+  assert.match(check().stderr, /expected/i)
+  put(file, receipt)
+  put(join(engine, path, 'identity'), mac)
   put(join(packaged, 'unreviewed'), 'change')
   assert.match(check().stderr, /checkout/)
   rmSync(join(packaged, 'unreviewed'))
   assert.equal(existsSync(call), false)
   const db = join(dir, 'extra db.sqlite')
-  const request = run('deploy', '--from', packaged, '--approve', mac.digest, '--data-dir', dir, db)
+  const request = run('deploy', '--from', packaged, '--expected', expected, '--approve', mac.digest, '--data-dir', dir, db)
   assert.equal(request.status, 0, request.stderr)
   assert.deepEqual(json(call), { source: join(engine, path), target: { commit, version: mac.version, digest: mac.digest },
     product: productCommit, databases: [db], directories: [dir], inspected: mac })
@@ -971,7 +989,8 @@ test('local source edits reuse native and package inputs but refresh the client 
     assert.equal(reused.OLUMI_REUSE_NATIVE, '1')
     assert.deepEqual(readdirSync(join(engine, 'packages/core/tools/lib')), ['shared-new.js'])
     assert.equal(calls().filter(c => c.args[1] === 'build:artifacts').length, 2)
-    assert.match(run('deploy', '--check').stderr, /clean/)
+    const expected = createHash('sha256').update(readFileSync(join(root, '.olumi/build.json'))).digest('hex')
+    assert.match(run('deploy', '--check', '--expected', expected).stderr, /clean/)
     assert.match(run('mac', '--incremental').stderr, /Uncommitted/)
     const target = join(engine, `apps/desktop/.desktop-build/targets/mac-${process.arch}`)
     put(join(target, 'packed/vendor/member.tgz'), 'bad')

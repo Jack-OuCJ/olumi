@@ -31,6 +31,7 @@ function fixture(t) {
   let stopped = false, launches = 0
   const io = {
     app, source, record, roots: { data }, databases: [db], builds: { old: 'old', new: 'new' },
+    recheck() {},
     verify(path, expected) { assert.equal(build(path), expected) },
     async wait() { sql(db, 'insert into items values(2)'); stopped = true },
     stopped() { assert.ok(stopped) },
@@ -286,7 +287,7 @@ test('Darwin exit events and real atomic swap on isolated bundles', {
   assert.equal(fs.existsSync(join(io.record, 'exchange.app')), false)
 })
 
-for (const outcome of ['ready', 'wrong version', 'wrong service']) {
+for (const outcome of ['ready', 'wrong version', 'wrong service', 'changed during quit', 'changed during backup']) {
   test(`manual deployment: pin both processes, preserve data and check the reopened Host: ${outcome}`,
     { skip: !mac }, t => exerciseDeployment(t, outcome))
 }
@@ -336,6 +337,19 @@ async function exerciseDeployment(t, outcome) {
   assert.equal(launches, 0)
   assert.equal(fs.existsSync(join(home, '.dsh/backups')), false)
   request.check = false
+  if (outcome.startsWith('changed during')) {
+    let archived = false, exchanges = 0
+    platform.verifySignature = path => { if (basename(path) === 'previous.app') archived = true }
+    platform.exchange = () => { exchanges++; throw Error('unexpected exchange') }
+    request.recheck = () => {
+      if (outcome === 'changed during quit' ? pid === undefined : archived) throw Error('release changed')
+    }
+    await assert.rejects(deployLocal(request, platform), /release changed/)
+    assert.equal(exchanges, 0)
+    assert.equal(launches, 0)
+    assert.equal(build(app), 'old')
+    return
+  }
   if (outcome !== 'ready') {
     await assert.rejects(deployLocal(request, platform), /版本不符|unexpected service/)
     assert.equal(launches, 1)

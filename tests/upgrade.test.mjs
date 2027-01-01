@@ -64,7 +64,7 @@ function fixture(t, conflict = false) {
   source('commit', '-qm', 'next')
   source('tag', '-a', tag, '-m', 'annotated release')
   source('tag', 'dsh-v1.1.0')
-  const lock = {repository: 'https://github.com/deepseek-ai/deepseek-harness.git', version: '1.0.0', commit, baseTree, tree}
+  const lock = {repository: 'https://github.com/deepseek-ai/deepseek-harness.git', version: '1.0.0', commit, baseTree}
   const map = {files: [file], patches: [{id: 'workspace', patch, files: 3, purpose: 'example', test: 'test', retire: 'when native'}]}
   put(join(root, 'engine/engine.lock.json'), JSON.stringify(lock))
   put(join(root, 'engine/overlay.json'), JSON.stringify(map))
@@ -76,7 +76,7 @@ function fixture(t, conflict = false) {
   map.support = ['docs/spec.md', 'tests/engine.test.mjs', 'tests/extra.test.mjs',
     ...readdirSync(join(root, 'scripts')).map(name => `scripts/${name}`)]
   put(join(root, 'engine/overlay.json'), JSON.stringify(map))
-  return {root, candidate, cli, source, staged, lock, git, env}
+  return {root, candidate, cli, source, staged, lock, tree, git, env}
 }
 
 test('check distinguishes tag object and peeled commit and accepts lightweight releases', t => {
@@ -94,7 +94,7 @@ test('a valid lightweight tag cannot mislabel another DSH version', t => {
 })
 
 test('upgrade merges from the pinned parent and reports overlaps even for a clean merge', t => {
-  const {cli, source, staged, candidate, root, lock, git} = fixture(t)
+  const {cli, source, staged, candidate, root, lock, tree, git} = fixture(t)
   const output = cli('upgrade')
   const report = json(join(candidate, '.git/olumi.json'))
   assert.equal(report.tag, source('rev-parse', tag))
@@ -106,7 +106,7 @@ test('upgrade merges from the pinned parent and reports overlaps even for a clea
   assert.deepEqual(report.modules.workspace.overlaps, ['shared file'])
   assert.deepEqual(report.conflicts, [])
   assert.match(output, /workspace/)
-  assert.equal(git(join(root, '.olumi/engine'), 'rev-parse', 'HEAD^{tree}'), lock.tree)
+  assert.equal(git(join(root, '.olumi/engine'), 'rev-parse', 'HEAD^{tree}'), tree)
   assert.deepEqual(json(join(root, 'engine/engine.lock.json')), lock)
   assert.match(cli('upgrade', version, root, false), /already exists/)
 })
@@ -202,6 +202,7 @@ test('a clean export reassembles the staged tree including modes, binary data, d
   assert.equal(statSync(join(out, 'modules/workspace/tool')).mode & 0o111, 0o111)
   assert.equal(json(join(out, 'engine/overlay.json')).files[0].mode, '100755')
   assert.equal(json(join(out, 'engine/engine.lock.json')).commit, source('rev-parse', 'HEAD'))
+  assert.equal('tree' in json(join(out, 'engine/engine.lock.json')), false)
   cli('prepare', null, out)
   const engine = join(out, '.olumi/engine')
   assert.equal(git(engine, 'rev-parse', 'HEAD^{tree}'), tree)

@@ -143,7 +143,7 @@ export async function deployLocal(request, platform) {
       let complete = false
       await platform.withStagedMacOSBuild(dirname(dirname(source)), async pending => {
         assert.equal(pending, source)
-        complete = await upgrade({ app, source, roots, record, basis, builds, verify, databases, exchange: platform.exchange,
+        complete = await upgrade({ app, source, roots, record, basis, builds, verify, recheck, databases, exchange: platform.exchange,
           async confirmRunning() {
             assert.equal(runningPid(app), pid)
             assert.deepEqual(await currentHost(), original)
@@ -158,6 +158,7 @@ export async function deployLocal(request, platform) {
             await waitForQuit(events, status, original)
             await delay(1500)
             assert.ok(!(await waitForRelease(watched)).length, '仍有可写或未确认的文件占用')
+            recheck()
           },
           stopped() {
             assert.equal(installedMacOSApp(apps), app)

@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { builtins, dirtyCheckout, engine, git, lock, prepare, product, requireIntegration, root, state, withPrepareLock } from './engine.mjs'
-import { checkOutput, checkWorkspace, digest, inspectArtifacts, isMac, needsDesktop, packageCache, quarantineArtifacts, quarantinePlugin, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
+import { checkOutput, checkWorkspace, inspectArtifacts, isMac, needsDesktop, packageCache, productDigest, quarantineArtifacts, quarantinePlugin, receiptDigest, retainPackage, stagedApp, StaleArtifact, trace } from './artifacts.mjs'
 import { compileDelta } from './compile-delta.mjs'
 import { fingerprint, nativeToolchain, planBuild, restorePackages, seedRuntimeDownloads, takePreviousBuild } from './incremental.mjs'
 import { seedElectron } from './electron-cache.mjs'
@@ -43,7 +43,7 @@ const regressions = [
   'apps/desktop/tests/installer-packaging.spec.ts',
 ]
 
-function splitSource() {
+function splitSource(tree) {
   const split = process.env.OLUMI_DSH_SPLIT
   if (split === undefined) return {}
   const cwd = process.env.OLUMI_DSH_SOURCE
@@ -51,8 +51,9 @@ function splitSource() {
     throw Error('Expected the split checkout root in OLUMI_DSH_SOURCE and a full commit in OLUMI_DSH_SPLIT')
   }
   const run = args => git(args, { cwd }).trim()
-  if (run(['rev-parse', '--show-toplevel', 'HEAD', 'HEAD^{tree}']) !== [cwd, split, lock.tree].join('\n') || dirtyCheckout(run)) {
-    throw Error('Expected a clean split checkout at the requested commit matching the locked product tree')
+  if (run(['rev-parse', '--show-toplevel', 'HEAD']) !== [cwd, split].join('\n') || dirtyCheckout(run) ||
+      (tree !== undefined && run(['rev-parse', 'HEAD^{tree}']) !== tree)) {
+    throw Error('Expected a clean split checkout at the requested commit matching the assembled product tree')
   }
   return { split }
 }
@@ -63,10 +64,9 @@ function assetInput(stage) {
   return uiAssets(root, directory, stage)
 }
 
-function productSource(assets) {
-  const files = ['package.json', 'scripts', 'engine', 'product', 'tests', 'modules', 'plugins', 'desktop', 'docs'].filter(name => existsSync(join(root, name)))
-  const sha256 = digest(root, files)
-  const paired = { ...splitSource(), uiAssets: assets.id }
+function productSource(assets, tree) {
+  const sha256 = productDigest(root)
+  const paired = { ...splitSource(tree), uiAssets: assets.id }
   if (!existsSync(join(root, '.git'))) return { kind: 'snapshot', sha256, ...paired }
   const run = args => git(args, { cwd: root }).trim()
   const commit = run(['rev-parse', '--verify', 'HEAD'])
@@ -74,9 +74,9 @@ function productSource(assets) {
 }
 
 function inspect(command, record, source, pnpm, env, { priorCache, store = priorCache?.store } = {}) {
-  const integration = requireIntegration(record.commit)
+  const integration = requireIntegration(record.commit, record.tree, command === 'mac' ? source.commit : undefined)
   const assets = assetInput()
-  if (!commands.includes(command) || !isDeepStrictEqual(source, productSource(assets))) throw Error('Build inputs changed')
+  if (!commands.includes(command) || !isDeepStrictEqual(source, productSource(assets, record.tree))) throw Error('Build inputs changed')
   // The fingerprint checks output paths before any inspector can follow a link.
   const cache = fingerprint(command, undefined, store)
   if (priorCache && !isDeepStrictEqual(priorCache, cache)) return
@@ -87,9 +87,13 @@ function inspect(command, record, source, pnpm, env, { priorCache, store = prior
 
 function publish(result, previous) {
   const output = join(previous, 'build.json')
-  writeFileSync(output, JSON.stringify(result, null, 2) + '\n', { flag: 'wx' })
+  const bytes = JSON.stringify(result, null, 2) + '\n'
+  writeFileSync(output, bytes, { flag: 'wx' })
   renameSync(output, trace)
   console.log(`Verified ${product.name} ${product.version} (${result.source.kind}), DSH ${lock.version}, ${result.tree} | ${trace}`)
+  if (result.command === 'mac') {
+    console.log(`Release: product ${result.source.commit} | tree ${result.tree} | package ${result.artifacts.mac.digest} | receipt ${receiptDigest(bytes)}`)
+  }
 }
 
 // A product-only commit may leave the entire integration unchanged. Compare all
@@ -235,7 +239,8 @@ export function build(command, args) {
       cwd: root, stdio: 'inherit', env: { ...env, OLUMI_DSH_SOURCE: process.env.OLUMI_DSH_SOURCE },
     })
     let pnpm
-    prepare({ onPrepared(record) {
+    prepare({ productCommit: command === 'mac' ? source.commit : undefined, onPrepared(record) {
+      splitSource(record.tree)
       const previous = mkdtempDisposableSync(join(state, 'previous-'))
       try {
         if (command === 'plugin') {
@@ -255,8 +260,8 @@ export function build(command, args) {
           }
           const tool = install(env, args[0] === 'ui' ? assetStage : undefined)
           tool.run('--filter', name, '--fail-if-no-match', 'run', 'bundle')
-          requireIntegration(record.commit)
-          if (!isDeepStrictEqual(source, productSource(assetInput()))) throw Error('Build inputs changed')
+          requireIntegration(record.commit, record.tree)
+          if (!isDeepStrictEqual(source, productSource(assetInput(), record.tree))) throw Error('Build inputs changed')
           if (args[0] === 'ui') verifyUiAssets(engine, assets)
           console.log(`Built ${name} for ${record.tree} | entry digest ${inspectPlugin()} (not a release build)`)
           return

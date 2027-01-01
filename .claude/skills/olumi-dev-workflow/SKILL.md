@@ -10,13 +10,13 @@ description: 在 olumi 开发验证、增量构建或打包、排查缓存或下
 ## 工单工作区：开发与测试
 
 1. 用 `git rev-parse --show-toplevel` 和 `git status -sb` 核对隔离工作区与工单分支。功能修改、测试、开发构建和插件候选验证都在这里完成。保留已有工作，不借用日用配置。
-2. 需要完整源码时运行 `pnpm run engine:prepare`。核对 `.olumi/candidate.json` 的 `engine`、`tree` 与[引擎锁](../../../engine/engine.lock.json)一致，`commit` 与 `git -C .olumi/engine rev-parse HEAD` 一致。再到 `.olumi/engine/` 读该版本的 `AGENTS.md`、架构和实现。按[文件归属](../../../AGENTS.md#修改位置)回产品仓修改。上游升级另按[候选合并与导出步骤](../../../README.md#引擎升级)处理。
-3. 改变组装内容后，先检查源码、映射与补丁差异。仅对预期变化运行 `pnpm run engine:refresh`，复核 `git diff -- engine/engine.lock.json` 和新旧集成树差异。意外不一致按[失败恢复](../../../README.md#失败恢复)排查，不用刷新掩盖错误。
+2. 需要完整源码时运行 `pnpm run engine:prepare`。核对 `.olumi/candidate.json` 的 `engine` 与[引擎锁](../../../engine/engine.lock.json)的 `commit` 一致。将候选的 `commit`、`tree` 依次与 `git -C .olumi/engine rev-parse HEAD 'HEAD^{tree}'` 比对。再到 `.olumi/engine/` 读该版本的 `AGENTS.md`、架构和实现。按[文件归属](../../../AGENTS.md#修改位置)回产品仓修改。上游升级另按[候选合并与导出步骤](../../../README.md#引擎升级)处理。
+3. 改变组装内容后，检查源码、映射与补丁差异。组装自动更新候选，不把集成树写回引擎锁。意外不一致按[失败恢复](../../../README.md#失败恢复)排查。
 4. 按影响运行定向测试。需要组合回归时，未提交用 `pnpm run verify --development`，干净提交用 `pnpm run verify`。
 
 ### 小改动与提交 PR
 
-按改动选一个入口，连续迭代沿用同一工作区和命令。每次修改组装输入后都先完成上面的刷新与复核。
+按改动选一个入口，连续迭代沿用同一工作区和命令。构建会自动组装。
 
 - Web 或桌面构建：`pnpm run build:web --incremental` 或 `pnpm run build:desktop --incremental`。只试一个客户端插件可用 `pnpm run build:plugin models`（换成实际目录名），这会使完整构建记录失效；宿主搜索插件不走单包命令。
 - 需要 macOS 验证包时，直接运行 `pnpm run package:mac --development`。核对 `Verified` 和 `.olumi/build.json` 中的 `mac-development`、集成树与提交。验证包不能部署。
@@ -75,10 +75,12 @@ pnpm run dev --patch "$PWD/.olumi/engine/apps/web/tests/pin-browse-picker.overla
 
 运行 `pnpm run package:mac`。看到 `Verified` 后核对 `.olumi/build.json`：`command` 为 `mac`，`source.kind` 为 `clean`，`source.commit` 是获准产品 SHA。核对集成提交和树，记录 `artifacts.mac` 的路径、版本和摘要。首次验收该摘要时运行 `node tests/packaged-search.mjs`，它包含 `build:trace` 和搜索依赖加载检查，同一摘要已通过就沿用结果。仅构建到此为止，旧版保持运行；从打包到安装结束不并行组装或打包。
 
+按[本机部署说明](../../../README.md#本机-macos-部署)使用独立检出核对集成树，向机主交付正式打包输出的 `Release:` 行，供机主在构建目录外独立留存。不要从待部署回执现算预期值。
+
 **安装**。只用固定原仓暂存包替换 `~/Applications/olumi.app`。在独立于 olumi 的 macOS 终端进入同一原仓，不用 `--from` 指向工单或其他检出。按[本机部署说明](../../../README.md#本机-macos-部署)核对备份参数和恢复条件。
 
-1. 保持当前应用运行，确认插件切换前检查通过。运行 `pnpm run deploy:mac --check`，核对 `Verified` 行与构建记录。检查迁移影响及实际数据范围，补充插件目录或数据库后重新预检。看到「只读预检通过」才继续。
-2. 提醒退出会中断任务，请机主先保存工作。按下节确认保留项。只有机主批准本次目标、备份范围、成功后的自动轮换和切换时间后，才用预检的完整包摘要执行一次 `pnpm run deploy:mac --approve '<SHA-256>'`，其余数据参数保持一致。摘要不能代替授权。
+1. 保持当前应用运行，确认插件切换前检查通过。只从机主独立核验并留存的 `Release:` 记录取 `receipt`，缺失则停止。运行 `pnpm run deploy:mac --check --expected '<回执摘要>'`，核对 `Verified` 行与发布记录。检查迁移影响及实际数据范围，补充插件目录或数据库后重新预检。看到「只读预检通过」才继续。
+2. 提醒退出会中断任务，请机主先保存工作。按下节确认保留项。只有机主批准本次目标、备份范围、成功后的自动轮换和切换时间后，才执行一次 `pnpm run deploy:mac --expected '<回执摘要>' --approve '<包摘要>'`，其余数据参数保持一致。摘要不能代替授权。
 3. 等终端显示「监测已就绪」，由机主在两分钟内亲自在 olumi 按 **⌘Q**，有弹窗点「退出」。保持终端打开，不代退、不强杀、不自行重开。
 4. 脚本确认主程序和 Host 正常退出、关键目录停写后，冷备并校验副本与 SQLite 完整性，再交换应用并在后台自动重开一次。等安装包、运行版本和本机服务核验通过。恢复会话后核对本次备份目录的 `success.json`：安装路径、新 PID、产品提交、集成提交、版本和摘要须与本次运行及目标一致，再做插件实装复查。
 

@@ -513,11 +513,14 @@ export interface HostFeedChange {
 
 /** One session: its projections, which the skin reads by face name, its state, and its command seat. */
 export interface HostSession {
+  /** Page back to the requested event. A failed request can leave the loaded window unchanged. */
+  loadThrough?(seq: number): Promise<void>
   projections?: {
     faceOf(name: string): HostSnapshotSource<unknown>
   }
   /** The session's own state: `open` while the shell has it mounted. */
-  getSnapshot?(): { openState?: string, subagent?: unknown }
+  getSnapshot?(): { openState?: string, subagent?: unknown, loadingOlder?: boolean }
+  subscribe?(listener: () => void): () => void
   /** Run one of the host's own slash commands in this session (`/permission …`); null where the host offers none. */
   command(text: string): Promise<HostCommandResult> | null | undefined
 }
@@ -578,7 +581,7 @@ export interface HostChatSnapshot {
   /** The turn navigator's own list of the loaded window's turns. */
   navigation?: { items?(): HostLoadedTurn[] }
   /** Loaded nodes map to rows by `data-chat-node-key`; user-message data carries its event `seq`. */
-  nodes?: { values?(): HostChatNode[] }
+  nodes?: { get?(key: string): HostChatNode | undefined, values?(): HostChatNode[] }
 }
 
 /** One loaded node of the chat timeline: its key, its kind, and the data its renderer reads. */
@@ -593,7 +596,10 @@ export interface HostChatNode {
 /** One turn of the loaded window, as the chat snapshot's turn navigation lists them. */
 export interface HostLoadedTurn {
   turn: number
+  /** Opening user node, or the first visible node for a partial turn. */
+  anchorKey: string
   prompt: string
+  response: string
 }
 
 /** One turn of the whole-log outline (the `turnOutline` projection), with the sequence it arrived in. */
@@ -601,6 +607,7 @@ export interface HostOutlineTurn {
   turn: number
   seq: number
   prompt?: string
+  response?: string
 }
 
 /** The timeline: its turns by number, the order they come in, and the newest turn's id. */
@@ -616,7 +623,7 @@ export interface HostTurn {
   status?: string
   steps: HostStep[]
   /** When the turn started, on the host's clock. */
-  start?: { time: number }
+  start?: { time: number, seq?: number }
   /** Present once the turn closed: when it did, and the host's own reason for it. */
   end?: { time: number, data: { reason: { kind?: string } } }
 }

@@ -1,16 +1,21 @@
 import { requestFrame } from '../../../engine/src/frame.ts'
-import { closestConversationSession, conversationSessionId, findChatTarget, findConversationSession, sessionOutline } from '../../../engine/src/host.ts'
+import { closestConversationSession, conversationSessionId, findChatTarget, findConversationSession, sessionById, sessionOutline } from '../../../engine/src/host.ts'
 import { hostChatSeat } from '../core/i18n'
 import { CONVERSATION_SCROLL_SELECTOR, TURN_RAIL_CURRENT_SELECTOR, TURN_RAIL_INSET, TURN_RAIL_MARK_SELECTOR, TURN_RAIL_PITCH, TURN_RAIL_SCROLLER_SELECTOR, TURN_RAIL_SELECTOR } from '../../../contracts/src/dom.ts'
 import { closestFrom } from '../../../engine/src/dom.ts'
 import type { HostContext, HostText } from '../../../engine/src/host.ts'
 import type { HostLoadedTurn, HostOutlineTurn } from '../../../contracts/src/services.ts'
 
-/** One turn the rail shows: its number, the prompt that opened it, and whether the chat snapshot holds it. */
+/** One native rail mark and the host's visible prompt and assistant text previews. */
 export interface TurnItem {
   turn: number
+  /** Stable within this session as the loaded window changes. */
+  id: string
   prompt: string
+  response: string
   loaded: boolean
+  /** The native mark targets a reply because the window starts inside this turn. */
+  partialSeq?: number
 }
 
 /** A native reading position, tied to the rail, turn source and current-mark identities. */
@@ -21,6 +26,19 @@ export interface TurnCurrentReading {
   stated: string | null
   marks: number
   index: number
+}
+
+/** Chat's text-only preview omits the attachment on an otherwise empty opener. */
+function attachmentTitle(content: unknown): string {
+  if (!Array.isArray(content)) return ''
+  for (const block of content) {
+    if (block?.type !== 'file' && block?.type !== 'image') continue
+    const { name, mediaType } = block.attachment ?? {}
+    if (typeof name === 'string' && name.trim()) return name
+    if (typeof mediaType === 'string' && mediaType) return mediaType
+    return block.type
+  }
+  return ''
 }
 
 /**
@@ -53,12 +71,17 @@ export function createTurnNavHost(ctx: HostContext) {
   let rail: HTMLElement | null = null
   /** What the turns were built from: the two sources' identities, and the result. */
   let sources: { sessionId: string, outline: HostOutlineTurn[] | undefined, loaded: HostLoadedTurn[] } | null = null
+  const emptyWindow: HostLoadedTurn[] = []
+  // The whole-log outline is an append-only prefix. A single watermark covers
+  // all its unpaged entries; only a loaded opener can have two different keys.
+  const identities = new Map<string, { through: number, aliases: Map<number | string, string> }>()
   let items: TurnItem[] = []
   /** The mark count last read from a rail's content height, and the list length it agreed with. */
   let markCount: { found: Element, length: number, value: number } | null = null
   /** The jump in flight: its generation and what cancels the frame it waits on. */
   let jumpGeneration = 0
   let cancelJumpFrame: (() => void) | null = null
+  let offHistory: (() => void) | undefined
   let stopped = false
 
   /** The shown conversation's rail, or null below two turns or away from the chat view. */
@@ -163,45 +186,60 @@ export function createTurnNavHost(ctx: HostContext) {
     return sameCurrent(reading, readCurrentMark(reading.found))
   }
 
-  /** The whole-log outline's current value (the `turnOutline` projection), or undefined. */
-  function outlineValue(sessionId: string) {
-    return sessionOutline(ctx, sessionId)
-  }
-
-  /** The loaded window's turns, as the chat snapshot's turn navigation lists them. */
-  function loadedTurns(sessionId: string): HostLoadedTurn[] {
-    const target = findChatTarget(ctx, sessionId)
-    const navigation = target === null ? undefined : target.getSnapshot()?.navigation
-    return typeof navigation?.items === 'function' ? navigation.items() : []
-  }
-
   /**
-   * Every turn the rail shows, ascending, as `{ turn, prompt, loaded }` —
-   * ui-chat's `mergeTurnRailItems` with its own entry rules: an outline
+   * Every turn the rail shows, ascending, following ui-chat's
+   * `mergeTurnRailItems` entry rules: an outline
    * entry whose turn or seq is damaged is dropped, and a turn on both sides
-   * keeps the loaded prompt unless that one is empty. The same array comes
+   * keeps each loaded preview unless it is empty. The same array comes
    * back until either source's identity moves (the host keeps both arrays'
    * identity until an item changes), so a reader can compare by identity.
    */
   function turnItems(sessionId: string) {
-    const outline = outlineValue(sessionId)
-    const loaded = loadedTurns(sessionId)
+    const outline = sessionOutline(ctx, sessionId)
+    const snapshot = findChatTarget(ctx, sessionId)?.getSnapshot()
+    const loaded = snapshot?.navigation?.items?.() ?? emptyWindow
     if (sources !== null && sources.sessionId === sessionId && sources.outline === outline && sources.loaded === loaded) return items
-    const byTurn = new Map<number, TurnItem>()
+    const byTurn = new Map<number, { entry?: HostOutlineTurn, item?: HostLoadedTurn }>()
     if (Array.isArray(outline)) {
       for (const entry of outline) {
         if (typeof entry !== 'object' || entry === null) continue
         if (!Number.isSafeInteger(entry.turn) || entry.turn < 0) continue
         if (!Number.isSafeInteger(entry.seq) || entry.seq < 0 || Object.is(entry.seq, -0)) continue
-        byTurn.set(entry.turn, { turn: entry.turn, prompt: typeof entry.prompt === 'string' ? entry.prompt : '', loaded: false })
+        byTurn.set(entry.turn, { entry })
       }
     }
-    for (const item of loaded) {
-      const outlined = byTurn.get(item.turn)
-      byTurn.set(item.turn, { turn: item.turn, prompt: item.prompt !== '' ? item.prompt : outlined?.prompt ?? '', loaded: true })
-    }
+    for (const item of loaded) byTurn.set(item.turn, { entry: byTurn.get(item.turn)?.entry, item })
+
+    const { through, aliases } = identities.get(sessionId) ?? { through: -1, aliases: new Map<number | string, string>() }
+    let latest = through
+    items = Array.from(byTurn, ([turn, { entry, item }]) => {
+      const anchor = item && snapshot?.nodes?.get?.(item.anchorKey)
+      const user = anchor?.kind === 'user' ? anchor.data : undefined
+      const message = typeof user?.messageId === 'string' ? `message:${user.messageId}` : undefined
+      const start = snapshot?.timeline?.turns.get(turn)?.start
+      const seq = entry?.seq ?? start?.seq
+      const partialSeq = anchor && anchor.kind !== 'user' && !start ? entry?.seq : undefined
+      let id = message ? aliases.get(message) ?? message : `node:${item?.anchorKey}`
+      if (seq !== undefined) {
+        latest = Math.max(latest, seq)
+        // Preserve an earlier outline-only bookmark when the opener arrives,
+        // or the original message key when it leaves the loaded window.
+        id = aliases.get(seq) ?? (message && seq > through ? id : `seq:${seq}`)
+        if (message) {
+          if (id === message) aliases.set(seq, id)
+          else aliases.set(message, id)
+        }
+      }
+      return {
+        turn, id,
+        prompt: item?.prompt || attachmentTitle(user?.content) || (typeof entry?.prompt === 'string' ? entry.prompt : ''),
+        response: item?.response || (typeof entry?.response === 'string' ? entry.response : ''),
+        loaded: item !== undefined && partialSeq === undefined,
+        partialSeq,
+      }
+    }).sort((left, right) => left.turn - right.turn)
+    identities.set(sessionId, { through: latest, aliases })
     sources = { sessionId, outline, loaded }
-    items = [...byTurn.values()].sort((left, right) => left.turn - right.turn)
     // A rebuilt list can change how many marks the rail holds, so its old count is no longer evidence.
     markCount = null
     return items
@@ -210,6 +248,14 @@ export function createTurnNavHost(ctx: HostContext) {
   /** The host's `chat` namespace translate seat, or null when it is absent (core/i18n). */
   function chatText(): HostText | null {
     return hostChatSeat(ctx)
+  }
+
+  function cancelJump() {
+    jumpGeneration++
+    offHistory?.()
+    offHistory = undefined
+    cancelJumpFrame?.()
+    cancelJumpFrame = null
   }
 
   /**
@@ -225,20 +271,45 @@ export function createTurnNavHost(ctx: HostContext) {
    *     conversation's scroller and its position just before the press.
    */
   function jumpToTurn(turn: number, onPressed: (scroller: HTMLElement | null, before: number | null) => void) {
-    const generation = ++jumpGeneration
-    if (cancelJumpFrame !== null) cancelJumpFrame()
-    cancelJumpFrame = null
+    cancelJump()
+    const generation = jumpGeneration
+    const sessionId = conversationSessionId(findConversationSession())
+    if (sessionId === null) return
     let frames = 0
     let scrolled = false
+    let requested = false
     const step = () => {
       cancelJumpFrame = null
-      if (stopped || generation !== jumpGeneration) return
+      if (stopped || generation !== jumpGeneration || conversationSessionId(findConversationSession()) !== sessionId) return
       const found = findRail()
-      const sessionId = conversationSessionId(findConversationSession())
-      if (found === null || sessionId === null) return
+      if (found === null) return
       const list = turnItems(sessionId)
       const index = list.findIndex(item => item.turn === turn)
       if (index < 0) return
+      const partial = list[index].partialSeq
+      if (partial !== undefined) {
+        // A native loaded mark never pages. Only a confirmed jump may extend this window.
+        const session = sessionById(ctx, sessionId)
+        if (!session?.loadThrough) return
+        // loadThrough does not queue behind a normal page request. Re-read the
+        // anchor after that request settles: it may already contain the opener.
+        if (session.getSnapshot?.().loadingOlder && session.subscribe) {
+          offHistory = session.subscribe(() => {
+            if (generation !== jumpGeneration || session.getSnapshot?.().loadingOlder) return
+            offHistory?.()
+            offHistory = undefined
+            requested = false
+            cancelJumpFrame = requestFrame({ write: step })
+          })
+          return
+        }
+        if (requested) return
+        requested = true
+        void session.loadThrough(partial).then(() => {
+          if (generation === jumpGeneration && !stopped) cancelJumpFrame = requestFrame({ write: step })
+        }, error => reportError(error))
+        return
+      }
       const mark = markAt(found, index, list.length)
       if (mark !== null) {
         const scroller = closestFrom(found, CONVERSATION_SCROLL_SELECTOR)
@@ -269,14 +340,15 @@ export function createTurnNavHost(ctx: HostContext) {
     currentIndex,
     readCurrent,
     matchesCurrent,
+    cancelJump,
     jumpToTurn,
     chatText,
     /** Drop the jump in flight. */
     stop() {
       stopped = true
-      if (cancelJumpFrame !== null) cancelJumpFrame()
-      cancelJumpFrame = null
+      cancelJump()
       rail = null
+      identities.clear()
     },
   }
 }

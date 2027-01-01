@@ -1,625 +1,447 @@
 import { requestFrame } from '../../../../engine/src/frame.ts'
-import { CONVERSATION_SCROLL_SELECTOR } from '../../../../contracts/src/dom.ts'
-import { conversationScroller } from '../../../../engine/src/chat-dom.ts'
+import { conversationColumn, conversationScroller, tailGap, USER_ROW_SELECTOR } from '../../../../engine/src/chat-dom.ts'
+import { buildElement, createStamp } from '../../../../engine/src/dom.ts'
+import { conversationSessionId, findChatTarget, findComposerInput, findConversationSession, hostSessions } from '../../../../engine/src/host.ts'
+import type { HostContext } from '../../../../engine/src/host.ts'
 import { POINTER_CLAIM_ATTR, QUIET_ATTR, TURN_NAV_POSITION_RIGHT_CENTER } from '../../constants'
-import { conversationSessionId, findComposerSeat, findConversationSession } from '../../../../engine/src/host.ts'
+import type { FeatureUi } from '../../core/feature'
+import { createCopy } from '../../core/i18n'
 import { readPrefs, subscribePrefs } from '../../core/prefs'
+import { inPageBox } from '../../shared/page-zoom'
+import { closeOtherPopovers, registerPopover, unregisterPopover } from '../../shared/popover'
 import { createTurnNavHost } from '../../shared/turn-nav-host'
 import type { TurnCurrentReading, TurnItem } from '../../shared/turn-nav-host'
-import { buildElement, closestFrom, createStamp } from '../../../../engine/src/dom.ts'
-import { POPOVER_CLOSE_DELAY, closeOtherPopovers, createHoverIntent, registerPopover, unregisterPopover } from '../../shared/popover'
-import { inPageBox } from '../../shared/page-zoom'
 import { createTurnNavJump } from './turn-nav-jump'
-import type { HostContext } from '../../../../engine/src/host.ts'
-import type { FeatureUi } from '../../core/feature'
+import COPY from './turn-nav.copy.json'
 import type manifest from './turn-nav.manifest'
 
-/**
- * The conversation navigator: the turn rail along the conversation edge chosen
- * by `turnNavPosition`, drawn by the skin at the pitch of the list it opens into.
- *
- * The host draws its own rail (ui-chat's TurnNavigator, read through
- * turn-nav-host.ts): one short mark per turn, ten pixels apart, following
- * the reading position, a mark's click jumping to its turn. The skin draws
- * its rail in the same seat, one mark per turn at the card's row pitch (24px),
- * and keeps the host's rail laid out but unseen: the host's marks are what a
- * jump presses, and its current mark is the reading position the skin's
- * rail follows. On top of that rail:
- *
- *   list     the pointer reaching the rail opens a card over it, one row per
- *            turn with the prompt that opened it. Each row sits exactly
- *            where its mark was — the turn being read stays where its mark
- *            stood, under the hand stays the turn that was under it — and
- *            the card's wheel scrolls rail and rows together. A press jumps.
- *   keys     Alt+↑ / Alt+↓ jump to the previous or the next turn.
- *   landing  the turn a jump lands on shows a short line over its first row.
- *
- * The skin's rail takes its seat from the rules the host's stylesheet places
- * its own rail with (turn-nav.css), so placing it reads no layout. The rows
- * follow the host's `mergeTurnRailItems`, so both rails agree on every turn.
- *
- * The host's rail is the contract: a jump presses its mark, which also pages in
- * a turn outside the loaded window. Its marks render only near its own scroll
- * position, so an unrendered mark is scrolled to first. The host lands a loaded
- * turn in one frame; the skin restores the position before that frame paints
- * and glides through the scroll owner (D40). The keys stand down while a draft,
- * a dialog or dsh-plugin-msg-nav holds them, and a quick repeat steps on from
- * the last target, since the reading position is still on its way there.
- *
- * A host interface for jumping to a turn replaces the pressed marks.
- */
+const copy = createCopy(COPY)
+const POPOVER = 'turnNav'
+const CLOSE_DELAY = 150
 
-/**
- * Whether a scroll can move the reading position or the host rail's marks: the
- * conversation's scroller or a box holding it, or a scroller inside the rail.
- * While no conversation scroller is found, every scroll counts.
- */
-function movesReading(rail: HTMLElement, target: EventTarget) {
-  if (!(target instanceof Node)) return true
-  const scroller = conversationScroller()
-  return scroller === null || target.contains(scroller) || rail.contains(target)
-}
-
+/** The native rail owns history and navigation. Previewing only scrolls the separate button strip. */
 export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
-  /** On the host's rail while the skin's rail stands in for it: the stylesheet hides it, keeping its layout. */
-  const TURN_NAV_REPLACED_ATTR = 'data-dsh-claude-turn-nav-replaced'
-  const slotStamp = createStamp('data-dsh-claude-turn-nav-slot')
-  /** On the skin's rail while the card is open over it: its marks step back. */
-  const TURN_NAV_OPEN_ATTR = 'data-dsh-claude-turn-nav-open'
-  const TURN_NAV_POPOVER = 'turnNav'
-  /** One turn's height on the rail and in the card: the two have to match for a row to sit on its mark. */
-  const TURN_NAV_PITCH = 24
-  /** How far the strip's ends rest before the pointer steers the list: a brush on an edge holds the turn it reached. */
-  const TURN_NAV_STEER_INSET_PX = 8
-
   const host = createTurnNavHost(ctx)
+  const jump = createTurnNavJump({ host, scheduleRefresh })
+  const replaced = createStamp('data-dsh-claude-turn-nav-replaced')
+  const slot = createStamp('data-dsh-claude-turn-nav-slot')
+  const single = buildElement('div', 'dsh-claude-turn-single')
+  const rail = buildElement('nav', 'dsh-claude-turn-rail')
+  const card = buildElement('div', 'dsh-claude-popover-card dsh-claude-turn-nav')
+  const go = buildElement('button', 'dsh-claude-turn-go')
+  const prompt = buildElement('span', 'dsh-claude-turn-prompt')
+  const response = buildElement('span', 'dsh-claude-turn-response')
+  const historyHint = buildElement('span', 'dsh-claude-turn-hint')
+  const save = buildElement('button', 'dsh-claude-turn-save')
+  save.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5.5 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16L12 16.5 5.5 21Z"/></svg>'
+  go.type = save.type = 'button'
+  go.tabIndex = save.tabIndex = -1
+  go.append(prompt, response, historyHint)
+  card.append(go, save)
+  card.dataset.open = 'false'
+  for (const element of [rail, card]) {
+    element.setAttribute(QUIET_ATTR, '')
+    element.setAttribute(POINTER_CLAIM_ATTR, '')
+    element.addEventListener('pointerenter', cancelClose)
+    element.addEventListener('pointerleave', event => {
+      if (event.pointerType !== 'touch') deferClose()
+    })
+    element.addEventListener('focusout', event => {
+      if (!owns(event.relatedTarget)) closeCard()
+    })
+  }
 
-  /** The skin's rail with the track its marks ride on, built as one pair; and the host rail it stands over. */
-  let mounted: { rail: HTMLElement, track: HTMLElement } | null = null
-  let hostRail: HTMLElement | null = null
-  /** The turns the rail's marks show, mark for mark, and how far the track is scrolled. */
-  let drawnItems: TurnItem[] | null = null
-  let offset = 0
-  /** The last applied logical position; native identities decide when its index needs reading again. */
-  let currentReading: TurnCurrentReading | null = null
+  const saved = new Set<string>()
+  let sessionId = ''
+  let items: TurnItem[] = []
+  let buttons: HTMLButtonElement[] = []
   let current = -1
-  /** The card, its scrolling list, and the turns its rows show (null when the rows must be rebuilt). */
-  let card: HTMLElement | null = null
-  let list: HTMLElement | null = null
-  let rowItems: TurnItem[] | null = null
-  let open = false
-  /** Cancels the frame a pointer move waits on, and the pointer's last place. */
-  let cancelPointerFrame: (() => void) | null = null
-  /** The pointer's last viewport place; the frame it starts reads it. */
-  let pointer: { x: number, y: number } = { x: 0, y: 0 }
-  /** Cancels the frame a coalesced refresh waits on. */
-  let cancelRefreshFrame: (() => void) | null = null
-  /** The rail's height limit as the stylesheet resolves it, read in the pass's read phase; -1 until then. */
-  let railMaxHeight = -1
-  interface RailGeometry {
-    viewport: number
-    composer: number
-  }
-  interface NavigationReading {
-    session: Element
-    sessionId: string
-    found: HTMLElement
-    slot: Element | null
-    items: TurnItem[]
-    current: TurnCurrentReading
-    ownRail: HTMLElement | null
-    maxHeight: number
-    geometry: RailGeometry | null
-  }
-  /** Consumed by the matching write only; it never supplies a later frame's geometry. */
-  let passReading: NavigationReading | null = null
-  /** Set by the teardown: frames in flight give way. */
-  let stopped = false
+  let preview = -1
+  let waitForMove = false
+  let focusSave = false
+  let reading: TurnCurrentReading | null = null
+  let closeTimer: ReturnType<typeof setTimeout> | undefined
+  let cancelFrame: (() => void) | undefined
+  let cancelLayout: (() => void) | undefined
+  let unsubscribe: (() => void) | undefined
+  let copyChanged = true
 
-  /** @returns the skin's rail and track, built the first time. */
-  function ensureRail() {
-    if (mounted !== null) return mounted
-    const rail = buildElement('div', 'dsh-claude-turn-rail')
-    rail.setAttribute('aria-hidden', 'true')
-    // The marks change with the reading position; none of that is news to a pass.
-    rail.setAttribute(QUIET_ATTR, '')
-    // The rail stands inside the sidebar peek's left-edge strip: the pointer reaching it is the rail's.
-    rail.setAttribute(POINTER_CLAIM_ATTR, '')
-    const track = buildElement('div', 'dsh-claude-turn-rail-track')
-    rail.appendChild(track)
-    rail.addEventListener('pointerenter', event => {
-      if (event.pointerType !== 'touch') openCard()
-    })
-    rail.addEventListener('pointerdown', event => {
-      if (event.pointerType === 'touch') openCard()
-    })
-    mounted = { rail, track }
-    return mounted
+  function owns(target: EventTarget | null) {
+    return target instanceof Node && (rail.contains(target) || card.contains(target))
   }
 
-  /**
-   * Stand the skin's rail beside the host's, in the host's slot, and hide the
-   * host's.
-   * @returns whether the skin's rail has a seat; a host rail without a parent
-   *   is not on the page, so the skin's rail comes down and the next pass
-   *   looks again.
-   */
-  function mountRail(found: HTMLElement, geometry: RailGeometry | null) {
-    const slot = found.parentElement
-    if (slot === null) {
-      unmountRail()
-      return false
-    }
-    if (hostRail !== found && geometry === null) return false
-    const built = ensureRail()
-    if (hostRail !== found) {
-      if (hostRail !== null) hostRail.removeAttribute(TURN_NAV_REPLACED_ATTR)
-      hostRail = found
-      found.setAttribute(TURN_NAV_REPLACED_ATTR, '')
-      currentReading = null
-      railMaxHeight = -1
-      current = -1
-      // Use the real boxes on the first paint. The host's ResizeObserver
-      // publishes the same lengths in its own CSS properties afterwards (D40).
-      if (geometry !== null) {
-        built.rail.style.setProperty('--dsh-claude-turn-viewport-height', `${geometry.viewport}px`)
-        built.rail.style.setProperty('--dsh-claude-turn-composer-height', `${geometry.composer}px`)
-      }
-    }
-    slotStamp.mark(slot)
-    if (built.rail.parentElement !== slot) slot.appendChild(built.rail)
-    return true
+  function bookmarkKey(item: TurnItem) {
+    return JSON.stringify([sessionId, item.id])
   }
 
-  /** Take the skin's rail away and give the host's back. */
-  function unmountRail() {
-    closeCard()
-    slotStamp.release()
-    if (hostRail !== null) hostRail.removeAttribute(TURN_NAV_REPLACED_ATTR)
-    hostRail = null
-    mounted?.rail.remove()
-    drawnItems = null
-    currentReading = null
-    railMaxHeight = -1
-    passReading = null
-    current = -1
+  function cancelClose() {
+    clearTimeout(closeTimer)
+    closeTimer = undefined
   }
 
-  /**
-   * One mark per turn, a turn outside the loaded window drawn fainter, as the
-   * host draws it. Runs only while the rail is built.
-   */
-  function drawMarks(items: TurnItem[]) {
-    if (drawnItems === items) return
-    drawnItems = items
-    const { rail, track } = mountedRail()
-    const marks = document.createDocumentFragment()
-    for (let i = 0; i < items.length; i++) {
-      const mark = buildElement('span', 'dsh-claude-turn-rail-mark')
-      mark.style.top = `${i * TURN_NAV_PITCH}px`
-      if (!items[i].loaded) mark.setAttribute('data-unloaded', '')
-      marks.appendChild(mark)
-    }
-    track.replaceChildren(marks)
-    track.style.height = `${items.length * TURN_NAV_PITCH}px`
-    rail.style.setProperty('--dsh-claude-turn-rail-height', `${items.length * TURN_NAV_PITCH}px`)
-    current = -1
-    currentReading = null
+  function deferClose() {
+    cancelClose()
+    closeTimer = setTimeout(closeCard, CLOSE_DELAY)
   }
 
-  /**
-   * The rail's height: its marks' own height up to the limit the stylesheet
-   * gives it (turn-nav.css's `--dsh-claude-turn-rail-height` and `max-height`).
-   * The limit is read in the pass's read phase; a height read here would land
-   * after this frame's writes and lay the page out a second time (D40).
-   */
-  function railHeight() {
-    if (railMaxHeight < 0) return null
-    const marks = (drawnItems?.length ?? 0) * TURN_NAV_PITCH
-    return Math.min(marks, railMaxHeight)
+  function tabStop(index: number) {
+    const previous = rail.querySelector<HTMLButtonElement>('[tabindex="0"]')
+    if (previous === buttons[index]) return
+    if (previous) previous.tabIndex = -1
+    if (buttons[index]) buttons[index].tabIndex = 0
   }
 
-  /** How far the list can stand from its first turn: the turns' room less the rail's window. */
-  function railMost() {
-    const height = railHeight()
-    if (height === null) return null
-    return Math.max(0, (drawnItems?.length ?? 0) * TURN_NAV_PITCH - height)
+  function markPreview(index: number, active: boolean) {
+    if (index < 0) return
+    buttons[index]?.toggleAttribute('data-preview', active)
+    buttons[index - 1]?.toggleAttribute('data-near', active)
+    buttons[index + 1]?.toggleAttribute('data-near', active)
   }
 
-  /**
-   * Scroll the track, kept within its turns, and say which ends have more.
-   * Runs only while the rail is mounted with its marks drawn.
-   */
-  function setOffset(value: number) {
-    const most = railMost()
-    if (most === null) return
-    offset = Math.round(Math.min(Math.max(value, 0), most))
-    const { rail, track } = mountedRail()
-    track.style.transform = `translateY(${-offset}px)`
-    rail.toggleAttribute('data-fade-top', offset > 0)
-    rail.toggleAttribute('data-fade-bottom', offset < most)
-  }
-
-  /** Bring the current mark into view, centred, when it is not well inside it. */
-  function follow() {
-    if (current < 0 || open || mounted === null) return
-    const height = railHeight()
-    if (height === null) return
-    const top = current * TURN_NAV_PITCH
-    if (top >= offset + TURN_NAV_PITCH && top + 2 * TURN_NAV_PITCH <= offset + height) return
-    setOffset(top - (height - TURN_NAV_PITCH) / 2)
-  }
-
-  /**
-   * Apply a native position read before this frame's DOM writes. Rebuilding
-   * the skin's marks clears their state without requiring another native read.
-   */
-  function markCurrent(reading: TurnCurrentReading) {
-    currentReading = reading
-    const next = reading.index
-    if (next === current) return false
-    setCurrentRow(mountedRail().track, current, next)
-    if (open) setCurrentRow(list!, current, next)
-    current = next
-    return true
-  }
-
-  function applyReading(reading: NavigationReading, redrawn = false) {
-    const own = mounted === null ? null : mounted.rail
-    const maxHeight = own !== null && reading.ownRail === own && own.parentElement === reading.slot ? reading.maxHeight : -1
-    const resized = railMaxHeight !== maxHeight
-    railMaxHeight = maxHeight
-    if (redrawn || resized) setOffset(offset)
-    const moved = markCurrent(reading.current)
-    if (moved || redrawn || resized) follow()
-    if (maxHeight < 0) scheduleRefresh()
-  }
-
-  function setCurrentRow(parent: Element, from: number, to: number) {
-    const previous = from < 0 ? undefined : parent.children[from]
-    if (previous !== undefined) previous.removeAttribute('data-current')
-    const next = to < 0 ? undefined : parent.children[to]
-    if (next !== undefined) next.setAttribute('data-current', '')
-  }
-
-  /** Re-read the reading position once per frame while the conversation scrolls. */
-  function scheduleRefresh() {
-    if (cancelRefreshFrame !== null) return
-    let reading: NavigationReading | null = null
-    cancelRefreshFrame = requestFrame({
-      read() {
-        reading = readNavigation()
-      },
-      write() {
-        cancelRefreshFrame = null
-        const measured = reading
-        reading = null
-        if (stopped || measured === null) return
-        if (hostRail !== measured.found || drawnItems !== measured.items || !matchesNavigation(measured)) {
-          ui.schedule?.()
-          return
-        }
-        applyReading(measured)
-        if (open) placeCard()
-      },
-    })
-  }
-
-  /** The rail and the track its marks ride on, while the rail is built (the card opens from it). */
-  function mountedRail() {
-    if (mounted === null) throw new Error('dsh-claude-style: the turn rail is not built')
-    return mounted
-  }
-
-  /** The card, once ensureCard built it. */
-  function builtCard() {
-    if (card === null) throw new Error('dsh-claude-style: the turn card is not built')
-    return card
-  }
-
-  function ensureCard() {
-    if (card !== null) return
-    const built = buildElement('div', 'dsh-claude-popover-card dsh-claude-turn-nav')
-    built.setAttribute('data-open', 'false')
-    // Rows are rebuilt while the card is open; none of that is news to a pass.
-    built.setAttribute(QUIET_ATTR, '')
-    // The card opens over the rail, inside the same edge strip.
-    built.setAttribute(POINTER_CLAIM_ATTR, '')
-    const rows = buildElement('div', 'dsh-claude-turn-nav-list')
-    built.appendChild(rows)
-    built.addEventListener('pointerenter', () => { hoverIntent.cancel() })
-    built.addEventListener('pointerleave', event => {
-      if (event.pointerType !== 'touch') hoverIntent.scheduleClose()
-    })
-    built.addEventListener('pointerdown', event => {
-      touchSelection = event.pointerType === 'touch'
-      hoverIntent.cancel()
-    })
-    built.addEventListener('pointermove', onPointerMove)
-    rows.addEventListener('click', onRowClick)
-    rows.addEventListener('scroll', () => { if (open) setOffset(rows.scrollTop) }, { passive: true })
-    card = built
-    list = rows
-  }
-
-  /**
-   * Build the rows when the turns changed. A turn without a prompt (one
-   * opened by something other than a message) reads as the host's own
-   * 「第 N 轮」, the words its rail preview gives it.
-   */
-  function renderRows(list: HTMLElement, items: TurnItem[], chat: (key: string, params: { turn: number }) => string) {
-    if (rowItems === items) return
-    rowItems = items
-    const rows = document.createDocumentFragment()
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]
-      const row = buildElement('button', 'dsh-claude-turn-nav-row')
-      row.type = 'button'
-      row.dataset.index = String(i)
-      row.setAttribute('aria-label', chat('chat.turnNavigation.jump', { turn: item.turn }))
-      if (!item.loaded) row.setAttribute('data-unloaded', '')
-      if (i === current) row.setAttribute('data-current', '')
-      row.appendChild(buildElement('span', 'dsh-claude-turn-nav-dash'))
-      row.appendChild(buildElement('span', 'dsh-claude-turn-nav-text', item.prompt !== '' ? item.prompt : chat('chat.turnNavigation.turn', { turn: item.turn })))
-      rows.appendChild(row)
-    }
-    list.replaceChildren(rows)
-  }
-
-  const onRight = () => readPrefs().turnNavPosition === TURN_NAV_POSITION_RIGHT_CENTER
-
-  /**
-   * Lay the card over the rail row for mark: the list's box on the rail's
-   * box and scrolled as far as the rail's track, each row's dash on its
-   * mark — a mark is drawn against the rail's outer edge (left on the left
-   * side, right on the right side), and a row's dash against the matching row
-   * padding inside the card's padding and border.
-   *
-   * The card hangs in the rail's own slot, inside the conversation pane:
-   * a pointer on it is a pointer on the pane, so everything the pane
-   * reveals on hover (the Chat / Trajectory tabs among them) stays up while
-   * the card is read. The slot is the card's containing block, so the seat
-   * is measured from the slot's box.
-   */
-  function placeCard() {
-    // Only while the card is open: the rail is mounted in its slot and the card is built.
-    const rail = mountedRail().rail
-    const card = builtCard()
-    const list = card.querySelector<HTMLElement>(':scope > .dsh-claude-turn-nav-list')!
-    const slot = rail.parentElement!
-    if (card.parentElement !== slot) slot.appendChild(card)
-    const frame = inPageBox(slot.getBoundingClientRect())
-    const box = inPageBox(rail.getBoundingClientRect())
-    const cardStyle = getComputedStyle(card)
-    const row = list.firstElementChild
-    if (onRight()) {
-      const rowInset = row === null ? 0 : parseFloat(getComputedStyle(row).paddingRight)
-      // Unrounded: the rail sits on a half pixel whenever the band's height is odd.
-      const right = `${frame.right - box.right - parseFloat(cardStyle.borderRightWidth) - parseFloat(cardStyle.paddingRight) - rowInset}px`
-      if (card.style.left !== '') card.style.left = ''
-      if (card.style.right !== right) card.style.right = right
-    } else {
-      const rowInset = row === null ? 0 : parseFloat(getComputedStyle(row).paddingLeft)
-      const left = `${box.left - frame.left - parseFloat(cardStyle.borderLeftWidth) - parseFloat(cardStyle.paddingLeft) - rowInset}px`
-      if (card.style.right !== '') card.style.right = ''
-      if (card.style.left !== left) card.style.left = left
-    }
-    const top = `${box.top - frame.top - parseFloat(cardStyle.borderTopWidth) - parseFloat(cardStyle.paddingTop)}px`
-    const height = `${box.height}px`
-    if (card.style.top !== top) card.style.top = top
-    if (list.style.height !== height) list.style.height = height
-    if (list.scrollTop !== offset) list.scrollTop = offset
-  }
-
-  function openCard() {
-    hoverIntent.cancel()
-    if (open || hostRail === null || drawnItems === null) return
-    const chat = host.chatText()
-    if (chat === null) return
-    closeOtherPopovers(TURN_NAV_POPOVER)
-    ensureCard()
-    renderRows(list!, drawnItems, chat)
-    open = true
-    mountedRail().rail.setAttribute(TURN_NAV_OPEN_ATTR, '')
-    builtCard().setAttribute('data-open', 'true')
-    placeCard()
+  function hidePreview() {
+    focusSave = false
+    markPreview(preview, false)
+    preview = -1
+    card.dataset.open = 'false'
   }
 
   function closeCard() {
-    hoverIntent.cancel()
-    if (!open) return
-    open = false
-    if (cancelPointerFrame !== null) {
-      cancelPointerFrame()
-      cancelPointerFrame = null
-    }
-    builtCard().setAttribute('data-open', 'false')
-    if (mounted !== null) {
-      mounted.rail.removeAttribute(TURN_NAV_OPEN_ATTR)
-      follow()
-    }
+    cancelClose()
+    hidePreview()
+    if (!rail.isConnected) return
+    if (!owns(document.activeElement)) tabStop(Math.max(0, current))
+    if (!rail.contains(document.activeElement)) layout(true)
   }
 
-  /**
-   * The pointer's height over the rail's own lines is where the list stands,
-   * proportional between the ends' rests; past the lines — over the rows' text —
-   * the list stands still, so a row stays under the pointer to be read.
-   */
-  function onPointerMove(event: PointerEvent) {
-    if (!open || event.pointerType === 'touch') return
-    // Every move records its place before the shared frame is asked for: a
-    // pointer that leaves the lines while the frame waits must be read where it
-    // now stands, or the list scrolls away from the row about to be pressed.
-    pointer = { x: event.clientX, y: event.clientY }
-    if (cancelPointerFrame !== null) return
-    /** The pointer's share of the rail's height; negative once the pointer is off the lines. */
-    let share = -1
-    cancelPointerFrame = requestFrame({
+  /** Measure in page pixels; moving the strip must never scroll a parent into view. */
+  function layout(reveal = false) {
+    cancelLayout?.()
+    if (!rail.isConnected) return
+    let offset: number | undefined
+    let position: { center: number, width: number } | undefined
+    let clipped = false
+    cancelLayout = requestFrame({
       read() {
-        // Raw viewport pixels on both sides: the ratio is the share whatever the page zoom is.
-        const box = mountedRail().rail.getBoundingClientRect()
-        const offLines = onRight() ? pointer.x < box.left : pointer.x > box.right
-        if (box.height <= 0 || offLines) return
-        const span = box.height - 2 * TURN_NAV_STEER_INSET_PX
-        if (span <= 0) return
-        share = Math.min(Math.max((pointer.y - box.top - TURN_NAV_STEER_INSET_PX) / span, 0), 1)
+        const frame = rail.parentElement
+        const index = preview >= 0 ? preview : current
+        const button = buttons[index]
+        if (!frame || !button) return
+        const box = inPageBox(rail.getBoundingClientRect())
+        const tick = inPageBox(button.getBoundingClientRect())
+        const delta = tick.top - box.top
+        if (reveal && (delta < -0.5 || delta + tick.height > box.height + 0.5)) {
+          offset = rail.scrollTop + delta - (box.height - tick.height) / 2
+          return
+        }
+        if (preview < 0) return
+        const y = tick.top + tick.height / 2
+        if (y < box.top || y > box.bottom) {
+          clipped = true
+          return
+        }
+        const slotBox = inPageBox(frame.getBoundingClientRect())
+        const pane = inPageBox((frame.parentElement ?? frame).getBoundingClientRect())
+        const width = readPrefs().turnNavPosition === TURN_NAV_POSITION_RIGHT_CENTER ? box.left - pane.left : pane.right - box.right
+        position = { center: y - slotBox.top, width: Math.max(0, width - 8) }
       },
-      scroll() {
-        cancelPointerFrame = null
-        if (stopped || !open || share < 0 || list === null) return
-        const most = railMost()
-        if (most === null) return
-        const value = Math.round(share * most)
-        if (list.scrollTop !== value) {
-          list.scrollTop = value
-          // The scroll event this write fires carries the place to the track
-          // before the frame paints; recording it here keeps placeCard's own
-          // sync in this same frame from reading the stale offset.
-          offset = value
+      write() {
+        cancelLayout = undefined
+        if (offset !== undefined) {
+          rail.scrollTop = offset
+          if (preview >= 0) layout()
+        } else if (clipped) {
+          // Keep the strip where the reader scrolled it until they leave.
+          hidePreview()
+        } else if (position && preview >= 0) {
+          card.style.setProperty('--turn-center', `${position.center}px`)
+          card.style.maxWidth = `${position.width}px`
+          card.dataset.open = 'true'
+          if (focusSave) {
+            focusSave = false
+            save.focus({ preventScroll: true })
+          }
         }
       },
     })
   }
 
-  /** Only the close is delayed: the grace that lets the pointer come back to the card. */
-  const hoverIntent = createHoverIntent(openCard, closeCard, 0, POPOVER_CLOSE_DELAY)
-
-  const jump = createTurnNavJump({ host, scheduleRefresh })
-
-  let touchSelection = false
-  function onRowClick(event: MouseEvent) {
-    const row = closestFrom(event.target, '.dsh-claude-turn-nav-row')
-    if (!open || row === null || rowItems === null) return
-    const item = rowItems[Number(row.dataset.index)]
-    if (item === undefined) return
-    // Only a pointer-generated click carries a positive detail; keyboard
-    // activation must not inherit the previous touch selection it never made.
-    const fromTouch = touchSelection && event.detail > 0
-    touchSelection = false
-    jump.jumpTo(item.turn, fromTouch ? closeCard : undefined)
+  function renderPreview() {
+    const item = items[preview]
+    const button = buttons[preview]
+    if (!item || !button) return
+    prompt.textContent = item.prompt || copy('turnNavUnavailable')
+    // The host collapses line breaks in its bounded Markdown preview.
+    const excerpt = item.response.replace(/(^|\s)#{1,6}\s+/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1')
+    response.textContent = excerpt
+    historyHint.textContent = item.loaded ? '' : copy('turnNavLoad')
+    go.ariaLabel = button.ariaLabel
+    const marked = saved.has(bookmarkKey(item))
+    button.toggleAttribute('data-saved', marked)
+    save.ariaPressed = String(marked)
+    save.ariaLabel = copy(marked ? 'turnNavRemove' : 'turnNavSave')
   }
 
-  registerPopover(TURN_NAV_POPOVER, closeCard)
+  function show(index: number, reveal = false) {
+    cancelClose()
+    if (!items[index]) return
+    if (preview !== index) {
+      if (preview < 0) closeOtherPopovers(POPOVER)
+      markPreview(preview, false)
+      preview = index
+      markPreview(index, true)
+      renderPreview()
+    }
+    layout(reveal)
+  }
 
-  const offPrefs = subscribePrefs(() => {
-    // A page-scale change moves the height the rail's max-height resolves from; measure it in the next read.
-    railMaxHeight = -1
-    if (hostRail !== null) scheduleRefresh()
+  function confirm(index: number) {
+    const item = items[index]
+    if (!item || conversationSessionId(findConversationSession()) !== sessionId) return
+    // Paging the transcript moves different ticks under a stationary pointer.
+    waitForMove = true
+    cancelClose()
+    hidePreview()
+    jump.jumpTo(item.turn, single.isConnected ? conversationScroller() ?? undefined : undefined)
+  }
+
+  go.addEventListener('click', () => confirm(preview))
+  save.addEventListener('click', () => {
+    if (!items[preview]) return
+    const key = bookmarkKey(items[preview])
+    if (!saved.delete(key)) saved.add(key)
+    renderPreview()
   })
 
-  /**
-   * Both pass and scroll-refresh read the native position before skin writes.
-   * The resolved height is measured only when a layout change cleared it; a
-   * scroll cannot move it, and reading it every frame forced that layout (D40).
-   */
-  function readNavigation(): NavigationReading | null {
-    const session = findConversationSession()
-    const sessionId = conversationSessionId(session)
-    const found = host.findRail()
-    if (session === null || sessionId === null || found === null) return null
-    const scroller = hostRail === found ? null : found.closest<HTMLElement>(CONVERSATION_SCROLL_SELECTOR)
-    const geometry = scroller === null ? null : {
-      viewport: scroller.clientHeight,
-      composer: findComposerSeat(scroller)?.offsetHeight ?? 0,
+  function indexOf(target: EventTarget | null) {
+    return target instanceof HTMLButtonElement && target.parentNode === rail ? Number(target.dataset.index) : -1
+  }
+
+  rail.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') event.preventDefault()
+  })
+  rail.addEventListener('pointerover', event => {
+    if (!waitForMove && event.pointerType !== 'touch') show(indexOf(event.target))
+  })
+  rail.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch') return
+    waitForMove = false
+    const index = indexOf(event.target)
+    if (index !== preview) show(index)
+  })
+  rail.addEventListener('scroll', () => layout(), { passive: true })
+  rail.addEventListener('focusin', event => {
+    if (event.target instanceof Element && event.target.matches(':focus-visible')) show(indexOf(event.target), true)
+  })
+  rail.addEventListener('click', event => {
+    const index = indexOf(event.target)
+    if (event.pointerType === 'touch' && preview !== index) show(index)
+    else confirm(index)
+  })
+
+  function focusMark(index: number) {
+    tabStop(index)
+    buttons[index].focus({ preventScroll: true })
+    show(index, true)
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.altKey) {
+      jump.onKey(event)
+      if (event.defaultPrevented) closeCard()
+      return
     }
-    const items = host.turnItems(sessionId)
-    const current = host.readCurrent(found, items, currentReading)
-    const own = mounted === null ? null : mounted.rail
-    let maxHeight = railMaxHeight
-    if (maxHeight < 0 && own !== null && own.isConnected && hostRail === found && own.parentElement === found.parentElement) {
-      const limit = Number.parseFloat(getComputedStyle(own).maxHeight)
-      maxHeight = Number.isFinite(limit) ? limit : Infinity
-    }
-    return { session, sessionId, found, slot: found.parentElement, items, current, ownRail: own, maxHeight, geometry }
-  }
-
-  function matchesNavigation(reading: NavigationReading) {
-    return reading.found.isConnected && findConversationSession() === reading.session
-      && conversationSessionId(reading.session) === reading.sessionId && host.findRail() === reading.found
-      && reading.found.parentElement === reading.slot && host.turnItems(reading.sessionId) === reading.items
-      && host.matchesCurrent(reading.current)
-  }
-
-  function measure() {
-    passReading = readNavigation()
-  }
-
-  ui.turnNav = {
-    measure,
-    sync() {
-      const measured = passReading
-      passReading = null
-      const found = host.findRail()
-      const sessionId = conversationSessionId(findConversationSession())
-      const chat = host.chatText()
-      if (found === null || sessionId === null || chat === null) {
-        unmountRail()
-      } else if (!mountRail(found, measured?.found === found && measured.sessionId === sessionId ? measured.geometry : null)) {
-        // A replacement found during the write phase needs its own read.
-        railMaxHeight = -1
-        scheduleRefresh()
-      } else {
-        const items = host.turnItems(sessionId)
-        const ready = measured !== null && measured.found === found && measured.items === items && matchesNavigation(measured)
-        const redrawn = drawnItems !== items
-        drawMarks(items)
-        if (ready) applyReading(measured, redrawn)
-        else {
-          railMaxHeight = -1
-          scheduleRefresh()
-        }
-        if (open && redrawn) {
-          renderRows(list!, items, chat)
-          scheduleRefresh()
-        }
+    // The next native tab stop can be an offscreen action in the oldest message.
+    if (event.key === 'Tab' && owns(event.target)) {
+      const session = findConversationSession()
+      const input = session && findComposerInput(session)
+      if (input && input.getClientRects().length) {
+        input.focus({ preventScroll: true })
+        if (document.activeElement === input) event.preventDefault()
       }
-      jump.stampLanding()
-    },
-    owns(target: Node) {
-      return (card !== null && card.contains(target)) || (mounted !== null && mounted.rail.contains(target))
-    },
-    close() {
+      return
+    }
+    if (event.target === save && event.key === 'ArrowLeft' && preview >= 0) {
+      event.preventDefault()
+      focusMark(preview)
+      return
+    }
+    const index = indexOf(event.target)
+    if (index < 0) return
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      focusSave = true
+      show(index, true)
+      return
+    }
+    let next: number
+    switch (event.key) {
+      case 'Home': next = 0; break
+      case 'End': next = items.length - 1; break
+      case 'ArrowUp': next = Math.max(0, index - 1); break
+      case 'ArrowDown': next = Math.min(items.length - 1, index + 1); break
+      default: return
+    }
+    event.preventDefault()
+    focusMark(next)
+  }
+
+  function draw(next: TurnItem[], chat: NonNullable<ReturnType<typeof host.chatText>>) {
+    // Reply chunks can replace the navigation snapshot without changing a single button.
+    if (!copyChanged && next.length === items.length && next.every((item, i) => {
+      const old = items[i]
+      return item.id === old.id && item.turn === old.turn && item.prompt === old.prompt && item.loaded === old.loaded
+    })) {
+      const changed = preview >= 0 && items[preview].response !== next[preview].response
+      items = next
+      if (changed) renderPreview()
+      return
+    }
+    const previous = items[preview]
+    markPreview(preview, false)
+    const focused = items[indexOf(document.activeElement)]
+    const old = new Map(items.map((item, index) => [item.id, buttons[index]]))
+    items = next
+    rail.ariaLabel = chat('chat.turnNavigation.label')
+    buttons = items.map((item, index) => {
+      const button = old.get(item.id) ?? buildElement('button', 'dsh-claude-turn-rail-mark')
+      button.type = 'button'
+      button.dataset.index = String(index)
+      button.tabIndex = -1
+      button.ariaLabel = `${chat('chat.turnNavigation.jump', { turn: item.turn })}: ${item.prompt || copy('turnNavUnavailable')}`
+      button.toggleAttribute('data-saved', saved.has(bookmarkKey(item)))
+      button.toggleAttribute('data-unloaded', !item.loaded)
+      button.removeAttribute('aria-current')
+      if (rail.children[index] !== button) rail.insertBefore(button, rail.children[index] ?? null)
+      return button
+    })
+    while (rail.children.length > items.length) rail.lastElementChild!.remove()
+    current = -1
+    if (previous) {
+      preview = items.findIndex(item => item.id === previous.id)
+      if (preview < 0) closeCard()
+      else {
+        markPreview(preview, true)
+        renderPreview()
+      }
+    }
+    if (focused) tabStop(items.findIndex(item => item.id === focused.id))
+    copyChanged = false
+  }
+
+  function read() {
+    const session = findConversationSession()
+    const id = conversationSessionId(session)
+    const scroller = conversationScroller()
+    if (!session || !id || !scroller) return null
+    const native = host.findRail()
+    const next = host.turnItems(id)
+    if (!next.length) return null
+    const column = native ? null : conversationColumn()
+    // ui-chat omits its native rail below two turns.
+    const root = column?.parentElement?.parentElement
+    const parent = native?.parentElement ?? (next.length === 1 && column?.querySelector(USER_ROW_SELECTOR) ? root?.parentElement : null)
+    if (!parent) return null
+    const state = native ? host.readCurrent(native, next, reading) : null
+    const index = tailGap(scroller) <= 1 ? next.length - 1 : state?.index ?? 0
+    return { id, native, parent, next, state, index }
+  }
+
+  function unmount() {
+    jump.reset()
+    unsubscribe?.()
+    unsubscribe = undefined
+    rail.remove()
+    card.remove()
+    single.remove()
+    closeCard()
+    cancelLayout?.()
+    cancelLayout = undefined
+    slot.release()
+    replaced.release()
+    items = []
+    buttons = []
+    rail.replaceChildren()
+    sessionId = ''
+    waitForMove = false
+    reading = null
+    current = -1
+  }
+
+  function sync(result: ReturnType<typeof read>) {
+    const chat = host.chatText()
+    if (!result || !chat) {
+      if (sessionId) unmount()
+      return
+    }
+    const { id, native, parent, next, state, index } = result
+    if (!parent.isConnected || conversationSessionId(findConversationSession()) !== id || host.findRail() !== native
+      || (state && !host.matchesCurrent(state))) {
+      scheduleRefresh()
+      return
+    }
+    if (id !== sessionId || native !== replaced.current()) {
+      unmount()
+      sessionId = id
+      const offChat = findChatTarget(ctx, id)?.subscribe(scheduleRefresh)
+      const offOutline = hostSessions(ctx)?.binding(id)?.session?.projections?.faceOf('turnOutline')?.subscribe(scheduleRefresh)
+      unsubscribe = () => { offChat?.(); offOutline?.() }
+    }
+    replaced.mark(native)
+    if (!native && single.parentElement !== parent) parent.prepend(single)
+    const frame = native ? parent : single
+    slot.mark(frame)
+    if (rail.parentElement !== frame) frame.append(rail, card)
+    reading = state
+    const changed = next !== items || copyChanged
+    if (changed) draw(next, chat)
+    if (current !== index || changed) {
+      buttons[current]?.removeAttribute('aria-current')
+      current = index
+      buttons[current]?.setAttribute('aria-current', 'location')
+      if (!rail.contains(document.activeElement) || !rail.querySelector('[tabindex="0"]')) tabStop(Math.max(0, current))
+      if (preview < 0 && !rail.contains(document.activeElement)) layout(true)
+      else if (preview >= 0) layout()
+    }
+    jump.stampLanding()
+  }
+
+  function scheduleRefresh() {
+    if (cancelFrame) return
+    let result: ReturnType<typeof read> = null
+    cancelFrame = requestFrame({
+      read() { result = read() },
+      write() { cancelFrame = undefined; sync(result) },
+    })
+  }
+
+  let measured: ReturnType<typeof read> = null
+  const offPrefs = subscribePrefs(() => { copyChanged = true; scheduleRefresh() })
+  registerPopover(POPOVER, closeCard)
+  ui.turnNav = {
+    measure() { measured = read() },
+    sync() { sync(measured); measured = null },
+    owns,
+    close(reason) {
+      if (reason === 'escape' && preview >= 0 && owns(document.activeElement)) focusMark(preview)
       closeCard()
     },
-    onKey: jump.onKey,
-    /** The shell language changed: the rows' words are rebuilt the next time they show. */
-    onCopyChange() {
-      rowItems = null
-    },
-    /**
-     * The reading position and the card's seat move with the conversation's
-     * scroll and the rail's own; a scroll elsewhere (the sidebar's list, a
-     * marquee title) moves neither.
-     */
+    onKey,
+    onCopyChange() { copyChanged = true; scheduleRefresh() },
     reposition(reason, scrolled) {
-      const rail = hostRail
-      if (rail === null) return
       if (reason === 'scroll') {
-        if (!scrolled.some(target => movesReading(rail, target))) return
-      } else {
-        // A resize or composer change can move the height the stylesheet resolves; the next read measures it.
-        railMaxHeight = -1
-      }
+        const scroller = conversationScroller()
+        if (!scrolled.some(target => target === scroller || (target instanceof Node && replaced.current()?.contains(target)))) return
+      } else layout(preview < 0)
       scheduleRefresh()
     },
   }
-
   return () => {
-    stopped = true
     offPrefs()
+    cancelFrame?.()
+    unmount()
     host.stop()
-    if (cancelPointerFrame !== null) cancelPointerFrame()
-    cancelPointerFrame = null
-    if (cancelRefreshFrame !== null) cancelRefreshFrame()
-    cancelRefreshFrame = null
-    unmountRail()
-    mounted = null
-    jump.stop()
-    if (card !== null) card.remove()
-    card = null
-    list = null
-    rowItems = null
-    unregisterPopover(TURN_NAV_POPOVER)
+    unregisterPopover(POPOVER)
     delete ui.turnNav
   }
 }

@@ -12,6 +12,146 @@
   font: var(--dsw-font-s-14);
 }
 .settings > h2 { margin: 0; font: 600 22px/1.4 var(--dsw-font-family); }
+
+/* Only the shell with a live navigation extension receives the wider layout. */
+/* Keep all four grid area names in this module, including below the host's
+   768px horizontal-rail breakpoint. */
+html body [data-settings-navigation='grouped'][role='presentation'] {
+  background: transparent;
+  --settings-rule: 1px solid var(--dsw-alias-settings-card-stroke);
+}
+[data-settings-navigation='grouped'] > [data-settings-mask] { backdrop-filter: none; }
+html body [data-settings-navigation='grouped'] > [data-shortcut-modal='settings'][role='dialog'] {
+  width: min(1024px, calc(100vw - 48px));
+  height: min(780px, calc(100dvh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px))));
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'title header' 'nav options';
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-base);
+}
+html body [data-settings-navigation] > [data-shortcut-modal] > :is([data-settings-title], [data-settings-header]) {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  height: auto;
+  padding: 6px 14px 6px 18px;
+  box-sizing: border-box;
+  border-bottom: var(--settings-rule);
+  font-weight: 600;
+}
+[data-settings-navigation] > [data-shortcut-modal] > [data-settings-title] { grid-area: title; }
+[data-settings-navigation] > [data-shortcut-modal] > [data-settings-header] { grid-area: header; }
+html body [data-settings-navigation] > [data-shortcut-modal][role='dialog'] > nav {
+  grid-area: nav;
+  padding: 16px 14px 0;
+  border-inline-end: var(--settings-rule);
+}
+html body [data-settings-navigation] > [data-shortcut-modal] > [data-settings-options] {
+  grid-area: options;
+  padding: 18px 22px 24px;
+  overscroll-behavior: contain;
+}
+[data-settings-options='grouped'] .settings > h2 { display: none; }
+[data-settings-browser] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  height: 100%;
+  font: var(--dsw-font-s-14);
+  color: var(--dsw-alias-label-primary);
+}
+[data-settings-browser] > select { display: none; }
+[data-settings-find], [data-settings-browser] > select {
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  flex: none;
+  border: 0;
+  padding: 0 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+  font: inherit;
+  color: inherit;
+}
+[data-settings-find] { display: flex; gap: var(--olumi-gap-inline); }
+[data-settings-find] input {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  outline: none;
+  font: inherit;
+}
+[data-settings-find] input::-webkit-search-cancel-button { display: none; }
+[data-settings-browser] button, [data-settings-link] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+[data-settings-find] button { width: 24px; min-height: 24px; justify-content: center; font-size: 18px; padding: 0; }
+[data-settings-list] { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
+[data-settings-list] button > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+[data-settings-list] svg { width: 17px; height: 17px; flex: none; }
+[data-settings-list] button:hover, [data-settings-link]:hover { background: var(--dsw-alias-interactive-bg-hover); }
+[data-settings-list] button[aria-current] { background: var(--dsw-specific-sidebar-nav-item-active); font-weight: 600; }
+[data-settings-browser] button:focus-visible, [data-settings-link]:focus-visible, [data-settings-find]:focus-within {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: -2px;
+}
+[data-settings-label] {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  padding: 14px 0 6px;
+  margin: 10px 10px 0;
+  border-top: var(--settings-rule);
+}
+[data-group-end]::after { content: ''; display: block; margin: 12px 10px; border-top: var(--settings-rule); }
+[data-settings-resident] {
+  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-00);
+  padding-block: 10px;
+  min-height: 53px;
+  box-sizing: border-box;
+}
+[data-settings-resident] [data-settings-reset]:disabled { display: none; }
+@media (hover: hover) {
+  [data-settings-resident] [data-settings-reset] { opacity: 0; }
+  [data-settings-resident]:is(:hover, :focus-within) [data-settings-reset] { opacity: 1; }
+}
+@media (max-width: 900px) {
+  html body [data-settings-navigation='grouped'] > [data-shortcut-modal='settings'][role='dialog'] { grid-template-columns: 188px minmax(0, 1fr); }
+  html body [data-settings-navigation] > [data-shortcut-modal] > [data-settings-options] { padding-inline: 18px; }
+}
+@media (max-width: 660px) {
+  html body [data-settings-navigation='grouped'] > [data-shortcut-modal='settings'][role='dialog'] {
+    width: calc(100vw - 16px);
+    max-width: none;
+    height: calc(100dvh - 2 * max(8px, var(--dsh-frame-overlay-top, 8px)));
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: 'title header' 'nav nav' 'options options';
+  }
+  html body [data-settings-navigation] > [data-shortcut-modal][role='dialog'] > nav { padding: 10px 12px; border: 0; border-bottom: var(--settings-rule); }
+  html body [data-settings-navigation] > [data-shortcut-modal] > [data-settings-options] { padding: 14px 16px 20px; }
+  [data-settings-browser] { flex-direction: row; gap: var(--olumi-gap-inline); }
+  [data-settings-find] { flex: 1; min-height: 36px; }
+  [data-settings-list] { display: none; }
+  [data-settings-browser] > select { display: block; max-width: 42%; field-sizing: content; }
+}
 .group { gap: var(--olumi-gap-inline); }
 .group > h3 { margin: 0; font: var(--dsw-font-base-strong-16); }
 .fields {

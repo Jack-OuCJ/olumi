@@ -11,10 +11,13 @@ import type { CatalogProvider } from '../../shared/model-catalog'
 import { copy } from './copy'
 
 type QuickProvidersWrite = (next: string[]) => void
+type QuickProvidersOptions = { selected: readonly string[]; last?: boolean }
 
 /** The quick-provider picker's handle: the settings row opens and closes the card through it. */
 export interface QuickProvidersHandle extends FeatureHandle {
-  toggle(trigger: HTMLElement, write: QuickProvidersWrite): void
+  toggle(trigger: HTMLElement, write: QuickProvidersWrite, options?: QuickProvidersOptions): void
+  /** A null selection detaches this trigger without dismissing a newer trigger's menu. */
+  update(trigger: HTMLElement, selected: readonly string[] | null): void
   isOpen(): boolean
 }
 
@@ -24,10 +27,8 @@ export interface QuickProvidersHandle extends FeatureHandle {
  *
  * It is the permission popover's design in multi-select form: the shared
  * popover card and rows (shared/popover.css), with the accent check marking
- * the chosen providers. It is a
- * settings control rather than a takeover, so it opens on click only —
- * hovering a settings row should not unfold a menu — and it stays open while
- * rows are toggled.
+ * the chosen providers. It opens on click or keyboard activation and stays
+ * open while rows are toggled.
  *
  * The card is appended to <body> rather than rendered inside the settings row:
  * a dialog clips and may transform its own subtree, so a `position: fixed`
@@ -39,6 +40,8 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   let anchor: HTMLElement | null = null
   let onWrite: QuickProvidersWrite | null = null
   let providers: CatalogProvider[] = []
+  let selected: readonly string[] = []
+  let buttons: HTMLButtonElement[] = []
   let unsubscribe: (() => void) | null = null
 
   function close() {
@@ -48,6 +51,8 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     cardBody = null
     anchor = null
     onWrite = null
+    selected = []
+    buttons = []
     document.removeEventListener('pointerdown', onOutsidePointerDown, true)
     document.removeEventListener('keydown', onKeyDown, true)
     if (unsubscribe !== null) {
@@ -65,13 +70,38 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') close()
+    if (!card || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.key !== 'Escape' && !card.contains(e.target as Node) && e.target !== anchor) return
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault()
+      e.stopPropagation()
+      const trigger = anchor
+      close()
+      trigger?.focus({ preventScroll: true })
+      return
+    }
+    const index = buttons.findIndex(button => button === e.target)
+    if (e.key === 'Enter' || e.key === ' ') {
+      if (index < 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) buttons[index].click()
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!buttons.length) return
+    const next = e.key === 'ArrowDown' ? index + 1 : index <= 0 ? buttons.length - 1 : index - 1
+    buttons[next % buttons.length].focus()
   }
 
   /** One provider: its name, how many models it offers, and a check when chosen. */
   function buildRow(provider: CatalogProvider, chosen: boolean, stale: boolean) {
     const built = buildPopoverItem({ role: 'menuitemcheckbox', badge: true, check: true })
     const row = built.row
+    row.tabIndex = -1
+    row.value = provider.id
     if (stale) row.classList.add('dsh-claude-popover-item-stale')
     row.setAttribute('aria-checked', chosen ? 'true' : 'false')
     built.text.textContent = modelGroupName(provider.id, provider.name)
@@ -80,11 +110,14 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     built.check!.innerHTML = chosen ? POPOVER_CHECK_SVG : ''
     row.addEventListener('click', e => {
       e.stopPropagation()
-      const next = readPrefs().quickProviders.slice()
+      if (!cardBody?.contains(row) || !onWrite) return
+      const next = selected.slice()
       const at = next.indexOf(provider.id)
       if (at === -1) next.push(provider.id)
       else next.splice(at, 1)
-      if (typeof onWrite === 'function') onWrite(next)
+      // Another press may arrive before React publishes the new page candidate.
+      selected = next
+      onWrite(next)
       renderBody()
     })
     return row
@@ -92,56 +125,68 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
 
   function renderBody() {
     if (cardBody === null) return
-    while (cardBody.firstChild) cardBody.removeChild(cardBody.firstChild)
-    if (providers.length === 0) {
-      cardBody.appendChild(buildElement('div', 'dsh-claude-popover-status', copy('quickLoading')))
-      return
-    }
-    const chosen = readPrefs().quickProviders
+    const focused = buttons.find(button => button === document.activeElement)
+    const refocus = !!focused || document.activeElement === card
+    buttons = []
     // The official route is not a choice here: the preferences drop a stored
     // id for it, and its models reach the first level as recently used rows.
     // A provider that vanished from the catalog still appears, marked removed,
     // so it can be unchecked out of the stored list instead of lingering invisibly.
-    const known: Record<string, boolean> = {}
-    for (let i = 0; i < providers.length; i++) {
-      if (providers[i].id === MODEL_OFFICIAL_GROUP) continue
-      known[providers[i].id] = true
-      cardBody.appendChild(buildRow(providers[i], chosen.includes(providers[i].id), false))
+    const known = new Set<string>([MODEL_OFFICIAL_GROUP])
+    for (const provider of providers) {
+      if (known.has(provider.id)) continue
+      known.add(provider.id)
+      buttons.push(buildRow(provider, selected.includes(provider.id), false))
     }
-    for (let s = 0; s < chosen.length; s++) {
-      if (chosen[s] === MODEL_OFFICIAL_GROUP || known[chosen[s]]) continue
-      cardBody.appendChild(buildRow({ id: chosen[s], name: chosen[s], count: 0 }, true, true))
+    if (providers.length) {
+      for (const id of selected) {
+        if (!known.has(id)) buttons.push(buildRow({ id, name: id, count: 0 }, true, true))
+      }
+      cardBody.replaceChildren(...buttons)
+    } else {
+      cardBody.replaceChildren(buildElement('div', 'dsh-claude-popover-status', copy('quickLoading')))
+    }
+    if (refocus) {
+      const target = buttons.find(button => button.value === focused?.value) ?? buttons[0] ?? card
+      target?.focus({ preventScroll: true })
     }
   }
 
-  function open(trigger: HTMLElement, write: QuickProvidersWrite) {
+  function open(trigger: HTMLElement, write: QuickProvidersWrite, options?: QuickProvidersOptions) {
     closeOtherPopovers('quickProviders')
     anchor = trigger
-    anchor.setAttribute('aria-expanded', 'true')
     onWrite = write
+    // Two-argument callers outside the page have no draft to supply.
+    selected = options?.selected ?? readPrefs().quickProviders
     providers = typeof ui.model?.providers === 'function' ? ui.model.providers() : []
+    const opened = buildElement('div', 'dsh-claude-popover-card dsh-claude-quick-popover')
+    card = opened
+    card.tabIndex = -1
+    card.setAttribute('aria-label', copy('quickTitle'))
+    setMenuPopoverOpen(card, true, trigger)
+    cardBody = buildElement('div', 'dsh-claude-popover-body')
+    card.appendChild(cardBody)
     // The catalog arrives after the card is up, and the picker's own switch
     // takes the handle away and installs a fresh one, so the follow is taken
     // per opening rather than once at install.
     if (typeof ui.model?.onProviders === 'function') {
       unsubscribe = ui.model.onProviders(list => {
+        if (card !== opened) return
         providers = list
         renderBody()
       })
     }
-    card = buildElement('div', 'dsh-claude-popover-card dsh-claude-quick-popover')
-    setMenuPopoverOpen(card, true)
-    cardBody = buildElement('div', 'dsh-claude-popover-body')
-    card.appendChild(cardBody)
     renderBody()
     document.body.appendChild(card)
     positionAnchoredPopover(trigger, card, { side: 'above', gap: 6, important: true })
     document.addEventListener('pointerdown', onOutsidePointerDown, true)
     document.addEventListener('keydown', onKeyDown, true)
+    const target = buttons[options?.last ? buttons.length - 1 : 0] ?? card
+    target.focus({ preventScroll: true })
   }
 
-  function toggle(trigger: HTMLElement, write: QuickProvidersWrite) {
-    if (card === null) open(trigger, write)
+  function toggle(trigger: HTMLElement, write: QuickProvidersWrite, options?: QuickProvidersOptions) {
+    if (card === null) open(trigger, write, options)
     else close()
   }
 
@@ -149,6 +194,13 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
 
   const handle: QuickProvidersHandle = {
     toggle,
+    update(trigger, next) {
+      if (anchor !== trigger) return
+      if (next === null) return close()
+      if (next.length === selected.length && next.every((id, index) => id === selected[index])) return
+      selected = next
+      renderBody()
+    },
     /**
      * The card closes on composer focus (and when the settings page tears it
      * down, which calls this with no reason). Esc and an outside press are

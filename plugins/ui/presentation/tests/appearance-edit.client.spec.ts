@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { adoptSettingsForm, clearPrefsAttributes, disposePrefsBinding, loadPrefs, readPrefs } from '../packages/client/src/core/prefs.ts'
 import { closeTypefacePopover, toggleTypefacePopover } from '../packages/client/src/features/settings/typeface-popover.ts'
 import { ClaudeStyleSettingsSection } from '../packages/client/src/features/settings/settings.ts'
+import { install as quickProviders } from '../packages/client/src/features/settings/quick-providers.ts'
 import { PaletteEditor } from '../packages/client/src/features/settings/palette-editor.ts'
 import { closePaletteManager, openPaletteManager } from '../packages/client/src/features/settings/palette-manager.ts'
 
@@ -14,7 +15,8 @@ vi.mock('../packages/client/src/shared/motion.ts', () => ({ motionMs: () => 0 })
 vi.mock('../packages/client/src/shared/segment-group.ts', () => ({ ClaudeStyleSegmentGroup: 'div', useSlidingPill() {} }))
 vi.mock('../packages/client/src/features/settings/settings-controls.ts', () => ({
   createSettingsControls: () => ({ segment: () => null }),
-  tabRows: (_tab: unknown, view: { username: React.InputHTMLAttributes<HTMLInputElement> }) => createElement('input', view.username),
+  tabRows: (_tab: unknown, view: { username: React.InputHTMLAttributes<HTMLInputElement>; feedback?(id: string): React.ReactNode }) =>
+    [createElement('input', { key: 'username', ...view.username }), view.feedback?.('username')],
 }))
 vi.mock('../packages/client/src/features/settings/settings-tab-general.ts', () => ({
   createSettingsGeneralTab: () => ({ id: 'general', label: () => 'General' }),
@@ -113,6 +115,21 @@ it('does not add a font or close the picker while choosing an IME candidate', as
   expect(mutate).toHaveBeenCalledOnce()
 })
 
+it('handles Escape in the provider menu before search or the settings layer', () => {
+  const ui: Parameters<typeof quickProviders>[1] = { retire: vi.fn() }
+  const dispose = quickProviders({ get() {}, effect() {} }, ui)
+  try {
+    ui.quickProviders!.toggle(anchor, vi.fn())
+    expect(key(document, 'Escape', true).defaultPrevented).toBe(false)
+    expect(ui.quickProviders!.isOpen()).toBe(true)
+    expect(key(document, 'Escape').defaultPrevented).toBe(true)
+    expect(ui.quickProviders!.isOpen()).toBe(false)
+    expect(document.activeElement).toBe(anchor)
+  } finally {
+    dispose()
+  }
+})
+
 it('keeps username focus and saves only after composition finishes', async () => {
   const host = document.createElement('div')
   document.body.append(host)
@@ -128,6 +145,29 @@ it('keeps username focus and saves only after composition finishes', async () =>
     type(input, '张三')
     await act(async () => { key(input, 'Enter') })
     expect(mutate).toHaveBeenCalledOnce()
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+  }
+})
+
+it('retains a rejected username and retries the same candidate in place', async () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  try {
+    await act(async () => { root.render(createElement(ClaudeStyleSettingsSection, {})) })
+    const input = host.querySelector('input')!
+    input.focus()
+    mutate.mockResolvedValueOnce(false)
+    type(input, 'Ada')
+    await act(async () => { key(input, 'Enter') })
+    expect(input.value).toBe('Ada')
+    const retry = host.querySelector<HTMLButtonElement>('[role="alert"] button')
+    expect(retry).toBeTruthy()
+    await act(async () => { retry!.click() })
+    expect(mutate).toHaveBeenCalledTimes(2)
+    expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0])
+    expect(host.querySelector('[role="alert"]')).toBeNull()
   } finally {
     act(() => root.unmount())
     host.remove()

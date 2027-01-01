@@ -6,12 +6,8 @@
 body[data-dsh-claude-style] .dsh-claude-typeface-cards {
   align-self: stretch;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 8px;
-}
-
-body[data-dsh-claude-style][data-dsh-claude-page-under-600] .dsh-claude-typeface-cards {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
 }
 
 /* Shell border, radius, background, hover and open accent ring come from settings-cards.css. */
@@ -43,7 +39,7 @@ body[data-dsh-claude-style] .dsh-claude-typeface-sample {
   flex-direction: column;
   justify-content: center;
   gap: 6px;
-  height: 88px;
+  min-height: 88px;
   padding: 12px 14px;
   box-sizing: border-box;
   overflow: hidden;
@@ -186,12 +182,13 @@ body[data-dsh-claude-style] .dsh-claude-typeface-icon-btn:disabled {
 body[data-dsh-claude-style] .dsh-claude-typeface-popover {
   position: fixed;
   width: 296px;
-  max-width: calc(100vw - 16px);
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   font-family: var(--dsw-font-family);
   transform-origin: top left;
 }
@@ -349,7 +346,7 @@ body[data-dsh-claude-style] .dsh-claude-typeface-search-input::placeholder {
 
 body[data-dsh-claude-style] .dsh-claude-typeface-dropdown {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 64px;
   display: flex;
   flex-direction: column;
   gap: 2px;

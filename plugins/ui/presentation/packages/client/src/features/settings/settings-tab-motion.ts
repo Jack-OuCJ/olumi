@@ -58,35 +58,16 @@ export function createSettingsMotionTab(): SettingsTab {
       { value: AUTO_POPOVER_ALL, label: copy('autoPopoverAll') },
     ]
     return [
-      {
-        rank: 5,
-        node: view.controls.row(
-          'motion',
-          copy('motionTitle'),
-          null,
-          view.controls.segment(motionOptions, prefs.motion, value => { write({ motion: value }) }),
-        ),
-      },
-      {
-        rank: 40,
-        node: view.controls.row(
-          'ongoingIndicator',
-          copy('ongoingTitle'),
-          null,
-          ongoingPicker(prefs, write),
-          { block: true, aside: view.aside('ongoingIndicator') },
-        ),
-      },
-      {
-        rank: 60,
-        node: view.controls.row(
-          'autoPopover',
-          copy('autoPopoverTitle'),
-          null,
-          view.controls.segment(autoPopoverOptions, prefs.autoPopover, value => { write({ autoPopover: value }) }),
-        ),
-      },
+      view.controls.item(5, 'motion', copy('motionTitle'), null,
+        view.controls.segment(motionOptions, prefs.motion, value => { write({ motion: value }) })),
+      view.controls.item(40, 'ongoingIndicator', copy('ongoingTitle'), null,
+        ongoingPicker(prefs, write), { block: true, aside: view.aside('ongoingIndicator') }),
+      view.controls.item(60, 'autoPopover', copy('autoPopoverTitle'), null,
+        view.controls.segment(autoPopoverOptions, prefs.autoPopover, value => { write({ autoPopover: value }) })),
     ]
   }
-  return { id: 'motion', label: () => copy('tabMotion'), rows }
+  return {
+    id: 'motion', label: () => copy('tabMotion'),
+    groups: () => [{ id: 'motion', label: () => copy('groupMotion'), rows }],
+  }
 }

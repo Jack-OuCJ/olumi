@@ -7,6 +7,7 @@ import { controls } from '../packages/client/src/features/mascot/mascot.settings
 import { createAccountRows } from '../packages/client/src/features/account/rows.ts'
 import { installBrandSlots } from '../packages/client/src/features/brand/brand-slots.ts'
 import settings from '../packages/client/src/features/settings/settings.copy.json'
+import { createNavigation } from '../packages/client/src/features/settings/settings-navigation.ts'
 
 vi.mock('../packages/client/src/shared/identity.ts', () => ({
   resolveDisplayName: () => 'Alex',
@@ -73,7 +74,33 @@ it('can choose both characters without artwork and offers preview even while the
   }
 })
 
-it('keeps the six embedded tabs and sidebar mark without another page title or third-party branding', () => {
+it('exposes six categories in one navigation list and keeps a single selection as the host changes', () => {
+  const ids = ['general', 'appearance', 'conversation', 'composer', 'sidebar', 'motion'] as const
+  const labels = [settings.tabGeneral, settings.tabAppearance, settings.tabConversation, settings.tabComposer, settings.tabSidebar, settings.tabMotion]
+  const Navigation = createNavigation(ids.map((id, i) => ({ id, label: () => labels[i].en })))
+  const rows = [{ id: 'general', label: 'General settings' }, { id: 'olumi-ui', label: 'Interface' }, { id: 'models', label: 'Models' }]
+  const select = vi.fn()
+  const search = vi.fn()
+  const props = { active: 'olumi-ui', rows, select, search, query: '', bindSearch: vi.fn(), icon: () => null, clear: vi.fn(), unavailable: vi.fn() }
+  const result = render(createElement(Navigation, props))
+  onTestFinished(() => result.unmount())
+  const page = within(result.container)
+  expect(page.queryByRole('tablist')).toBeNull()
+  expect(page.getAllByRole('button').map(button => button.textContent)).toEqual(['General settings', ...labels.map(label => label.en), 'Models'])
+  for (const [index, category] of ids.entries()) {
+    fireEvent.click(page.getByRole('button', { name: labels[index].en }))
+    expect(select).toHaveBeenLastCalledWith('olumi-ui', category)
+    result.rerender(createElement(Navigation, { ...props, category, rows: [{ id: 'late', label: 'Late' }, ...rows] }))
+    expect(page.getAllByRole('button', { current: true }).map(button => button.textContent)).toEqual([labels[index].en])
+  }
+  const input = page.getByRole('searchbox')
+  fireEvent.change(input, { target: { value: '字号' } })
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(search).toHaveBeenCalledWith('字号')
+  expect(select).toHaveBeenCalledTimes(6)
+})
+
+it('keeps the six labels and sidebar mark without another page title or third-party branding', () => {
   expect(settings).not.toHaveProperty('title')
   expect([settings.tabGeneral, settings.tabAppearance, settings.tabConversation, settings.tabComposer,
     settings.tabSidebar, settings.tabMotion].map(label => label.zh)).toEqual(['通用', '外观', '对话', '输入', '侧栏', '动效'])

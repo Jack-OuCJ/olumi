@@ -62,78 +62,47 @@ export function createSettingsGeneralTab(): SettingsTab {
     const controls = view.controls
     const username = view.username
     return [
-      {
-        rank: 10,
-        node: controls.row(
-          'brand',
-          copy('brandTitle'),
-          copy('brandDesc'),
-          themePicker(prefs, write),
-          { block: true },
-        ),
-      },
-      {
-        rank: 20,
-        node: controls.row(
-          'username',
-          copy('usernameTitle'),
-          copy('usernameDesc'),
-          React.createElement('input', {
-            type: 'text',
-            className: 'dsh-claude-settings-input',
-            'aria-label': copy('usernameTitle'),
-            value: username.value,
-            maxLength: USERNAME_MAX,
-            placeholder: copy('usernamePlaceholder'),
-            spellCheck: false,
-            autoComplete: 'off',
-            onChange: username.onChange,
-            onCompositionStart: username.onCompositionStart,
-            onCompositionEnd: username.onCompositionEnd,
-            onBlur: username.onBlur,
-            onKeyDown: username.onKeyDown,
-          }),
-        ),
-      },
-      {
-        rank: 30,
-        node: controls.row(
-          'pageZoom',
-          copy('pageZoomTitle'),
-          null,
-          React.createElement(PercentControl, {
-            percent: pageZoomPercent(prefs.pageZoom),
-            min: PAGE_ZOOM_MIN,
-            max: PAGE_ZOOM_MAX,
-            defaultPercent: Number(PAGE_ZOOM_DEFAULT),
-            fieldLabel: copy('pageZoomPercentLabel'),
-            trackLabel: copy('pageZoomTrackLabel'),
-            resetLabel: copy('pageZoomReset'),
-            onPick: percent => { write({ pageZoom: String(percent) }) },
-            onReset: () => { write({ pageZoom: PAGE_ZOOM_DEFAULT }) },
-          }),
-          { experimental: true },
-        ),
-      },
-      {
-        rank: 35,
-        node: controls.row(
-          'interfaceFontSize',
-          copy('interfaceFontSizeTitle'),
-          copy('interfaceFontSizeDesc'),
-          React.createElement(PercentControl, {
-            percent: interfaceFontSizePercent(prefs.interfaceFontSize),
-            min: INTERFACE_FONT_SIZE_MIN,
-            max: INTERFACE_FONT_SIZE_MAX,
-            defaultPercent: Number(INTERFACE_FONT_SIZE_DEFAULT),
-            fieldLabel: copy('interfaceFontSizePercentLabel'),
-            trackLabel: copy('interfaceFontSizeTrackLabel'),
-            resetLabel: copy('interfaceFontSizeReset'),
-            onPick: percent => { write({ interfaceFontSize: String(percent) }) },
-            onReset: () => { write({ interfaceFontSize: INTERFACE_FONT_SIZE_DEFAULT }) },
-          }),
-        ),
-      },
+      controls.item(10, 'brand', copy('brandTitle'), copy('brandDesc'), themePicker(prefs, write), { block: true }),
+      controls.item(20, 'username', copy('usernameTitle'), copy('usernameDesc'),
+        React.createElement('input', {
+          type: 'text',
+          className: 'dsh-claude-settings-input',
+          'aria-label': copy('usernameTitle'),
+          value: username.value,
+          maxLength: USERNAME_MAX,
+          placeholder: copy('usernamePlaceholder'),
+          spellCheck: false,
+          autoComplete: 'off',
+          onChange: username.onChange,
+          onCompositionStart: username.onCompositionStart,
+          onCompositionEnd: username.onCompositionEnd,
+          onBlur: username.onBlur,
+          onKeyDown: username.onKeyDown,
+        })),
+      controls.item(30, 'pageZoom', copy('pageZoomTitle'), null,
+        React.createElement(PercentControl, {
+          percent: pageZoomPercent(prefs.pageZoom),
+          min: PAGE_ZOOM_MIN,
+          max: PAGE_ZOOM_MAX,
+          defaultPercent: Number(PAGE_ZOOM_DEFAULT),
+          fieldLabel: copy('pageZoomPercentLabel'),
+          trackLabel: copy('pageZoomTrackLabel'),
+          resetLabel: copy('pageZoomReset'),
+          onPick: percent => { write({ pageZoom: String(percent) }) },
+          onReset: () => { write({ pageZoom: PAGE_ZOOM_DEFAULT }) },
+        }), { experimental: true }),
+      controls.item(35, 'interfaceFontSize', copy('interfaceFontSizeTitle'), copy('interfaceFontSizeDesc'),
+        React.createElement(PercentControl, {
+          percent: interfaceFontSizePercent(prefs.interfaceFontSize),
+          min: INTERFACE_FONT_SIZE_MIN,
+          max: INTERFACE_FONT_SIZE_MAX,
+          defaultPercent: Number(INTERFACE_FONT_SIZE_DEFAULT),
+          fieldLabel: copy('interfaceFontSizePercentLabel'),
+          trackLabel: copy('interfaceFontSizeTrackLabel'),
+          resetLabel: copy('interfaceFontSizeReset'),
+          onPick: percent => { write({ interfaceFontSize: String(percent) }) },
+          onReset: () => { write({ interfaceFontSize: INTERFACE_FONT_SIZE_DEFAULT }) },
+        })),
     ]
   }
   return {
@@ -143,9 +112,14 @@ export function createSettingsGeneralTab(): SettingsTab {
       { id: 'general', label: () => copy('groupBasics'), rows },
       {
         id: 'font-sizes', label: () => copy('fontSizes'),
-        rows: ({ prefs, controls }) => FONT_AREAS.map((area, rank) => ({
-          rank, node: React.createElement(FontSizeRow, { key: area, area, prefs, row: controls.row }),
-        })),
+        rows: ({ prefs, controls, write, pending }) => FONT_AREAS.map((area, rank) => {
+          const pref = `${area}FontSize` as const
+          const title = copy(pref)
+          return {
+            rank, pref, labels: [title, copy('fontSizeLabel', { area: title })],
+            node: React.createElement(FontSizeRow, { key: pref, area, prefs, row: controls.row, write, busy: !!pending?.(pref) }),
+          }
+        }),
       },
       { id: 'billing', label: () => copy('groupBilling') },
     ],

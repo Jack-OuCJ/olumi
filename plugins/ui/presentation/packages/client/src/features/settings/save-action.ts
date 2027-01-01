@@ -44,10 +44,8 @@ export function useSaveAction(onPending?: (pending: boolean) => void, editedReco
 
   // Only the latest complete draft waits behind an edit. Do not hand the form
   // another full record until it has published any recovery read for this one.
-  async function run(action: Action, edit: boolean | 'scalar' = false, repeating = false) {
-    // Independent scalar commits belong to the host's serial queue immediately.
-    // Leaving the tab cancels their UI callbacks, not a committed gesture.
-    if (pending.current && edit !== 'scalar') {
+  async function run(action: Action, edit = false, repeating = false) {
+    if (pending.current) {
       if (edit) queued.current = action
       return
     }

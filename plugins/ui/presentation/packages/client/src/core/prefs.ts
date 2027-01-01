@@ -21,6 +21,7 @@ const RECORD_FIELDS = new Set<PrefKey>(APPEARANCE_RECORD_KEYS)
 /** Do not issue a usage request before the Host confirms that statistics are enabled. */
 export let prefs = clampPrefs({ homeStats: false })
 const prefsListeners: ((prefs: Prefs) => void)[] = []
+const writeListeners: ((patch: Partial<Prefs>) => void)[] = []
 /** Whether the preferences on hand came from the form: until then they are the table's defaults. */
 let readFromForm = false
 let themeEnabled = true
@@ -86,6 +87,15 @@ export function subscribePrefs(listener: (prefs: Prefs) => void) {
   return () => {
     const index = prefsListeners.indexOf(listener)
     if (index !== -1) prefsListeners.splice(index, 1)
+  }
+}
+
+/** Observe a new gesture before the form can echo its value through an older request. */
+export function subscribePrefWrites(listener: (patch: Partial<Prefs>) => void) {
+  writeListeners.push(listener)
+  return () => {
+    const index = writeListeners.indexOf(listener)
+    if (index !== -1) writeListeners.splice(index, 1)
   }
 }
 
@@ -314,6 +324,7 @@ export const prefsRevision = binding.revision
 
 /** Save one gesture as a single Host mutation, including palette and font changes. */
 export async function savePrefs(patch: Partial<Prefs>, transportFailed?: () => void): Promise<Prefs | null> {
+  notifyAll(writeListeners, patch)
   const pending = binding.save(nativePatch(preferenceWritePatch(patch)), transportFailed)
   // Apply held choices before the reader returns to the draft or transcript.
   if (patch.composerMarkdown !== undefined || patch.chatStyle !== undefined || patch.chatDiagrams !== undefined) loadPrefs()

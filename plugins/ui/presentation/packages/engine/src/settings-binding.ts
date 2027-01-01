@@ -15,11 +15,16 @@ export function createSettingsBinding(options: SettingsBindingOptions) {
   let lifetime = 0
   // Keep a newer gesture visible while an earlier mutation is still settling.
   const held = new Map<string, { value: unknown, owner: symbol }>()
+  const confirmed = new Map<string, { value: unknown, snapshot: ReturnType<HostConfigForm['getSnapshot']> }>()
 
   function read() {
     const snapshot = form?.getSnapshot()
     if (snapshot?.status !== 'ready' || !snapshot.value || typeof snapshot.value !== 'object') return
     const value: Record<string, unknown> = { ...snapshot.value }
+    for (const [key, entry] of confirmed) {
+      if (entry.snapshot !== snapshot) confirmed.delete(key)
+      else value[key] = entry.value
+    }
     for (const [key, entry] of held) value[key] = entry.value
     options.adoptForm(value)
   }
@@ -30,6 +35,7 @@ export function createSettingsBinding(options: SettingsBindingOptions) {
     unsubscribe = undefined
     form = undefined
     held.clear()
+    confirmed.clear()
   }
 
   function adopt(ctx: HostContext) {
@@ -54,10 +60,11 @@ export function createSettingsBinding(options: SettingsBindingOptions) {
       return { op: 'set' as const, path: [key], value }
     })
     if (ops.length === 0) return true
+    let accepted = false
     try {
       // Whole-record edits must not borrow a newer revision if a recovery
       // read completes between copying the operations and executing them.
-      const accepted = Object.hasOwn(patch, 'paletteSchemeOverrides') && snapshot.revision !== undefined
+      accepted = Object.hasOwn(patch, 'paletteSchemeOverrides') && snapshot.revision !== undefined
         ? await bound.mutate(ops, snapshot.revision)
         : await bound.mutate(ops)
       return accepted && lifetime === generation
@@ -67,6 +74,12 @@ export function createSettingsBinding(options: SettingsBindingOptions) {
       return false
     } finally {
       if (lifetime === generation) {
+        // Only the last request in a burst publishes the new Host mirror.
+        // Retain the last acceptance underneath newer gestures, including
+        // a subsequent transport failure that never refreshes the mirror.
+        if (accepted && bound.getSnapshot() === snapshot) {
+          for (const [key, value] of Object.entries(patch)) confirmed.set(key, { value, snapshot })
+        }
         for (const [key, entry] of held) if (entry.owner === owner) held.delete(key)
         read()
       }

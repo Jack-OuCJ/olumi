@@ -1,0 +1,306 @@
+diff --git a/packages/client/ui-settings/src/client/contract/slots.ts b/packages/client/ui-settings/src/client/contract/slots.ts
+index 40c3f10ae07e46938609bed3ce80e38fb7efc22b..be924272023dc2b1d4663ce39c4c8256ee1cc693 100644
+--- a/packages/client/ui-settings/src/client/contract/slots.ts
++++ b/packages/client/ui-settings/src/client/contract/slots.ts
+@@ -23,6 +23,13 @@
+   }
+ 
+   interface SlotMap {
++    /** Optional grouped navigation. Without a registration, the shell renders its own list. */
++    'settings.navigation': { kind: 'single'; scope: 'root'; owner: SettingsNavigation & {
++      active: string | undefined
++      icon(id: string): import('react').ReactNode
++      bindSearch(section: string, input: HTMLInputElement | null): void
++      search(query: string): void
++    } }
+     /** Optional sidebar account launcher; opens the shell-owned settings panel. */
+     'settings.launcher': { kind: 'single'; scope: 'root'; owner: SettingsLauncherOwnerProps }
+     /**
+@@ -138,11 +145,9 @@
+ }
+ 
+ /** Caller props of the `settings.section.view` Factory. */
+-export interface SettingsSectionViewProps {
++export interface SettingsSectionViewProps extends SettingsSectionOwnerProps {
+   /** The `settings.section` entry id to render. */
+   id: string
+-  /** The rendering surface's leave action. */
+-  close: () => void
+ }
+ 
+ /** Owner share of the trigger content seat: the sidebar column state. */
+@@ -165,8 +170,20 @@
+  * onboarding coordinator's `openSection`/`complete` precedent, inverted.
+  */
+ export interface SettingsSectionOwnerProps {
++  /** Present only for sections opened by grouped navigation in the settings panel. */
++  navigation?: SettingsNavigation
+   /** Leave the page: close the settings panel, or on the Plugins page return to the view the page was opened from. */
+   close: () => void
++}
++
++/** Only public labels and navigation actions cross into a searchable section. */
++interface SettingsNavigation {
++  rows: readonly { id: string; label: string }[]
++  category: string | undefined
++  query: string
++  select(id: string, category?: string): void
++  clear(): void
++  unavailable(): void
+ }
+ 
+ /** Icon presentation supplied by the settings navigation row. */
+diff --git a/packages/client/ui-settings-general/src/client/SettingsSectionView.tsx b/packages/client/ui-settings-general/src/client/SettingsSectionView.tsx
+index 8828debfcd8c4d6501d1066afcc7ede531e0729e..92d886181ef18d66d6d5a56d784df7b75ba89fec 100644
+--- a/packages/client/ui-settings-general/src/client/SettingsSectionView.tsx
++++ b/packages/client/ui-settings-general/src/client/SettingsSectionView.tsx
+@@ -9,6 +9,6 @@
+  * @param props - the caller's entry id and leave action, plus the declared child render share.
+  * @returns the entry, or nothing when no entry has that id.
+  */
+-export function SettingsSectionView({ id, close, renderSlot }: FactoryComponentPropsOf<'settings.section.view'>): ReactNode {
+-  return renderSlot('settings.section', { close }, { only: id })
++export function SettingsSectionView({ id, close, navigation, renderSlot }: FactoryComponentPropsOf<'settings.section.view'>): ReactNode {
++  return renderSlot('settings.section', navigation ? { close, navigation } : { close }, { only: id })
+ }
+diff --git a/packages/client/ui-settings-general/src/client/shell-contract.ts b/packages/client/ui-settings-general/src/client/shell-contract.ts
+index af4fe3eabb9a6a2464db76951fbdda0fbf8e08e0..f03ca5b99a2a1f068fb817c4bd818ae24144a83e 100644
+--- a/packages/client/ui-settings-general/src/client/shell-contract.ts
++++ b/packages/client/ui-settings-general/src/client/shell-contract.ts
+@@ -70,6 +70,7 @@
+     | 'settings.notice'
+     | 'settings.trigger'
+     | 'settings.header'
++    | 'settings.navigation'
+     | 'settings.action'
+     | 'settings.close'
+     | 'settings.section.icon'
+diff --git a/packages/client/ui-settings-general/src/client/index.ts b/packages/client/ui-settings-general/src/client/index.ts
+index 94f7854aa7714e18c375a39ad6fc7e1c54790710..d619004ef2872e540c1bf1f800555f353f19cd97 100644
+--- a/packages/client/ui-settings-general/src/client/index.ts
++++ b/packages/client/ui-settings-general/src/client/index.ts
+@@ -70,10 +70,10 @@
+     /** Cross-plugin navigation into the Settings dialog; present while the dialog's host has access. */
+     settingsNavigation: {
+       /**
+-       * Open the Settings dialog on a section. An unknown section opens the dialog on its default section.
++       * Open Settings on its default section when no target is supplied or the section is unknown.
+        * @param target - Section to show.
+        */
+-      open(target: SettingsTarget): void
++      open(target?: SettingsTarget): void
+     }
+   }
+ }
+@@ -291,7 +291,10 @@
+       })
+ 
+       const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+-        open: (target: SettingsTarget) => { shellInstance.actions.openSection(target.section) },
++        open: (target?: SettingsTarget) => {
++          if (target) shellInstance.actions.openSection(target.section)
++          else shellInstance.actions.open()
++        },
+       })
+       const disposeSlot = ctx.slots.register({
+         name: 'sidebar.settings',
+@@ -302,6 +305,7 @@
+           'settings.notice': { kind: 'single', scope: 'root' },
+           'settings.trigger': { kind: 'single', scope: 'root' },
+           'settings.header': { kind: 'single', scope: 'root' },
++          'settings.navigation': { kind: 'single', scope: 'root' },
+           'settings.action': { kind: 'list', scope: 'root' },
+           'settings.close': { kind: 'single', scope: 'root' },
+           'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
+diff --git a/packages/client/ui-settings-general/tests/shell.client.spec.ts b/packages/client/ui-settings-general/tests/shell.client.spec.ts
+index c4b96b94f0a12af24e9e0e90cdf1a3780541cca2..3b3963e3de6e4c96b8cf67081c5abae9e75c79e0 100644
+--- a/packages/client/ui-settings-general/tests/shell.client.spec.ts
++++ b/packages/client/ui-settings-general/tests/shell.client.spec.ts
+@@ -32,6 +32,7 @@
+   'settings.notice': { kind: 'single', scope: 'root' },
+   'settings.trigger': { kind: 'single', scope: 'root' },
+   'settings.header': { kind: 'single', scope: 'root' },
++  'settings.navigation': { kind: 'single', scope: 'root' },
+   'settings.action': { kind: 'list', scope: 'root' },
+   'settings.close': { kind: 'single', scope: 'root' },
+   'settings.section': { kind: 'list', scope: 'root' },
+@@ -41,7 +42,7 @@
+ const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
+ 
+ /** Sections the signed-out web-app roster registers, in navigation order. */
+-const PRODUCT_SECTIONS: readonly string[] = ['general', 'models', 'agent-presets', 'remote-connection']
++const PRODUCT_SECTIONS: readonly string[] = ['general', 'olumi-ui', 'models', 'agent-presets', 'remote-connection']
+ /** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
+ const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
+   { id: 'welcome-notice', order: -100 },
+@@ -89,6 +90,8 @@
+   it('opens the shared settings dialog on a section through settingsNavigation and withdraws it with the shell', async ({ start }) => {
+     const c = await start()
+     const store = c.ctx.slots.entries('sidebar.settings')[0]!.store as ReturnType<typeof createSettingsShellStore>
++    c.ctx.settingsNavigation.open()
++    expect(store.create().getSnapshot()).toMatchObject({ open: true, activeId: undefined })
+     c.ctx.settingsNavigation.open({ section: 'models' })
+     expect(store.create().getSnapshot()).toMatchObject({ open: true, activeId: 'models' })
+     await c.unload(SELF)
+diff --git a/packages/client/ui-settings-general/tests/settings-root.client.spec.tsx b/packages/client/ui-settings-general/tests/settings-root.client.spec.tsx
+index e0c9c154fc99ef463615bdd0d8fa85a01b4ec6de..7afcc4a632b66dd59609c57fd73ef5c58d1d77df 100644
+--- a/packages/client/ui-settings-general/tests/settings-root.client.spec.tsx
++++ b/packages/client/ui-settings-general/tests/settings-root.client.spec.tsx
+@@ -395,6 +395,8 @@
+     expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
+     expect(screen.getByRole('button', { name: 'Models' }).getAttribute('aria-current')).toBeNull()
+     expect(screen.getByTestId('section-general')).toBeTruthy()
++    expect(screen.queryByRole('searchbox')).toBeNull()
++    expect(screen.getByRole('navigation').querySelectorAll('[aria-current]')).toHaveLength(1)
+   })
+ 
+   it('gives every section a nav glyph, distinct for the ids the shell knows', () => {
+diff --git a/packages/client/ui-settings-general/src/client/SettingsRoot.tsx b/packages/client/ui-settings-general/src/client/SettingsRoot.tsx
+index 18cd55e3decc1b6dcc3c71a2ba15118152917515..83dbecbc0a5ad674d0d5082fbc17b8fc1bcd4a7a 100644
+--- a/packages/client/ui-settings-general/src/client/SettingsRoot.tsx
++++ b/packages/client/ui-settings-general/src/client/SettingsRoot.tsx
+@@ -56,51 +56,117 @@
+   const titleId = useId()
+ 
+   const panel = useRef<HTMLDivElement>(null)
+-  useModalLayer(panel, true, onClose)
++  const options = useRef<HTMLDivElement>(null)
++  const previousScroll = useRef(0)
++  const [provider, setProvider] = useState<{ section: string; input: HTMLInputElement }>()
++  const [fallback, setFallback] = useState(false)
++  const [selection, setSelection] = useState<{ id: string; category: string | undefined }>()
++  const [filter, setFilter] = useState('')
++  const connect = useCallback((section: string, input: HTMLInputElement | null) => {
++    setProvider(input ? { section, input } : undefined)
++    if (!input) {
++      setFilter('')
++      setSelection(undefined)
++    }
++  }, [])
++  const grouped = !fallback && provider && rows.some(row => row.id === provider.section)
++  const query = grouped ? filter : ''
++  const category = selection?.id === active ? selection?.category : undefined
++  const searching = query.trim() !== ''
++  const target = searching && grouped ? provider.section : active
++  const scroll = (top: number) => { if (options.current) options.current.scrollTop = top }
++  const select = (id: string, category?: string) => {
++    setFilter('')
++    previousScroll.current = 0
++    setSelection({ id, category })
++    onSelect(id)
++    scroll(0)
++  }
++  const search = (value: string) => {
++    if (!searching && value.trim()) previousScroll.current = options.current?.scrollTop ?? 0
++    setFilter(value)
++    if (value.trim()) scroll(0)
++  }
++  useLayoutEffect(() => {
++    // Restore after the original section regains its full scroll height.
++    if (!searching) scroll(previousScroll.current)
++  }, [searching])
++  const clear = () => {
++    search('')
++    provider?.input.focus({ preventScroll: true })
++  }
++  const navigation = { rows, category, query, select, clear, unavailable: () => { setFallback(true) } }
++  // The search input takes the document selection. Restore its original
++  // direction only if the modal returned focus to the same unchanged editor.
++  useLayoutEffect(() => {
++    const doc = panel.current?.ownerDocument
++    const editor = doc?.activeElement
++    const selection = doc?.getSelection()
++    if (!doc || !(editor instanceof HTMLElement) || !editor.isContentEditable || !selection) return
++    const { anchorNode, focusNode, anchorOffset, focusOffset } = selection
++    if (!anchorNode || !focusNode || !editor.contains(anchorNode) || !editor.contains(focusNode)) return
++    const text = editor.textContent
++    return () => queueMicrotask(() => {
++      if (doc.activeElement !== editor || !editor.isConnected || editor.textContent !== text
++        || !editor.contains(anchorNode) || !editor.contains(focusNode)) return
++      const length = (node: Node) => node instanceof Text ? node.length : node.childNodes.length
++      if (anchorOffset <= length(anchorNode) && focusOffset <= length(focusNode)) {
++        selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
++      }
++    })
++  }, [])
++  useModalLayer(panel, true, query ? clear : onClose)
++  const icon = (id: string) => renderSlot('settings.section.icon', { size: 16, active: id === active }, {
++    only: id, fallback: navIcon(id),
++  })
++
++  const list = (
++    <div className={css.navList}>
++      {rows.map(row => (
++        <button
++          key={row.id}
++          type="button"
++          className={clsx(css.navCell, row.id === active && css.active)}
++          aria-current={row.id === active ? 'true' : undefined}
++          data-modal-autofocus={row.id === active ? '' : undefined}
++          onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
++          onClick={() => { onSelect(row.id) }}
++        >
++          <span className={css.navIcon} aria-hidden="true">
++            {icon(row.id)}
++          </span>
++          <span className={css.navLabel}>{row.label}</span>
++        </button>
++      ))}
++    </div>
++  )
+ 
+   // Portalled beside #root like the Modal primitive: a covering surface mounted
+   // inside the root would precede the columns' chrome in document order, so a
+   // chrome row that declares window drag after it would override its subtraction.
+   return (
+-    <div className={css.overlay} role="presentation">
+-      <div className={css.mask} aria-hidden="true" onClick={onClose} />
++    <div className={css.overlay} role="presentation" data-settings-navigation={grouped ? 'grouped' : undefined}>
++      <div data-settings-mask="" className={css.mask} aria-hidden="true" onClick={onClose} />
+       <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+         {/* The four seats stay direct children of the panel and take their
+             places from its grid: title and header share the first row, the
+             navigation and the active section the second. */}
+-        <div className={css.navTitle} id={titleId} tabIndex={-1}
++        <div data-settings-title="" className={css.navTitle} id={titleId} tabIndex={-1}
+           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
+         <nav className={css.nav}>
+-          <div className={css.navList}>
+-            {rows.map(row => (
+-              <button
+-                key={row.id}
+-                type="button"
+-                className={clsx(css.navCell, row.id === active && css.active)}
+-                aria-current={row.id === active ? 'true' : undefined}
+-                data-modal-autofocus={row.id === active ? '' : undefined}
+-                onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
+-                onClick={() => { onSelect(row.id) }}
+-              >
+-                <span className={css.navIcon} aria-hidden="true">
+-                  {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
+-                    only: row.id, fallback: navIcon(row.id),
+-                  })}
+-                </span>
+-                <span className={css.navLabel}>{row.label}</span>
+-              </button>
+-            ))}
+-          </div>
++          {fallback ? list : renderSlot('settings.navigation', { ...navigation, active, icon, bindSearch: connect, search }, { fallback: list })}
+         </nav>
+-        <div className={css.header}>
++        <div data-settings-header="" className={css.header}>
+           <div className={css.actions}>{renderSlot('settings.action', {})}</div>
+           <button type="button" className={css.close} onClick={onClose}>
+             <IconCloseOutlineRegular size={14} />
+             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
+           </button>
+         </div>
+-        <div className={css.options}>
+-          {active !== undefined && renderFactorySlot('settings.section.view', { id: active, close: onClose })}
++        <div data-settings-options={grouped && target === provider.section ? "grouped" : ""} className={css.options} ref={options}>
++          {target !== undefined && renderFactorySlot('settings.section.view', {
++            id: target, close: onClose, ...(grouped && target === provider.section && { navigation }),
++          })}
+         </div>
+       </div>
+     </div>

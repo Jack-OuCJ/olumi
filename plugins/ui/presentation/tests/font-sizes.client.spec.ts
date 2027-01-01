@@ -3,11 +3,21 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { adoptPrefs, adoptSettingsForm, clearPrefsAttributes, disposePrefsBinding, readPrefs } from '../packages/client/src/core/prefs.ts'
-import { FontSizeRow } from '../packages/client/src/features/settings/settings-font-sizes.ts'
+import { ClaudeStyleSettingsSection } from '../packages/client/src/features/settings/settings.ts'
 import { nativePatch, presentationPrefs } from '../packages/contracts/src/prefs.ts'
 
 vi.mock('../packages/client/src/shared/visual-owner.ts', () => ({ pageOwner: () => null }))
 vi.mock('../packages/engine/src/skin.ts', () => ({ skin: () => ({ stamp: 'data-dsh-claude-style' }) }))
+vi.mock('virtual:dsh-claude-style/settings-controls', () => ({ ROW_CONTROLS: {} }))
+vi.mock('virtual:dsh-claude-style/generated', () => ({ PALETTE_CARDS: [] }))
+vi.mock('../packages/client/src/shared/motion.ts', () => ({ motionMs: () => 0 }))
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({ Tag: 'span' }))
+
+function sizeResult(query: string) {
+  return createElement(ClaudeStyleSettingsSection, {
+    navigation: { rows: [], select: vi.fn(), unavailable: vi.fn(), clear: vi.fn(), query },
+  })
+}
 
 afterEach(() => {
   clearPrefsAttributes()
@@ -42,10 +52,7 @@ it.each(['150', '160'])('allows a one-step edit from inherited scale %s and rese
     return true
   } }
   adoptSettingsForm({ get: () => ({ get: () => form }), effect() {} })
-  const render = () => act(() => root.render(createElement(FontSizeRow, {
-    area: 'sidebar', prefs: readPrefs(),
-    row: (_k, _label, sample, control) => createElement('div', null, sample, control),
-  })))
+  const render = () => act(() => root.render(sizeResult('Sidebar size')))
   try {
     render()
     const slider = rootNode.querySelector('input')!
@@ -75,10 +82,7 @@ it('retains the last committed size when the tab closes during a slow write', as
     },
   }
   adoptSettingsForm({ get: () => ({ get: () => form }), effect() {} })
-  const render = () => act(() => root.render(createElement(FontSizeRow, {
-    area: 'composer', prefs: readPrefs(),
-    row: (_key, _label, sample, control) => createElement('div', null, sample, control),
-  })))
+  const render = () => act(() => root.render(sizeResult('Message input size')))
   try {
     render()
     const slider = host.querySelector('input')!
@@ -105,14 +109,9 @@ it('previews input, keeps a failed candidate for retry, then restores 16px', asy
   }).mockResolvedValueOnce(false)
   const form = { getSnapshot: () => ({ status: 'ready', value }), mutate }
   adoptSettingsForm({ get: () => ({ get: () => form }), effect() {} })
-  const render = (composerFontSize: string) => act(() => {
-    root.render(createElement(FontSizeRow, {
-      area: 'composer', prefs: presentationPrefs({ composerFontSize }),
-      row: (_key, _label, sample, control) => createElement('div', null, sample, control),
-    }))
-  })
+  const render = () => act(() => root.render(sizeResult('Message input size')))
   try {
-    render('16')
+    render()
     const slider = host.querySelector('input')!
     expect(slider.value).toBe('16')
     act(() => {
@@ -120,7 +119,7 @@ it('previews input, keeps a failed candidate for retry, then restores 16px', asy
       slider.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(host.querySelector('output')!.textContent).toContain('19')
-    expect(host.querySelector('span')!.style.fontSize).toBe('19px')
+    expect(host.querySelector<HTMLElement>('.dsh-claude-size-sample')!.style.fontSize).toBe('19px')
     expect(mutate).not.toHaveBeenCalled()
     await act(async () => { slider.dispatchEvent(new Event('change', { bubbles: true })) })
     expect(readPrefs().composerFontSize).toBe('16')
@@ -128,7 +127,7 @@ it('previews input, keeps a failed candidate for retry, then restores 16px', asy
     const retry = host.querySelector<HTMLButtonElement>('[role=alert] button')!
     expect(retry.textContent).toBe('Retry')
     await act(async () => { retry.click() })
-    render(readPrefs().composerFontSize)
+    render()
     expect(slider.value).toBe('19')
     expect(host.querySelector('[role=alert]')).toBeNull()
     expect(mutate).toHaveBeenCalledTimes(2)

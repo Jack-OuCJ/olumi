@@ -15,7 +15,7 @@ export function resolveModelMenuShortcut(context: ShortcutContext): ReturnType<S
 
   // A replacement picker can hide the built-in button and render its own in the same slot.
   const buttons = conversation.querySelectorAll<HTMLButtonElement>(
-    '[data-slot="conversation.input.model"] button[aria-haspopup="menu"]',
+    '[data-slot="conversation.input.model"] button:is([aria-haspopup="menu"], [data-olumi-model-trigger])',
   )
   const trigger = Array.from(buttons).find(button => button.closest('[data-conversation-content]') === conversation
     && button.closest('[inert], [hidden]') === null && button.checkVisibility({ visibilityProperty: true }))

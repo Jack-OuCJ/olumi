@@ -1,8 +1,44 @@
 diff --git a/packages/compaction/compaction-basic/src/index.ts b/packages/compaction/compaction-basic/src/index.ts
-index 18d5de8673503f8450e7d26382ba1bd323c2b5d6..a7991823765ee261c84859e58cc874cd4e3252ef 100644
+index 18d5de8673503f8450e7d26382ba1bd323c2b5d6..f97a203b51bd70e82c0b2b2b7b8321a10866d83a 100644
 --- a/packages/compaction/compaction-basic/src/index.ts
 +++ b/packages/compaction/compaction-basic/src/index.ts
-@@ -302,7 +302,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+@@ -18,6 +18,8 @@ import type { CommandId } from '@deepseek-ai/dsh-commands/types'
+ // Type-only: makes the optional sibling service available to `ctx.get()`.
+ import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+ import { answeredRouteProjectionDefinition } from './answered-route.ts'
++import { SessionThresholds } from './threshold.ts'
++export type { ThresholdState, ThresholdAction, SessionPressure } from './threshold.ts'
+ import type { AnsweredRoute } from './answered-route.ts'
+ import {
+   resolveCompactSpec,
+@@ -160,6 +162,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+   private readonly pressureFailures = new WeakMap<Agent, { target: string; count: number }>()
+   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
+   private readonly answeredRoute: Promise<ProjectionHandle<AnsweredRoute>>
++  private thresholds?: SessionThresholds
+ 
+   constructor(ctx: Context, config: BasicCompactionConfig = {}) {
+     super(ctx)
+@@ -171,6 +174,9 @@ export class BasicCompactionEngine extends CompactionEngine {
+   /** Fail plugin activation when the answered-route projection cannot register. */
+   protected async [Service.init](): Promise<void> {
+     await this.answeredRoute
++    this.thresholds = new SessionThresholds(this.ctx, this.config, (agent, signal, range, options) =>
++      this.compactRange(range.start, range.end, agent, options, signal))
++    await this.thresholds.install()
+   }
+ 
+   /**
+@@ -193,7 +199,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+       { agent, signal, modelSelection },
+       next,
+     ): Promise<PreStepDecision> => {
+-      if (signal.aborted) return next()
++      if (signal.aborted || this.thresholds?.explicit(agent)) return next()
+       const switched = switchedHeader(agent.session.requestHeader(), modelSelection)
+       if (switched !== undefined) {
+         // The step's route is fixed here, and the claimed input is still
+@@ -302,7 +308,7 @@ export class BasicCompactionEngine extends CompactionEngine {
  
    /**
     * Summarize the replayed conversation region through a direct one-shot
@@ -11,7 +47,7 @@ index 18d5de8673503f8450e7d26382ba1bd323c2b5d6..a7991823765ee261c84859e58cc874cd
     * prompt, tools, and messages so the provider's KV cache is not invalidated.
     * Without a configured summary target the call goes to the route recorded
     * on the latest assistant message, then the latest request header, then the
-@@ -311,7 +311,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+@@ -311,7 +317,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     * selected for the next request, under that model's policy.
     * Override this sole hook for a template or remote summarizer.
     * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
@@ -20,6 +56,38 @@ index 18d5de8673503f8450e7d26382ba1bd323c2b5d6..a7991823765ee261c84859e58cc874cd
     * @param signal - optional cancellation forwarded to the adapter.
     * @returns safe text summary blocks and the exact auxiliary call envelope and output.
     */
+@@ -534,8 +540,10 @@ export class BasicCompactionEngine extends CompactionEngine {
+     sourceCommandId?: CommandId,
+   ): Promise<CompactionResult | null> {
+     signal.throwIfAborted()
++    const active = this.thresholds?.idleSummary(agent)
++    if (active) return active.then((result) => { signal.throwIfAborted(); return result })
+     try {
+-      return agent.runMaintenance(async (agentSignal) => {
++      const operation = agent.runMaintenance(async (agentSignal) => {
+         const operationSignal = AbortSignal.any([agentSignal, signal])
+         try {
+           operationSignal.throwIfAborted()
+@@ -559,7 +567,10 @@ export class BasicCompactionEngine extends CompactionEngine {
+               ...this.routedBudgets(agent.session),
+               ...sourceCommandId === undefined ? {} : { sourceCommandId },
+               flush: async () => {
+-                await this.ctx.sessions.flush(agent.session)
++                const acknowledged = await this.ctx.sessions.flush(agent.session)
++                if (!acknowledged && this.thresholds?.explicit(agent)) {
++                  throw new ManualCompactionError('persistence', 'No session checkpoint listener acknowledged the write')
++                }
+               },
+             },
+             operationSignal,
+@@ -576,6 +587,7 @@ export class BasicCompactionEngine extends CompactionEngine {
+           throw error
+         }
+       })
++      return this.thresholds?.manual(agent, operation) ?? operation
+     } catch (error: unknown) {
+       throw new ManualCompactionError(
+         'busy',
 diff --git a/packages/compaction/compaction-basic/src/region.ts b/packages/compaction/compaction-basic/src/region.ts
 index d5003fd5f71080c7ccadf7792a029cea399ac67f..e4092fd50082ce219bc65ca168f0c5d33ff14520 100644
 --- a/packages/compaction/compaction-basic/src/region.ts

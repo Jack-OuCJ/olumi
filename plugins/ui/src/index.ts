@@ -1,6 +1,8 @@
 /** Host configuration for the built-in olumi UI. */
 import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import { agentEvents } from '@deepseek-ai/dsh-agent'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { bindFeature } from './feature.ts'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
@@ -61,17 +63,26 @@ export function apply(ctx: Context, config: Config): void {
   const isExternal = (row: { options: { id: string; name: string } }) =>
     row.options.id === 'ui-skin-claude-style' || row.options.name === 'dsh-claude-style'
   // The bundled Cordis module exposes FiberState only as a type.
-  const busy = new Set<FiberState>([1 as FiberState.LOADING, 2 as FiberState.ACTIVE, 5 as FiberState.UNLOADING])
+  const busy = new Set<FiberState>([1, 2, 5])
   const available = () => !config.presentationPaused.get() && ![...loader?.entries() ?? []].some(row =>
     isExternal(row) && row.fiber && busy.has(row.fiber.state))
   bindFeature(ctx, {
     subscribe(update) {
       const stopConfig = ctx.on('loader/volatile-update', update)
-      const stopGraph = ctx.on('internal/status', fiber => {
+      const stopGraph = ctx.on('internal/status', (fiber) => {
         if (fiber.entry && isExternal(fiber.entry)) queueMicrotask(update)
       })
       return () => { stopGraph(); stopConfig() }
     },
-  }, available, () => ctx.plugin(scope => installServices(scope, config,
-    listener => ctx.on('loader/volatile-update', listener))))
+  }, available, () => ctx.plugin((scope) => {
+    // The preset isolates compaction. Only the owning live Agent selects its backend.
+    function eventsFor(id: string) {
+      const agent = scope.get('agents')?.get(id as SessionId)
+      return agent && agentEvents(agent.ctx, agent)
+    }
+    installServices(scope, config, listener => ctx.on('loader/volatile-update', listener), {
+      async threshold(id, action) { return eventsFor(id)?.serial('olumi/threshold', { action }) },
+      async pressure(id) { return eventsFor(id)?.serial('olumi/pressure', {}) },
+    })
+  }))
 }

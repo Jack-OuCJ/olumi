@@ -41,7 +41,9 @@
     "tests/search-presets.mjs",
     "tests/ui-assets.test.mjs",
     "tests/ui.test.mjs",
-    "tests/upgrade.test.mjs"
+    "tests/upgrade.test.mjs",
+    "tests/session-pressure.test.mjs",
+    "tests/composer-policy.test.mjs"
   ],
   "files": [
     {
@@ -4103,6 +4105,30 @@
     {
       "from": "plugins/search/tsconfig.json",
       "to": "packages/fs/olumi-search/tsconfig.json"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/client/src/features/context-stats/context-popover.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/client/src/features/context-stats/context-popover.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/packages/host/src/session-panel-details.ts",
+      "to": "packages/client/olumi-ui/presentation/packages/host/src/session-panel-details.ts"
+    },
+    {
+      "from": "plugins/models/src/client/EffortControl.tsx",
+      "to": "packages/client/olumi-models/src/client/EffortControl.tsx"
+    },
+    {
+      "from": "modules/compaction/threshold.ts",
+      "to": "packages/compaction/compaction-basic/src/threshold.ts"
+    },
+    {
+      "from": "tests/regression/packages/compaction/compaction-basic/tests/threshold.spec.ts",
+      "to": "packages/compaction/compaction-basic/tests/threshold.spec.ts"
+    },
+    {
+      "from": "plugins/ui/presentation/tests/context-popover.client.spec.ts",
+      "to": "packages/client/olumi-ui/presentation/tests/context-popover.client.spec.ts"
     }
   ],
   "patches": [
@@ -4373,6 +4399,41 @@
       "dependsOn": [
         "sessions",
         "inference"
+      ]
+    },
+    {
+      "id": "threshold",
+      "patch": "engine/patches/threshold.patch",
+      "purpose": "会话日志持久化压缩策略；计量排除延迟工具时保留原请求头对应的实际用量",
+      "test": "compaction-basic threshold",
+      "retire": "原生支持会话压缩门限",
+      "files": 2,
+      "dependsOn": [
+        "inference",
+        "sessions"
+      ]
+    },
+    {
+      "id": "model-picker",
+      "patch": "engine/patches/model-picker.patch",
+      "purpose": "在原选模位置提供可替换的设置入口",
+      "test": "olumi-models model-speed",
+      "retire": "原生选模支持聚合设置",
+      "files": 1,
+      "dependsOn": [
+        "models"
+      ]
+    },
+    {
+      "id": "draft",
+      "patch": "engine/patches/draft.patch",
+      "purpose": "Esc 停止、权限与发送防重、附件预览故障和仅图消息",
+      "test": "composer / attachment",
+      "retire": "原生输入框支持上述行为",
+      "files": 8,
+      "dependsOn": [
+        "ui-composer",
+        "file-preview"
       ]
     }
   ]

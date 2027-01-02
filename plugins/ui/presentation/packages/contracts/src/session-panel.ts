@@ -7,6 +7,7 @@
  */
 
 import type { HostContextPressureProjection } from './services.ts'
+import type { ThresholdState } from './compaction.ts'
 
 /** The context window's occupancy and its composition. */
 export interface PanelContext {
@@ -14,10 +15,31 @@ export interface PanelContext {
   used: number
   /** The route's context window. */
   window: number
-  /** The composition by source, priced from the content the host sends; the parts hold the window's split. */
+  /** Unrounded estimates normalized to used tokens. Omitted kinds are unknown, not zero. */
   parts: readonly PanelContextPart[]
+  /** True when the reading includes estimates; older hosts did not state this. */
+  estimated?: boolean
+  /** Route identity for this reading, omitted on legacy hosts. */
+  provider?: string
+  model?: string
+  /** Groups explain the parts; they never add to used. Absent means unknown; [] means empty. */
+  details?: {
+    mcp?: readonly PanelContextDetail[]
+    memory?: readonly PanelContextDetail[]
+    skills?: readonly PanelContextDetail[]
+    deferred?: readonly PanelContextDetail[]
+  }
   /** Where automatic compaction fires, or absent while the host states no policy (D100). */
   compaction?: PanelCompaction
+}
+
+/** Public metadata only. Memory names are relative; deferred definitions have no token charge. */
+export interface PanelContextDetail {
+  name: string
+  source?: string
+  description?: string
+  kind: PanelContextKind
+  tokens?: number
 }
 
 /** The point automatic compaction runs at, as the host's own policy states it (D100). */
@@ -30,7 +52,7 @@ export interface PanelCompaction {
  * The source a context part is attributed to (D113, D104). The fold publishes these granular
  * kinds; the legend merges `tools`, `mcp` and `skills` into one capability row whose label
  * names whichever of the three are present. `conversation` is the user's and assistant's text
- * bodies; `reasoning` is the assistant's reasoning residual; `attachment` is files and pictures
+ * bodies; `reasoning` is measurable reasoning only; `attachment` is files and pictures
  * extracted from any message; `injection` is instruction files and other attributed context.
  */
 export type PanelContextKind =
@@ -53,6 +75,7 @@ export interface PanelContextPart {
 /** The host token meter's aggregate projections: the occupancy the parts divide. */
 export interface PanelContextProjections {
   contextPressure?: HostContextPressureProjection
+  modelSelection?: { next?: { provider: string; model: string } | null }
 }
 
 /** One file the session produced or presented. */
@@ -71,6 +94,8 @@ export interface PanelOutput {
 
 /** What the skin's context and outputs sections show about one session. */
 export interface SessionPanelValue {
+  /** Absent for a detached session or unavailable backend. */
+  policy?: ThresholdState
   /** The session's working directory, or the reader's home when the session recorded none; outputs resolve and open against it. */
   directory: string | null
   context: PanelContext | null

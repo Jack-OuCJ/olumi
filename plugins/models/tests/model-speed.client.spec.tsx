@@ -14,6 +14,7 @@ import { dictionaries } from '../src/client/locales.ts'
 async function renderSpeedPicker(options: {
   child?: 'continuable' | 'one-shot' | 'unknown'
   locked?: boolean
+  failedLoads?: number
   beforeSelect?: () => Promise<{ ok: false; error: { code: string; message: string } } | undefined>
 } = {}) {
   const runtime = await SlotTestRuntime.create()
@@ -24,26 +25,35 @@ async function renderSpeedPicker(options: {
   runtime.slots.installLocale(locale)
   runtime.ctx.provide('commandUi', { register: () => () => {} } as never)
   const route = { provider: 'openai-codex', model: 'gpt-6.2-sol' }
-  const catalog: ModelCatalog = {
+  const reasoning = { defaultEffort: 'high', efforts: [
+    { id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' },
+  ] }
+  let catalog: ModelCatalog = {
     default: route,
-    routableProviders: [route.provider],
+    routableProviders: [route.provider, 'other'],
     groups: [{
       id: route.provider,
       name: 'OpenAI Codex',
       models: [
-        { id: route.model, name: 'GPT-6.2 Sol', speeds: ['standard', 'fast', 'ultrafast'] },
+        { id: route.model, name: 'GPT-6.2 Sol', speeds: ['standard', 'fast', 'ultrafast'], reasoning },
         { id: 'fast-only', name: 'Fast-only model', speeds: ['standard', 'fast'] },
         { id: 'no-speed', name: 'No-speed model' },
       ],
+    }, {
+      id: 'other', name: 'Other channel', models: [{
+        id: route.model, name: 'GPT-6.2 Sol', speeds: ['standard', 'fast'],
+        reasoning: { efforts: reasoning.efforts.slice(0, 2), defaultEffort: 'low' },
+      }],
     }],
     failures: [],
   }
   let selectionSpeed: ModelSelection['speed'] = options.child === undefined ? undefined : 'fast'
-  const writeSelection = async ({ sessionId, provider, model, speed }: SessionSelectModelRequest) => {
+  const writes: SessionSelectModelRequest[] = []
+  const writeSelection = async ({ sessionId, provider, model, speed, reasoningEffort, switchSpeed }: SessionSelectModelRequest) => {
     const rejected = await options.beforeSelect?.()
     if (rejected !== undefined) return rejected
-    const selected = { provider, model }
-    selectionSpeed = speed ?? selectionSpeed
+    const selected = { provider, model, ...reasoningEffort === undefined ? {} : { reasoningEffort } }
+    selectionSpeed = speed ?? switchSpeed ?? selectionSpeed
     const projection = { lastUsed: null, next: selected, ...selectionSpeed === undefined ? {} : { speed: selectionSpeed } }
     await runtime.sessions.setProjection(sessionId, 'modelSelection', projection)
     return { ok: true, value: { selected: { ...selected, ...speed === undefined ? {} : { speed } } } }
@@ -51,11 +61,17 @@ async function renderSpeedPicker(options: {
   let selectionWrite: ReturnType<typeof writeSelection> | undefined
   const childSelections: SubagentSelectModelRequest[] = []
   const selectModel = (request: SessionSelectModelRequest) => {
+    writes.push(request)
     selectionWrite = writeSelection(request)
     return selectionWrite
   }
+  let catalogRequests = 0
   runtime.remote.provideNamespaces({
-    models: { catalog: () => Promise.resolve({ ok: true, value: catalog }) },
+    models: { catalog: async () => {
+      catalogRequests++
+      if (catalogRequests > (options.failedLoads ?? 0)) return { ok: true, value: catalog }
+      return { ok: false, error: { code: 'gateway/internal', message: 'catalog offline' } }
+    } },
     session: { selectModel },
     subagents: {
       selectModelByUser: (request: SubagentSelectModelRequest) => {
@@ -82,13 +98,24 @@ async function renderSpeedPicker(options: {
   const plugin = await runtime.mount(models)
   const left = runtime.renderSlot('conversation.input.left', {}, { session }).view
   const right = runtime.renderSlot('conversation.input.right', {}, { session }).view
-  runtime.renderSlot('conversation.input.model', { locked: options.locked ?? false }, { session })
+  const seat = runtime.renderSlot('conversation.input.model', { locked: options.locked ?? false }, { session })
   async function clickSelection(row: HTMLElement): Promise<void> {
     fireEvent.click(row)
     await selectionWrite
     await runtime.flush()
   }
-  return { left, right, clickSelection, childSelections, runtime, plugin, locale }
+  return { left, right, clickSelection, childSelections, writes, runtime, plugin, locale, seat,
+    requests: () => catalogRequests,
+    withdrawHigh: async (defaultEffort: string | undefined) => {
+      catalog = { ...catalog, groups: catalog.groups.map(group => ({
+        ...group, models: group.models.map(model => model.reasoning === reasoning
+          ? { ...model, reasoning: { efforts: reasoning.efforts.slice(0, 2), ...defaultEffort === undefined ? {} : { defaultEffort } } }
+          : model),
+      })) }
+      runtime.remote.emit('llm/models-updated', [route.provider])
+      await runtime.flush()
+    },
+    settle: async () => { await selectionWrite; await runtime.flush() } }
 }
 
 async function renderSelectablePicker(options?: Parameters<typeof renderSpeedPicker>[0]) {
@@ -97,44 +124,206 @@ async function renderSelectablePicker(options?: Parameters<typeof renderSpeedPic
   return { ...view, trigger }
 }
 
+it('keeps a single model dialog across provider search, independent pins, and selection', async () => {
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => {} })
+  onTestFinished(() => {
+    if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original)
+    else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    localStorage.clear()
+  })
+  const { trigger, writes, clickSelection, plugin, runtime } = await renderSelectablePicker()
+  const open = (button: HTMLElement) => {
+    fireEvent.click(button)
+    const panel = screen.getByRole('dialog', { name: 'Model and reasoning effort' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Select model: GPT-6.2 Sol' }))
+    return panel
+  }
+  const panel = open(trigger)
+  const results = within(panel)
+  fireEvent.click(results.getByRole('button', { name: 'Pin GPT-6.2 Sol, OpenAI Codex' }))
+  fireEvent.click(results.getByRole('button', { name: 'Pin GPT-6.2 Sol, Other channel' }))
+  expect(results.getAllByRole('button', { name: /^Unpin/ })[0]).toBe(document.activeElement)
+  expect(document.activeElement?.getAttribute('aria-label')).toContain('Other channel')
+  fireEvent.click(results.getByRole('button', { name: 'Unpin GPT-6.2 Sol, OpenAI Codex' }))
+  expect(writes).toEqual([])
+  await plugin.dispose()
+  await runtime.mount(models)
+  const again = open(await screen.findByRole('button', { name: /Select model, current GPT-6.2 Sol/ }))
+  expect(within(again).getByRole('button', { name: 'Unpin GPT-6.2 Sol, Other channel' })).toBeDefined()
+  fireEvent.change(within(again).getByRole('searchbox'), { target: { value: 'Other' } })
+  expect(within(again).queryByRole('button', { name: /OpenAI Codex/ })).toBeNull()
+  await clickSelection(within(again).getByRole('button', { name: 'GPT-6.2 Sol, Other channel' }))
+  expect(writes).toMatchObject([{ provider: 'other', model: 'gpt-6.2-sol', reasoningEffort: 'medium' }])
+  expect(screen.getByRole('dialog')).toBe(again)
+  expect(within(again).getByText('Medium')).toBeDefined()
+})
+
+it('explicitly carries Standard even when the Session has no saved speed', async () => {
+  const { trigger, writes, clickSelection } = await renderSelectablePicker()
+  fireEvent.click(trigger)
+  fireEvent.click(screen.getByRole('button', { name: /^Select model:/ }))
+  await clickSelection(screen.getByRole('button', { name: 'GPT-6.2 Sol, Other channel' }))
+  expect(writes).toMatchObject([{ provider: 'other', switchSpeed: 'standard', reasoningEffort: 'medium' }])
+})
+
+it.each(['medium', undefined])('repairs a withdrawn effort on the same route with catalog default %s', async (defaultEffort) => {
+  const { trigger, writes, clickSelection, settle, withdrawHigh } = await renderSelectablePicker()
+  fireEvent.click(trigger)
+  const slider = screen.getByRole('slider')
+  fireEvent.keyDown(slider, { key: 'Home' })
+  await settle()
+  fireEvent.keyDown(slider, { key: 'End' })
+  await settle()
+  expect(writes.at(-1)?.reasoningEffort).toBe('high')
+  await withdrawHigh(defaultEffort)
+  expect(screen.getByRole('alert').textContent).toContain('reasoning effort')
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium')
+  fireEvent.click(screen.getByRole('button', { name: /^Current: Standard/ }))
+  expect(writes).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: /^Select model:/ }))
+  await clickSelection(screen.getByRole('button', { name: 'GPT-6.2 Sol, OpenAI Codex' }))
+  expect(writes.slice(2)).toEqual([{
+    sessionId: 'codex-speed', provider: 'openai-codex', model: 'gpt-6.2-sol', reasoningEffort: 'medium',
+  }])
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(trigger.textContent).toContain('Medium')
+})
+
+it('keeps the withdrawn effort warning on the trigger through dismissal and a refused repair', async () => {
+  const refusal = { ok: false, error: { code: 'gateway/internal', message: 'repair refused' } } as const
+  const pending = Promise.withResolvers<typeof refusal>()
+  let rejectRepair = false
+  const { trigger, writes, clickSelection, settle, withdrawHigh, locale, runtime } = await renderSelectablePicker({
+    beforeSelect: () => rejectRepair ? pending.promise : Promise.resolve(undefined),
+  })
+  fireEvent.click(trigger)
+  const slider = screen.getByRole('slider')
+  fireEvent.keyDown(slider, { key: 'Home' })
+  await settle()
+  fireEvent.keyDown(slider, { key: 'End' })
+  await settle()
+  await withdrawHigh('medium')
+  const expectUnconfirmed = () => {
+    expect(trigger.textContent).toContain('Reselect')
+    expect(trigger.textContent).not.toContain('Medium')
+    expect(trigger.getAttribute('aria-label')).toContain('The saved reasoning effort is no longer available')
+    expect(trigger.getAttribute('aria-label')).not.toContain('Medium')
+  }
+  expectUnconfirmed()
+  fireEvent.keyDown(screen.getByRole('slider'), { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expectUnconfirmed()
+  locale.setLocale('zh')
+  await runtime.flush()
+  expect(trigger.textContent).toContain('需重选')
+  expect(trigger.getAttribute('aria-label')).toContain('模型已不再支持原推理等级')
+  locale.setLocale('en')
+  await runtime.flush()
+  fireEvent.click(trigger)
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium')
+  expect(writes).toHaveLength(2)
+  rejectRepair = true
+  fireEvent.click(screen.getByRole('button', { name: /^Select model:/ }))
+  const row = screen.getByRole('button', { name: 'GPT-6.2 Sol, OpenAI Codex' })
+  fireEvent.click(row)
+  expectUnconfirmed()
+  pending.resolve(refusal)
+  await settle()
+  expect(screen.getByText(/repair refused/)).toBeDefined()
+  expectUnconfirmed()
+  fireEvent.pointerDown(document.body)
+  expectUnconfirmed()
+  fireEvent.click(trigger)
+  expectUnconfirmed()
+  expect(writes).toHaveLength(3)
+  rejectRepair = false
+  fireEvent.click(screen.getByRole('button', { name: /^Select model:/ }))
+  await clickSelection(screen.getByRole('button', { name: 'GPT-6.2 Sol, OpenAI Codex' }))
+  expect(trigger.textContent).toContain('Medium')
+  expect(trigger.textContent).not.toContain('Reselect')
+  expect(trigger.getAttribute('aria-label')).toContain('reasoning effort Medium')
+})
+
+it('cycles the advertised speeds without moving the effort, then carries the nearest tier', async () => {
+  const { trigger, writes, clickSelection } = await renderSelectablePicker()
+  fireEvent.click(trigger)
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('High')
+  for (const current of ['Standard', 'Fast', 'Ultrafast', 'Standard', 'Fast']) {
+    await clickSelection(screen.getByRole('button', { name: new RegExp(`^Current: ${current}`) }))
+  }
+  expect(writes.map(item => item.speed)).toEqual(['fast', 'ultrafast', 'standard', 'fast', 'ultrafast'])
+  fireEvent.click(screen.getByRole('button', { name: 'Select model: GPT-6.2 Sol' }))
+  await clickSelection(screen.getByRole('button', { name: 'GPT-6.2 Sol, Other channel' }))
+  expect(writes.at(-1)).toMatchObject({ switchSpeed: 'fast', reasoningEffort: 'medium' })
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('Medium')
+})
+
+it('previews a drag without saving, rolls it back on Escape and commits once on release', async () => {
+  const { trigger, writes, settle } = await renderSelectablePicker()
+  fireEvent.click(trigger)
+  const slider = screen.getByRole('slider')
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, 228, 32)
+  const captures = new Set<number>()
+  slider.setPointerCapture = (id) => { captures.add(id) }
+  slider.hasPointerCapture = id => captures.has(id)
+  slider.releasePointerCapture = (id) => { captures.delete(id) }
+  const point = (type: string, clientX: number) => fireEvent(slider, new PointerEvent(type, {
+    pointerId: 42, isPrimary: true, bubbles: true, button: 0, clientX,
+  }))
+  point('pointerdown', 110)
+  expect(slider.hasPointerCapture(42)).toBe(true)
+  expect(slider.getAttribute('aria-valuetext')).toBe('Medium')
+  point('pointermove', 14)
+  expect(slider.getAttribute('aria-valuetext')).toBe('Low')
+  expect(fireEvent.keyDown(slider, { key: 'Escape' })).toBe(false)
+  expect(slider.hasPointerCapture(42)).toBe(false)
+  expect(slider.getAttribute('aria-valuetext')).toBe('High')
+  expect(writes).toEqual([])
+  point('pointerdown', 100)
+  point('pointerup', 100)
+  point('lostpointercapture', 100)
+  await settle()
+  expect(writes).toMatchObject([{ reasoningEffort: 'medium' }])
+  expect(writes[0]).not.toHaveProperty('speed')
+})
+
 it('releases all speed slots and translations independently of the model picker and mounts once again', async () => {
   const { runtime, plugin, locale, right, trigger } = await renderSelectablePicker({ child: 'continuable' })
   const t = locale.bind('olumiModels')
-  expect(right.getByRole('status', { name: 'Speed: Fast' })).toBeDefined()
+  fireEvent.click(trigger)
+  expect(screen.getByRole('button', { name: 'Current: Fast. Switch to Ultrafast' })).toBeDefined()
   await plugin.dispose()
   expect(t('menu.speed')).toBe('menu.speed')
   expect(right.queryByRole('status')).toBeNull()
-  fireEvent.click(trigger)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Select model, current/ }))
   expect(screen.getByRole('menuitem', { name: /^Model/ })).toBeDefined()
   expect(screen.queryByRole('menuitem', { name: /^Speed:/ })).toBeNull()
   expect(runtime.slots.entries('conversation.input.model.pane')).toHaveLength(0)
   await runtime.mount(models)
   expect(t('menu.speed')).toBe('Speed')
-  expect(right.getAllByRole('status', { name: 'Speed: Fast' })).toHaveLength(1)
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Speed: Fast' }))
-  expect(screen.getByRole('group', { name: 'Speed' })).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: /Select model, current/ }))
+  expect(screen.getAllByRole('button', { name: /^Current: Fast/ })).toHaveLength(1)
 })
 
-it('restores keyboard access when the focused Speed pane unloads and opens it once after remount', async () => {
-  const { runtime, plugin, trigger } = await renderSelectablePicker()
-  const openSpeed = (): void => {
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Speed: Standard' }))
-    const pane = screen.getByRole('group', { name: 'Speed' })
-    expect(document.activeElement).toBe(within(pane).getByRole('button', { name: 'Standard', pressed: true }))
-  }
+it('backs out of the list before closing, leaving focus alone on an outside press', async () => {
+  const { trigger, writes } = await renderSelectablePicker()
   fireEvent.click(trigger)
-  openSpeed()
-  await plugin.dispose()
-  expect(screen.queryByRole('group', { name: 'Speed' })).toBeNull()
-  if (trigger.getAttribute('aria-expanded') === 'false') {
-    expect(document.activeElement).toBe(trigger)
-    fireEvent.click(trigger)
-  }
-  const model = screen.getByRole('menuitem', { name: /^Model/ })
-  expect([trigger, model]).toContain(document.activeElement)
-  expect(screen.queryByRole('menuitem', { name: /^Speed:/ })).toBeNull()
-  await runtime.mount(models)
-  openSpeed()
+  fireEvent.click(screen.getByRole('button', { name: /^Select model:/ }))
+  const search = screen.getByRole('searchbox')
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true })
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  fireEvent.keyDown(document.activeElement!, { key: 'End' })
+  expect(document.activeElement?.getAttribute('aria-label')).toContain('Other channel')
+  expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Select model:/ }))
+  expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false)
+  expect(document.activeElement).toBe(trigger)
+  fireEvent.click(trigger)
+  fireEvent.pointerDown(document.body)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(writes).toEqual([])
 })
 
 it.each(['one-shot', 'unknown'] as const)('hides speed and model controls from %s children', async (child) => {
@@ -148,103 +337,110 @@ it.each(['one-shot', 'unknown'] as const)('hides speed and model controls from %
 it('cannot open speed controls from a locked picker', async () => {
   const { trigger, childSelections } = await renderSelectablePicker({ locked: true, child: 'continuable' })
   fireEvent.click(trigger)
-  expect(screen.queryByRole('menuitem', { name: /^Speed:/ })).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(childSelections).toEqual([])
 })
 
-it('opens the Speed pane by keyboard and shows accelerated tiers on the model side of the composer', async () => {
-  const { left, right, trigger, clickSelection } = await renderSelectablePicker()
+it('recovers a failed initial catalog on open and reuses the ready directory on reopen', async () => {
+  const { requests, writes } = await renderSpeedPicker({ failedLoads: 1 })
+  const trigger = await screen.findByRole('button', { name: /Select model/ })
   fireEvent.click(trigger)
-  fireEvent.keyDown(trigger, { key: 'ArrowUp' })
-  const speedRow = screen.getByRole('menuitem', { name: /Speed.*Standard/ })
-  expect(document.activeElement).toBe(speedRow)
-  fireEvent.keyDown(speedRow, { key: 'Tab' })
-  const pane = screen.getByRole('group', { name: 'Speed' })
-  let selected = within(pane).getByRole('button', { pressed: true, name: 'Standard' })
-  expect(document.activeElement).toBe(selected)
-  expect(right.queryByRole('status')).toBeNull()
-
-  for (const [name, boltCount] of [['Fast', 1], ['Ultrafast', 2], ['Standard', 0]] as const) {
-    fireEvent.keyDown(selected, { key: 'ArrowDown' })
-    const next = within(pane).getByRole('button', { pressed: false, name })
-    expect(document.activeElement).toBe(next)
-    await clickSelection(next)
-    expect(left.queryByRole('status')).toBeNull()
-    if (boltCount === 0) expect(right.queryByRole('status')).toBeNull()
-    else expect(right.getByRole('status', { name: `Speed: ${name}` }).querySelectorAll('[aria-hidden]')).toHaveLength(boltCount)
-    selected = within(pane).getByRole('button', { pressed: true, name })
-  }
-  fireEvent.keyDown(selected, { key: 'Escape' })
-  const returned = screen.getByRole('menuitem', { name: /Speed.*Standard/ })
-  expect(document.activeElement).toBe(returned)
+  expect(await screen.findByRole('button', { name: 'GPT-6.2 Sol, Other channel' })).toBeDefined()
+  fireEvent.click(trigger)
+  fireEvent.click(trigger)
+  expect(requests()).toBe(2)
+  expect(writes).toEqual([])
 })
 
-it('shows temporary Standard or no speed after a model switch and restores the saved tier on return', async () => {
-  const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
-  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => {} })
-  onTestFinished(() => {
-    if (originalScrollIntoView === undefined) Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
-    else Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoView)
-  })
-  const { right, trigger, clickSelection } = await renderSelectablePicker()
-  const openSpeed = (current: string): HTMLElement => {
-    fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('menuitem', { name: `Speed: ${current}` }))
-    return screen.getByRole('group', { name: 'Speed' })
-  }
-  const selectSpeed = async (current: string, next: string): Promise<void> => {
-    const pane = openSpeed(current)
-    await clickSelection(within(pane).getByRole('button', { name: next }))
-    fireEvent.keyDown(within(pane).getByRole('button', { pressed: true, name: next }), { key: 'Escape' })
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: `Speed: ${next}` }), { key: 'Escape' })
-  }
-  const selectModel = async (name: string, open = true): Promise<void> => {
-    if (open) fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('menuitem', { name: /^Model/ }))
-    await clickSelection(screen.getByRole('menuitemradio', { name }))
-  }
-  await selectSpeed('Standard', 'Ultrafast')
-  await selectModel('Fast-only model')
-  expect(right.queryByRole('status')).toBeNull()
-  await selectModel('No-speed model')
-  expect(right.queryByRole('status')).toBeNull()
-  fireEvent.click(trigger)
-  expect(screen.queryByRole('menuitem', { name: /^Speed:/ })).toBeNull()
-  await selectModel('GPT-6.2 Sol', false)
-  expect(right.getByRole('status', { name: 'Speed: Ultrafast' }).querySelectorAll('[aria-hidden]')).toHaveLength(2)
+it('retries a failed catalog without committing a placeholder model', async () => {
+  const { writes } = await renderSpeedPicker({ failedLoads: 2 })
+  fireEvent.click(await screen.findByRole('button', { name: /Select model/ }))
+  expect(await screen.findByText(/catalog offline/)).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
+  expect(await screen.findByRole('button', { name: 'GPT-6.2 Sol, Other channel' })).toBeDefined()
+  expect(writes).toEqual([])
+})
 
-  await selectModel('Fast-only model')
-  await selectSpeed('Standard', 'Fast')
-  await selectModel('GPT-6.2 Sol')
-  expect(right.getByRole('status', { name: 'Speed: Fast' }).querySelectorAll('[aria-hidden]')).toHaveLength(1)
+it('allows retry after a rejected transport without sticking in saving state', async () => {
+  let offline = true
+  const { trigger, clickSelection } = await renderSelectablePicker({ beforeSelect: async () => {
+    if (offline) throw new Error('lost connection')
+    return undefined
+  } })
+  fireEvent.click(trigger)
+  const button = screen.getByRole('button', { name: /^Current: Standard/ })
+  fireEvent.click(button)
+  expect(await screen.findByText(/lost connection/)).toBeDefined()
+  expect(button.getAttribute('aria-disabled')).toBe('false')
+  offline = false
+  await clickSelection(button)
+  expect(screen.getByRole('button', { name: /^Current: Fast/ })).toBe(button)
+})
+
+it('ignores a late failure after changing the bound Session', async () => {
+  const deferred = Promise.withResolvers<{ ok: false; error: { code: string; message: string } }>()
+  const { trigger, runtime, seat } = await renderSelectablePicker({ beforeSelect: () => deferred.promise })
+  fireEvent.click(trigger)
+  fireEvent.click(screen.getByRole('button', { name: /^Current: Standard/ }))
+  const id = await runtime.sessions.add({ id: 'other-session' })
+  await runtime.sessions.setProjection(id, 'modelSelection', { lastUsed: null, next: { provider: 'openai-codex', model: 'no-speed' } })
+  const session = runtime.sessions.retain(id)
+  await session.ready
+  seat.update({ locked: false }, { session })
+  fireEvent.click(await screen.findByRole('button', { name: /current No-speed model/ }))
+  deferred.resolve({ ok: false, error: { code: 'gateway/internal', message: 'stale result' } })
+  await runtime.flush()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Select model: No-speed model' })).toBeDefined()
+})
+
+it('uses real effort limits and excludes speed from keyboard effort edits', async () => {
+  const { trigger, writes, settle } = await renderSelectablePicker({ child: 'continuable' })
+  fireEvent.click(trigger)
+  const slider = screen.getByRole('slider')
+  expect(slider.getAttribute('aria-valuemax')).toBe('3')
+  for (const key of ['Home', 'ArrowUp', 'ArrowLeft', 'End', 'ArrowDown', 'ArrowRight']) {
+    fireEvent.keyDown(slider, { key })
+    await settle()
+  }
+  expect(writes.map(item => item.reasoningEffort)).toEqual(['low', 'medium', 'low', 'high', 'medium', 'high'])
+  expect(writes.every(item => item.speed === undefined)).toBe(true)
+  expect(screen.getByRole('button', { name: /^Current: Fast/ })).toBeDefined()
+})
+
+it('omits unsupported parameters and hides controls when the destination declares neither capability', async () => {
+  const { trigger, clickSelection, writes } = await renderSelectablePicker()
+  fireEvent.click(trigger)
+  await clickSelection(screen.getByRole('button', { name: /^Current: Standard/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Select model:/ }))
+  await clickSelection(screen.getByRole('button', { name: 'No-speed model, OpenAI Codex' }))
+  expect(screen.queryByRole('button', { name: /^Current:/ })).toBeNull()
+  expect(screen.queryByRole('slider')).toBeNull()
+  expect(writes.at(-1)).toEqual({ sessionId: 'codex-speed', provider: 'openai-codex', model: 'no-speed' })
 })
 
 it('keeps focus while a continuable child saves speed and localizes a stale choice', async () => {
   const failure = { ok: false, error: { code: 'model-selection/stale-model', message: 'host diagnostic' } } as const
   const pending = Promise.withResolvers<typeof failure>()
   let hold = true
-  const { trigger, right, childSelections, clickSelection } = await renderSelectablePicker({
+  const { trigger, childSelections, clickSelection } = await renderSelectablePicker({
     child: 'continuable', beforeSelect: () => hold ? pending.promise : Promise.resolve(undefined),
   })
   fireEvent.click(trigger)
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Speed: Fast' }))
-  const pane = screen.getByRole('group', { name: 'Speed' })
-  const fast = within(pane).getByRole('button', { pressed: true, name: 'Fast' })
-  fireEvent.keyDown(fast, { key: 'ArrowUp' })
-  const standard = within(pane).getByRole('button', { pressed: false, name: 'Standard' })
-  expect(document.activeElement).toBe(standard)
-  fireEvent.click(standard)
-  expect(standard.getAttribute('aria-disabled')).toBe('true')
-  expect(document.activeElement).toBe(standard)
-  fireEvent.click(standard)
-  expect(childSelections).toMatchObject([{ speed: 'standard' }])
+  const button = screen.getByRole('button', { name: /^Current: Fast/ })
+  button.focus()
+  fireEvent.click(button)
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(button)
+  fireEvent.click(button)
+  expect(childSelections).toMatchObject([{ speed: 'ultrafast' }])
   pending.resolve(failure)
   expect(await screen.findByText(dictionaries.en['error.speedStale'])).toBeDefined()
-  expect(right.getByRole('status', { name: 'Speed: Fast' })).toBeDefined()
-  expect(document.activeElement).toBe(standard)
+  expect(screen.getByRole('button', { name: /^Current: Fast/ })).toBe(button)
+  expect(document.activeElement).toBe(button)
 
   hold = false
-  await clickSelection(standard)
-  expect(right.queryByRole('status')).toBeNull()
-  expect(document.activeElement).toBe(standard)
+  await clickSelection(button)
+  expect(screen.getByRole('button', { name: /^Current: Ultrafast/ })).toBe(button)
+  expect(document.activeElement).toBe(button)
 })

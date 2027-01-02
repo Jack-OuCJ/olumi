@@ -52,7 +52,7 @@ export const SESSION_DELETE_PATH = `${ROUTE_PREFIX}/session-delete`
 
 /** Expected refusals retain the archive row (HTTP 409); other failures propagate (D75). */
 export function deletionConflict(error: unknown): string | null {
-  const failure = error as { code?: string, name?: string, cause?: unknown } | null
+  const failure = error as { code?: string; name?: string; cause?: unknown } | null
   if (failure?.cause !== undefined) return null
   if (failure?.code === 'WORKSPACE_ARCHIVED_SESSION_DELETE_REFUSED' || failure?.code === 'WORKSPACE_SESSION_DELETE_GUARDED') return failure.code
   if (failure?.name === 'SessionAlreadyOwnedError' || failure?.name === 'WorkspaceSessionDeleteOriginError'
@@ -82,6 +82,9 @@ export const SESSION_COST_PATH = `${ROUTE_PREFIX}/session-cost`
 
 /** `?id=` selects the session; the answer is the session panel sections' folded data (D113). */
 export const SESSION_PANEL_PATH = `${ROUTE_PREFIX}/session-panel`
+
+/** Change or retry a live session's compaction policy. */
+export const SESSION_THRESHOLD_PATH = `${ROUTE_PREFIX}/session-threshold`
 
 /** `POST` with a session id compacts that session's own history through the host's compaction seam (D100). */
 export const SESSION_COMPACT_PATH = `${ROUTE_PREFIX}/session-compact`

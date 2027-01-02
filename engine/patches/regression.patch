@@ -5191,7 +5191,7 @@ index b649f9df9a21cc5c379e1c7894e82299ba5e28b6..709056d58bb1fc9a3049b216b2c4f7a9
      'session/cancel': ok({ accepted: true }),
      'session/updateQueue': ok({ accepted: true }),
 diff --git a/packages/api/session-controller/tests/session-models.host.spec.ts b/packages/api/session-controller/tests/session-models.host.spec.ts
-index 397cb63ab4f763d9d11e74255851e444628d0d67..fab4717b5be97bad2e897583985469e705418b32 100644
+index 397cb63ab4f763d9d11e74255851e444628d0d67..2e04cc2166224344cf518ea619506a9b2719fe04 100644
 --- a/packages/api/session-controller/tests/session-models.host.spec.ts
 +++ b/packages/api/session-controller/tests/session-models.host.spec.ts
 @@ -160,6 +160,14 @@ function expectValue<T>(result: { ok: true; value: T } | { ok: false }): T {
@@ -5209,10 +5209,35 @@ index 397cb63ab4f763d9d11e74255851e444628d0d67..fab4717b5be97bad2e897583985469e7
  function registerTextOnly(ctx: Context): void {
    ctx.llm.registerAdapter(['text-only'], new class extends CatalogAdapter {
      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-@@ -177,6 +185,61 @@ function currentSelection(ctx: Context, sessionId: SessionId) {
+@@ -177,6 +185,86 @@ function currentSelection(ctx: Context, sessionId: SessionId) {
  }
  
  describe('Web session model selection', () => {
++  it('carries an offered speed on a picker switch without replacing saved route preferences', async () => {
++    const { configurationFixture } = await import('../../../settings/settings/tests/configuration-fixture.ts')
++    const { ctx } = await configurationFixture({ hmr: false })
++    const first = { provider: 'first', model: 'shared' }
++    const other = { provider: 'other', model: 'shared' }
++    const { agent, sessionId } = await harness(first, ctx)
++    registerSpeedModel(ctx, first)
++    registerSpeedModel(ctx, other)
++    const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => first, cwd: '/tmp' })
++    expectValue(await remote.selectModel({ sessionId, ...first, speed: 'ultrafast' }))
++    expectValue(await remote.selectModel({ sessionId, ...other, switchSpeed: 'fast', reasoningEffort: 'high' }))
++    expect(agent.model.current()).toEqual({ ...other, speed: 'fast', reasoningEffort: 'high' })
++    expect(ctx.agentDefaultModel.speedFor(other)).toBeUndefined()
++    expectValue(await remote.selectModel({ sessionId, ...first, switchSpeed: 'fast' }))
++    expect(agent.model.current()).toEqual({ ...first, speed: 'fast' })
++    expect(ctx.agentDefaultModel.speedFor(first)).toBe('ultrafast')
++    expectValue(await remote.selectModel({ sessionId, ...other }))
++    expect(agent.model.current()).toEqual({ ...other, speed: 'standard' })
++    expectValue(await remote.selectModel({ sessionId, ...first, switchSpeed: 'standard' }))
++    expect(agent.model.current()).toEqual({ ...first, speed: 'standard' })
++    expectValue(await remote.selectModel({ sessionId, ...other }))
++    expectValue(await remote.selectModel({ sessionId, ...first }))
++    expect(agent.model.current()).toEqual({ ...first, speed: 'ultrafast' })
++  })
++
 +  it('restores speed on model switches without changing the default route or accepting stale choices', async () => {
 +    const { configurationFixture } = await import('../../../settings/settings/tests/configuration-fixture.ts')
 +    const { ctx } = await configurationFixture({ hmr: false })
@@ -5271,7 +5296,7 @@ index 397cb63ab4f763d9d11e74255851e444628d0d67..fab4717b5be97bad2e897583985469e7
    it('validates an ordered image batch before persisting any member', async () => {
      const { ctx, agent, sessionId } = await harness()
      const validateImage = vi.fn((_input: { data: Uint8Array }) => Promise.resolve())
-@@ -415,19 +478,11 @@ describe('Web session model selection', () => {
+@@ -415,19 +503,11 @@ describe('Web session model selection', () => {
      await ctx.fiber.dispose()
    })
  
@@ -5293,7 +5318,7 @@ index 397cb63ab4f763d9d11e74255851e444628d0d67..fab4717b5be97bad2e897583985469e7
          const agentOptions = options.agentOptions ?? {}
          const projection = await ownerCtx.sessionProjections.register(modelSelectionProjectionDefinition)
          const model = new AgentModel(() => projection.stateOf(session), session, agentOptions)
-@@ -437,6 +492,47 @@ describe('Web session model selection', () => {
+@@ -437,6 +517,47 @@ describe('Web session model selection', () => {
          return { agent, dispose: () => Promise.resolve() }
        },
      })
@@ -14107,7 +14132,7 @@ index 6ee40a88184b8102b23bc92b5f081e8bff81f20c..d42776ed231fbd709e1f72336f75b4e8
    it('rejects an explicit same-as-parent preset before starting a fork', async () => {
      const { ctx, parent, adapter } = await setup()
 diff --git a/packages/subagent/subagent/tests/continuation.spec.ts b/packages/subagent/subagent/tests/continuation.spec.ts
-index e5af7c3010d103c73ce624da312b81bdddb4040c..d591f1b51333d2286de5b19b58603cd6bd5b3719 100644
+index e5af7c3010d103c73ce624da312b81bdddb4040c..596019c9ecbb717afe656140dce15bb87bcc8b0e 100644
 --- a/packages/subagent/subagent/tests/continuation.spec.ts
 +++ b/packages/subagent/subagent/tests/continuation.spec.ts
 @@ -20,7 +20,7 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
@@ -14119,7 +14144,7 @@ index e5af7c3010d103c73ce624da312b81bdddb4040c..d591f1b51333d2286de5b19b58603cd6
  import { brandString } from '@deepseek-ai/dsh-brand'
  import { type ToolCallId, createAssistantMessage, createUserMessage, LlmAdapter, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
  import { createScope } from '@deepseek-ai/dsh-scope'
-@@ -889,6 +889,135 @@ describe('SubagentRuntime.startActivation', () => {
+@@ -889,6 +889,175 @@ describe('SubagentRuntime.startActivation', () => {
  })
  
  describe('continuable model selection', () => {
@@ -14202,6 +14227,13 @@ index e5af7c3010d103c73ce624da312b81bdddb4040c..d591f1b51333d2286de5b19b58603cd6
 +        .rejects.toMatchObject({ code: 'model-selection/unsupported-speed' })
 +      await expect(ctx.subagents.selectModelByUser({ ...request, speed: 'standard' }, testSignal))
 +        .resolves.toEqual({ selected: { ...route, reasoningEffort: high, speed: 'standard' } })
++      const switchModel = { ...request, model: 'other', reasoningEffort: high }
++      await expect(ctx.subagents.selectModelByUser({ ...switchModel, switchSpeed: 'ultrafast' }, testSignal))
++        .rejects.toMatchObject({ code: 'model-selection/unsupported-speed' })
++      await expect(ctx.subagents.selectModelByUser({ ...switchModel, switchSpeed: 'fast' }, testSignal))
++        .resolves.toEqual({ selected: { provider: route.provider, model: 'other', reasoningEffort: high, speed: 'fast' } })
++      await expect(ctx.subagents.selectModelByUser({ ...request, reasoningEffort: high, switchSpeed: 'standard' }, testSignal))
++        .resolves.toEqual({ selected: { ...route, reasoningEffort: high, speed: 'standard' } })
 +      await humanPrompt(ctx, childId, 'continue at Standard', 'queue')
 +      await waitNoActivation(ctx, childId)
 +      expect(adapter.requests.map(({ speed, reasoningEffort }) => ({ speed, reasoningEffort }))).toEqual([
@@ -14209,6 +14241,39 @@ index e5af7c3010d103c73ce624da312b81bdddb4040c..d591f1b51333d2286de5b19b58603cd6
 +        { speed: 'standard', reasoningEffort: high },
 +      ])
 +      expect(parent.model.current()?.speed).toBe('fast')
++    } finally {
++      await ctx.fiber.dispose()
++    }
++  })
++
++  it('repairs an unavailable effort on the same cold child route without losing its carried tier', async () => {
++    const high = brandString<ReasoningEffortId>('high')
++    const medium = brandString<ReasoningEffortId>('medium')
++    let withdrawn = false
++    class ChangingAdapter extends MockAdapter {
++      override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
++        const info = await super.resolveModel(provider, model)
++        const effort = withdrawn ? medium : high
++        return { ...info, speeds: ['standard', 'fast'], reasoning: { efforts: [{ id: effort, name: effort }], defaultEffort: effort } }
++      }
++
++      override listModels(provider: string) {
++        return Promise.resolve([{ provider, id: 'model', name: 'Model' }, { provider, id: 'other', name: 'Other' }])
++      }
++    }
++    const adapter = new ChangingAdapter([textResponse('initial'), textResponse('continued')])
++    const { ctx, parent } = await setupWith(adapter)
++    parkParent(ctx, parent)
++    try {
++      const { childId } = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
++      await waitNoActivation(ctx, childId)
++      const route = { provider: 'mock', model: 'other', childSessionId: childId }
++      await ctx.subagents.selectModelByUser({ ...route, reasoningEffort: high, switchSpeed: 'fast' }, testSignal)
++      withdrawn = true
++      await ctx.subagents.selectModelByUser({ ...route, reasoningEffort: medium }, testSignal)
++      await humanPrompt(ctx, childId, 'continue with the available effort', 'queue')
++      await waitNoActivation(ctx, childId)
++      expect(adapter.requests.at(-1)).toMatchObject({ model: 'other', speed: 'fast', reasoningEffort: medium })
 +    } finally {
 +      await ctx.fiber.dispose()
 +    }

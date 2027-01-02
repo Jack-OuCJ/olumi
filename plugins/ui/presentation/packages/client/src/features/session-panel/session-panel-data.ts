@@ -16,7 +16,7 @@ export type { PanelReading } from './reading-state'
 /** How often a mounted section asks the host again; the host keeps its own answer for about a second. */
 const POLL_MS = 2500
 /** The projections whose frames refresh the reading: each settled step moves the context and outputs with them. */
-const WAKE_KEYS = ['sessionStats', 'tokenUsage'] as const
+const WAKE_KEYS = ['sessionStats', 'tokenUsage', 'modelSelection', 'contextPressure'] as const
 /** The closest two asks from those frames, so one streaming turn is not one ask per frame. */
 const WAKE_MIN_MS = 400
 /** The projection that carries the session's occupancy, read for the context section's overview. */
@@ -77,6 +77,7 @@ export function useLiveOccupancy(sessionId: string, live = true): ContextOccupan
 interface ReadingSource {
   state: PanelReadingState
   listeners: Set<() => void>
+  refresh(): void
   stop(): void
 }
 
@@ -101,7 +102,10 @@ function openSource(sessionId: string): ReadingSource {
   let shown = ''
   /** Whether the next ask must pass the host's kept answer. */
   let liveNext = false
-  const source: ReadingSource = { state: { session: sessionId, reading: EMPTY_READING }, listeners: new Set(), stop() {} }
+  const source: ReadingSource = {
+    state: { session: sessionId, reading: EMPTY_READING }, listeners: new Set(), stop() {},
+    refresh() { liveNext = true; poller.wake() },
+  }
   const publish = (next: PanelReadingState) => {
     source.state = next
     for (const listener of source.listeners) listener()
@@ -124,7 +128,7 @@ function openSource(sessionId: string): ReadingSource {
         return
       }
       const text = JSON.stringify(answer.value)
-      if (text === shown) return
+      if (text === shown && !source.state.reading.failed) return
       shown = text
       publish(answeredReading(sessionId, answer.value))
     },
@@ -163,6 +167,26 @@ function openSource(sessionId: string): ReadingSource {
   return source
 }
 
+/** After a policy write invalidate any pending answer captured before the change. */
+export function refreshPanel(sessionId: string) {
+  sources.get(sessionId)?.refresh()
+}
+
+/** Share the same session-scoped reading with non-React composer faces. */
+export function followPanel(sessionId: string, listener: (reading: PanelReading) => void) {
+  const source = sources.get(sessionId) ?? openSource(sessionId)
+  sources.set(sessionId, source)
+  const notify = () => listener(source.state.reading)
+  source.listeners.add(notify)
+  notify()
+  return () => {
+    source.listeners.delete(notify)
+    if (source.listeners.size > 0 || sources.get(sessionId) !== source) return
+    source.stop()
+    sources.delete(sessionId)
+  }
+}
+
 /**
  * Follow one session's folded overview (D113).
  *
@@ -174,21 +198,7 @@ function openSource(sessionId: string): ReadingSource {
  * @returns the last answer for that session, or the failed flag while nothing arrived.
  */
 export function usePanelReading(sessionId: string): PanelReading {
-  const subscribe = React.useCallback((listener: () => void) => {
-    let source = sources.get(sessionId)
-    if (source === undefined) {
-      source = openSource(sessionId)
-      sources.set(sessionId, source)
-    }
-    source.listeners.add(listener)
-    const owned = source
-    return () => {
-      owned.listeners.delete(listener)
-      if (owned.listeners.size > 0 || sources.get(sessionId) !== owned) return
-      owned.stop()
-      sources.delete(sessionId)
-    }
-  }, [sessionId])
+  const subscribe = React.useCallback((listener: () => void) => followPanel(sessionId, listener), [sessionId])
   const state = React.useSyncExternalStore(subscribe, () => sources.get(sessionId)?.state ?? NO_STATE)
   return readingFor(sessionId, state)
 }

@@ -1,0 +1,55 @@
+diff --git a/packages/compaction/compaction-basic/package.json b/packages/compaction/compaction-basic/package.json
+index b8f06aa..80bb3b6 100644
+--- a/packages/compaction/compaction-basic/package.json
++++ b/packages/compaction/compaction-basic/package.json
+@@ -39,6 +39,7 @@
+     "@deepseek-ai/dsh-compaction-tool-result-pruner": "workspace:*",
+     "@deepseek-ai/dsh-llm": "workspace:*",
+     "@deepseek-ai/dsh-session": "workspace:*",
++    "@deepseek-ai/dsh-session-store": "workspace:*",
+     "@deepseek-ai/dsh-session-projection": "workspace:*",
+     "@deepseek-ai/dsh-token-meter": "workspace:*"
+   },
+diff --git a/packages/llm/token-meter/src/index.ts b/packages/llm/token-meter/src/index.ts
+--- a/packages/llm/token-meter/src/index.ts
++++ b/packages/llm/token-meter/src/index.ts
+@@ -145,14 +145,20 @@
+    *
+    * @param session - session to replay through its current durable tail.
+    * @param requestHeader - optional effective request envelope replacing the latest logged header.
++   * @param deferredTools - names of deferred declarations not yet active on this route.
++   *   Omit to estimate all tools. Exclusions affect only the estimate, never the
++   *   complete logged envelope used to match provider usage.
+    * @returns a detached deeply immutable pressure and surface measurement.
+    */
+-  measure(session: Session, requestHeader?: EpochHeader): TokenMeasurement {
++  measure(session: Session, requestHeader?: EpochHeader, deferredTools?: ReadonlySet<string>): TokenMeasurement {
+     const { prices: state, measurement } = this._sync(session)
+     const header = requestHeader === undefined
+       ? this._cachedHeader(state, measurement.headerSeq)
+       : canonicalHeader(requestHeader)
+     const pricing = this._routeImagePricing(header)
++    const pricedHeader = deferredTools?.size && header?.tools
++      ? { ...header, tools: header.tools.filter(tool => !tool.deferLoading || !deferredTools.has(tool.name)) }
++      : header
+     const fileText = this._fileRequestText()
+     const surface = priceSurface(state.surface, pricing, fileText)
+     const anchor = measurement.anchor
+@@ -165,7 +171,7 @@
+       // compares like with like.
+       const anchorSurfaceTokens = priceSurface(state.anchorNodes, pricing, fileText).surfaceTokens
+         + anchor.assistantTokens
+-      const estimatedAnchorTokens = estimateToolsTokens(header) + anchorSurfaceTokens
++      const estimatedAnchorTokens = estimateToolsTokens(pricedHeader) + anchorSurfaceTokens
+       const usage = anchor.usage
+       // Signed heuristic deltas remain conservative only from an anchor
+       // that is at least as large as the matching full heuristic price.
+@@ -179,7 +185,7 @@
+     } else {
+       baseline = {
+         kind: 'estimated',
+-        tokens: estimateToolsTokens(header) + surface.surfaceTokens,
++        tokens: estimateToolsTokens(pricedHeader) + surface.surfaceTokens,
+       }
+       surfaceDeltaTokens = 0
+     }

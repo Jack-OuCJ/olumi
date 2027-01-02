@@ -263,10 +263,10 @@ index 0aee4cb32e184f1e2491145e93c06d139ccaa4bc..205647427a0f15f7b8c07ca1524904a1
        ...this.repairRequest(request),
      }, signal)) {
 diff --git a/packages/api/session-controller/src/commands.ts b/packages/api/session-controller/src/commands.ts
-index 50f8181ff029ec392a98b6807c81d273a88c56f4..5a523165cc427956d543a2ccf4e7775155f4e3c3 100644
+index 50f8181ff029ec392a98b6807c81d273a88c56f4..c4f2d45b1dadd5a50baea44a84dc1d2c3a5680ea 100644
 --- a/packages/api/session-controller/src/commands.ts
 +++ b/packages/api/session-controller/src/commands.ts
-@@ -171,30 +171,59 @@ export class SessionCommandController {
+@@ -171,30 +171,61 @@ export class SessionCommandController {
    }
  
    /**
@@ -300,18 +300,21 @@ index 50f8181ff029ec392a98b6807c81d273a88c56f4..5a523165cc427956d543a2ccf4e77751
 +          ...effort === undefined ? {} : { reasoningEffort: effort },
 +          ...request.speed === undefined ? {} : { speed: request.speed },
 +        }
-+        const config = await this.ctx.llm.resolveCallConfig(selected)
-+        if (request.speed !== undefined && request.speed !== config.speed) {
++        const defaults = this.ctx.agentDefaultModel
++        const switching = current?.provider !== selected.provider || current.model !== selected.model
++        const explicit = request.speed ?? (switching ? request.switchSpeed : undefined)
++        const speed = explicit ?? (switching ? defaults.speedFor(selected) : undefined)
++        const config = await this.ctx.llm.resolveCallConfig({ ...selected, ...speed === undefined ? {} : { speed } })
++        if (explicit !== undefined && explicit !== config.speed) {
 +          throw new RemoteError(
 +            'model-selection/unsupported-speed',
-+            `Model "${request.model}" does not support speed "${request.speed}".`,
++            `Model "${request.model}" does not support speed "${speed}".`,
 +            { sessionId: request.sessionId },
 +          )
          }
 -        await this.ctx.llm.resolveCallConfig(selected)
 -        agent.model.select(selected)
 -        void this.ctx.agentDefaultModel.saveSelection(selected).catch((error: unknown) => {
-+        const defaults = this.ctx.agentDefaultModel
 +        const warn = (error: unknown) => {
            this.ctx.logger.warn(
              `session-controller: model selection changed for the Session but the default was not saved: ${String(error)}`,
@@ -325,9 +328,8 @@ index 50f8181ff029ec392a98b6807c81d273a88c56f4..5a523165cc427956d543a2ccf4e77751
 +          return { selected }
 +        }
 +        let next = selected
-+        if (current?.provider !== selected.provider || current.model !== selected.model) {
++        if (switching) {
 +          // An omitted speed keeps the Session's previous tier, even on another route.
-+          const speed = defaults.speedFor(selected)
 +          if (speed !== undefined || current?.speed !== undefined) next = { ...selected, speed: speed ?? 'standard' }
 +        }
 +        agent.model.select(next)
@@ -476,7 +478,7 @@ index fe0a72ce943db38a47a7ace645e10f251502d035..2ab59dd816978b6aa01c8d8e7d8eca5b
     * Follow one Session log from its opening or resume cursor.
     * @param request - durable address and last committed sequence already held by the caller.
 diff --git a/packages/api/session-controller/src/types.ts b/packages/api/session-controller/src/types.ts
-index 71fcfa1463672256bfa12cd8b58268afaade3ba9..4da07d776e8d6ebefe5440ca4b59f3cabb73b309 100644
+index 71fcfa1463672256bfa12cd8b58268afaade3ba9..7227a56542663a6ae3d11399d1140813988c3632 100644
 --- a/packages/api/session-controller/src/types.ts
 +++ b/packages/api/session-controller/src/types.ts
 @@ -5,8 +5,7 @@ import type {
@@ -498,6 +500,15 @@ index 71fcfa1463672256bfa12cd8b58268afaade3ba9..4da07d776e8d6ebefe5440ca4b59f3ca
  }
  
  /** One client-requested mutation of a still-pending queue item. */
+@@ -266,6 +267,8 @@ export interface SessionCreateValue {
+ /** Session model-selection request. */
+ export interface SessionSelectModelRequest extends ModelSelection {
+   readonly sessionId: SessionId
++  /** Carry this tier on a route change. Omission restores the destination's saved preference. */
++  readonly switchSpeed?: ModelSpeed
+ }
+ 
+ /** Accepted model selection after Host resolution. */
 diff --git a/packages/api/session-controller/src/web/controller.ts b/packages/api/session-controller/src/web/controller.ts
 index 7e849e4cca5e503f9169bb3c0cef136fcba13b27..e05dcef39e54d72336d7a84a4f39904645253138 100644
 --- a/packages/api/session-controller/src/web/controller.ts
@@ -937,7 +948,7 @@ index 83a01f2fb79a382758605a57eda1f2301c4490d3..50b603029e59baadc60a389dab1326bd
      await saved
    }
 diff --git a/packages/core/agent-loop/src/agent.ts b/packages/core/agent-loop/src/agent.ts
-index c07836b886c743aa38fff613d7d9e6c8d2535b38..c24618458dce3d1514b7133f971ad7df71697142 100644
+index c07836b886c743aa38fff613d7d9e6c8d2535b38..c60827fedeab615bb7d0dce6bdcc4f698fdc6313 100644
 --- a/packages/core/agent-loop/src/agent.ts
 +++ b/packages/core/agent-loop/src/agent.ts
 @@ -246,6 +246,7 @@ export class ReactLoopAgent implements Agent {
@@ -971,7 +982,20 @@ index c07836b886c743aa38fff613d7d9e6c8d2535b38..c24618458dce3d1514b7133f971ad7df
        const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
          ...assembleContextFor(this, signal), modelSelection: decision.selection,
        })
-@@ -619,6 +624,7 @@ export class ReactLoopAgent implements Agent {
+@@ -464,6 +469,12 @@ export class ReactLoopAgent implements Agent {
+       }
+       firstAttempt = false
+       const request = this.buildRequest(config, preparedCall, assembly.tools, { turn, step }, startsRequestSeries, signal)
++      const generation = this.session.surface.replaceGeneration
++      const admission = await this.dispatch.serial('agent/request-ready', {
++        signal, window: preparedCall?.context?.contextWindow, toolUpdate: preparedCall?.toolUpdate,
++      })
++      signal.throwIfAborted()
++      if (admission === 'rebuild' || this.session.surface.replaceGeneration !== generation) continue
+       const live = new AssistantStreamAttempt(
+         this.session.id,
+         ++this.assistantAttemptCounter,
+@@ -619,6 +630,7 @@ export class ReactLoopAgent implements Agent {
      step: number,
      selection: Readonly<ModelSelection>,
      signal: AbortSignal,
@@ -979,7 +1003,7 @@ index c07836b886c743aa38fff613d7d9e6c8d2535b38..c24618458dce3d1514b7133f971ad7df
    ): Promise<{ config: LlmCallConfig; preparedCall?: PreparedLlmCall }> {
      const { session } = this
  
-@@ -629,8 +635,9 @@ export class ReactLoopAgent implements Agent {
+@@ -629,8 +641,9 @@ export class ReactLoopAgent implements Agent {
        // oxlint-disable-next-line typescript/no-non-null-assertion -- the instance logged the header it now folds
        ? requestProposal(session.requestHeader()!)
        : maxTokens === undefined ? {} : { maxTokens }
@@ -991,7 +1015,7 @@ index c07836b886c743aa38fff613d7d9e6c8d2535b38..c24618458dce3d1514b7133f971ad7df
      const proposedConfig = await this.dispatch.waterfall(
        'agent/request', { turn, step, signal },
        () => Promise.resolve(seedConfig),
-@@ -642,17 +649,26 @@ export class ReactLoopAgent implements Agent {
+@@ -642,17 +655,26 @@ export class ReactLoopAgent implements Agent {
      if (proposedConfig.reasoningEffort !== selection.reasoningEffort) {
        throw new Error(`agent "${this.id}": agent/request proposed reasoning effort "${proposedConfig.reasoningEffort ?? 'adapter default'}" after step preparation fixed "${selection.reasoningEffort ?? 'adapter default'}"; use agent.model.select() before step preparation`)
      }
@@ -1222,9 +1246,18 @@ index f3ad6c1fb5076bf14fcac39e373783b5d8b50398..c7aaca53464f6a313acf44b9f7f3d748
  }
  
 diff --git a/packages/core/agent/src/runtime-types.ts b/packages/core/agent/src/runtime-types.ts
-index 1d8088015ed1cfb0d87911b3c8af74c9ccea30b5..70ecc0ef216717f93e522599b1c3160b0f2b132f 100644
+index 1d8088015ed1cfb0d87911b3c8af74c9ccea30b5..e827b8795624d332274fe07c9a7b4d26dc242114 100644
 --- a/packages/core/agent/src/runtime-types.ts
 +++ b/packages/core/agent/src/runtime-types.ts
+@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
+ import type { Branded } from '@deepseek-ai/dsh-brand'
+ import type { Scoped } from '@deepseek-ai/dsh-scope'
+ import type {
+-  FinishReason, LlmAttemptId, LlmCallConfig, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk, TokenUsage,
++  FinishReason, LlmAttemptId, LlmCallConfig, MessageId, PreparedLlmCall, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk, TokenUsage,
+ } from '@deepseek-ai/dsh-llm'
+ import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
+ export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
 @@ -57,8 +57,8 @@ export interface CancelOptions {
  /** Agent-owned access to the model choice for future steps. */
  export interface Model {
@@ -1249,6 +1282,25 @@ index 1d8088015ed1cfb0d87911b3c8af74c9ccea30b5..70ecc0ef216717f93e522599b1c3160b
     */
    select(selection: Readonly<ModelSelection>): void
  }
+@@ -437,6 +438,18 @@ declare module '@deepseek-ai/cordis' {
+      * @mode waterfall
+     */
+     'agent/request'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; signal: AbortSignal }, next: () => Promise<LlmCallConfig>): Promise<LlmCallConfig>
++    /**
++     * Await admission of the complete logged request, including retries. A surface
++     * replacement or explicit rebuild rebinds this attempt without re-admitting input.
++     * @param payload - requesting Agent, cancellation and adapter-bound capacity and tool mode.
++     * @mode serial
++     */
++    'agent/request-ready'(this: Scoped<Agent>, payload: {
++      agent: Agent
++      signal: AbortSignal
++      window: number | undefined
++      toolUpdate: PreparedLlmCall['toolUpdate']
++    }): Promise<'rebuild' | void> | void
+     /**
+      * Decide what follows one finished model-request attempt, whatever its
+      * finish reason. A listener returns `{ kind: 'retry' }` without calling
 diff --git a/packages/core/agent/src/types.ts b/packages/core/agent/src/types.ts
 index 703b843c7f6a1bbf356a6ce1cbf229f7055e03b8..541add687c60bbe8fa5efa2c12430ef4792f4315 100644
 --- a/packages/core/agent/src/types.ts

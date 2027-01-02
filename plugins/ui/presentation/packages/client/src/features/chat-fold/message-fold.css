@@ -1,10 +1,35 @@
+body[data-dsh-claude-style] {
+  --olumi-own-message: #f2f0ee;
+  --olumi-own-reference: #a64c30;
+}
+body[data-dsh-claude-style][data-ds-dark-theme] {
+  --olumi-own-message: #353330;
+  --olumi-own-reference: #f59973;
+}
+body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flow] [data-slot-factory="conversation.chat.user.content"] > div {
+  max-width: 85%;
+}
 /* The submission echo and the settled message share this bubble (D3, D118),
    so the flight measures the same box the reader sees when it lands. */
 body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-chat-flow] [data-message-bubble] {
   box-sizing: border-box;
   padding: 12px 16px;
   border-radius: 12px;
+  background: var(--olumi-own-message);
+  overflow-wrap: anywhere;
   line-height: 1.4;
+}
+body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-message-bubble] [data-quote-preview] {
+  max-width: 70%;
+  color: var(--olumi-own-reference);
+  margin-inline-end: 10px;
+}
+body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-message-bubble] [data-quote-preview-text] {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+body[data-dsh-claude-style][data-dsh-claude-chat-style="desktop"] [data-message-bubble] [data-quote-preview-text] > span {
+  color: inherit;
 }
 
 /* message-fold.ts reads these tokens for its threshold so measurement and clamping agree.

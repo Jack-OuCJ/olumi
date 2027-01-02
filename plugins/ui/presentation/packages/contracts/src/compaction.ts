@@ -8,6 +8,16 @@
  * and it is computed here rather than inside either half so a spec can pin it.
  */
 
+/** Null clears the override. Retrying never changes the saved value. */
+export type ThresholdAction = 'retry' | { percent: number | null }
+
+export interface ThresholdState {
+  percent: number | null
+  status: 'idle' | 'pending' | 'compacting' | 'blocked'
+  maxPercent: number | null
+  error: 'invalid' | 'budget' | 'unavailable' | 'failed' | 'insufficient' | 'persistence' | null
+}
+
 /** The policy members the pressure threshold is made of. */
 export interface CompactionPolicy {
   /** Fraction of the window pressure is measured against. */

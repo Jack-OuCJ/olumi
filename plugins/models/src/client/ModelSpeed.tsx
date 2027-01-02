@@ -1,153 +1,323 @@
-/** Session speed controls shared by model-menu appearances and the composer footer. */
-
-import type { KeyboardEvent } from 'react'
+/** The composer's single picker for the active Session. */
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import type {} from '@deepseek-ai/dsh-agent/types'
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelCatalogModel, ModelProviderGroup, ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { SessionSelectModelRequest } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
-  IconCheckOutlineRegular, IconChevronRightOutlineRegular,
+  IconChevronLeftOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
+  Input, MenuSurface,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelDirectoryState, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import css from './ModelSpeed.module.css'
+import { Bolt, EffortControl } from './EffortControl.tsx'
 
-type Speed = NonNullable<ModelCatalogModel['speeds']>[number]
+type Selection = Omit<SessionSelectModelRequest, 'sessionId'>
+type Choice = { group: ModelProviderGroup; model: ModelCatalogModel }
+type Pane = 'summary' | 'list' | { key: string; title: string }
+type Props = PropsRuntime<'conversation.input.model.picker'> & PropsLocale<'olumiModels'> & InjectFace<PickerInjected>
 
-/** Registration key shared by the Speed summary and its pane. */
-export const SPEED_PANE = 'model-speed'
-
-/** Catalog and current route source bound by the slot renderer. */
-export interface SpeedDirectoryInjected {
-  hooks: { modelSpeedDirectory: SnapshotStore<ModelDirectoryState> }
-  speedSelectable: boolean
-}
-
-/** Session eligibility for editing and the directory's selection action. */
-export interface SpeedPaneInjected extends SpeedDirectoryInjected {
-  select: ModelSelectInjected['select']
+/** Session actions and localized directory state supplied by registration. */
+export interface PickerInjected {
+  hooks: { directory: ModelSelectInjected['directory'] }
   modelText: TranslateNS<'model'>
+  groupsFor: (groups: ModelDirectoryState['groups']) => ModelDirectoryState['groups']
+  load: ModelSelectInjected['load']
+  reload: () => Promise<void>
+  select: (selection: Selection) => ReturnType<ModelSelectInjected['select']>
 }
 
-type SpeedProps<K extends 'conversation.input.model.options' | 'conversation.input.model.pane' | 'conversation.input.right'> =
-  PropsRuntime<K> & PropsLocale<'olumiModels'> & InjectFace<SpeedDirectoryInjected>
-
-function modelSpeeds({ current, groups }: ModelDirectoryState) {
-  return current === null ? undefined : groups
-    .find(group => group.id === current.provider)?.models.find(model => model.id === current.model)?.speeds
+const PIN_KEY = 'olumi-ui:pinned-models'
+function identity({ group, model }: Choice) { return JSON.stringify([group.id, model.id]) }
+function pinsFromStorage(): string[] {
+  const data: unknown = JSON.parse(localStorage.getItem(PIN_KEY) ?? '[]')
+  return Array.isArray(data) ? data.filter((key): key is string => typeof key === 'string') : []
 }
 
-function useSpeed({ useModelSpeedDirectory, useProjection, speedSelectable }: SpeedProps<'conversation.input.right'>) {
-  const preference = useProjection('modelSelection', projection => projection === undefined ? null : projection.speed)
-  return useModelSpeedDirectory((state): Speed | undefined => {
-    if (!speedSelectable || preference === null) return undefined
-    const speeds = modelSpeeds(state)
-    if (speeds === undefined) return undefined
-    return preference !== undefined && speeds.includes(preference) ? preference : 'standard'
+function levels({ group, model }: Choice) {
+  const reasoning = model.reasoning
+  const hideOff = group.id === 'deepseek-account' || group.id === 'deepseek-official'
+  return reasoning?.efforts.filter(level => !hideOff || level.id !== 'off' || reasoning.defaultEffort === 'off') ?? []
+}
+
+function closestLevel(previous: readonly ModelReasoningEffort[], wanted: string | undefined, next: Choice) {
+  const offered = levels(next)
+  if (!offered.length || !wanted) return undefined
+  if (offered.some(level => level.id === wanted)) return wanted
+  const index = previous.findIndex(level => level.id === wanted)
+  if (index < 0) return next.model.reasoning?.defaultEffort
+  const common = offered.filter(level => previous.some(other => other.id === level.id))
+  if (!common.length) return offered[Math.min(index, offered.length - 1)]?.id
+  const distance = (level: ModelReasoningEffort) => Math.abs(previous.findIndex(item => item.id === level.id) - index)
+  return common.reduce((best, level) => distance(level) <= distance(best) ? level : best).id
+}
+
+function ModelList({ props, groups, current, blocked, pick, report }: {
+  props: Props
+  groups: ModelDirectoryState['groups']
+  current: Choice | undefined
+  blocked: boolean
+  pick: (choice: Choice) => void
+  report: (message: string) => void
+}) {
+  const { modelSearch, modelText, t, renderMenuSlot, useMobile } = props
+  const mobile = useMobile()
+  const [query, setQuery] = useState('')
+  const focusSearch = useCallback((node: HTMLInputElement | null) => {
+    if (!mobile) node?.focus()
+  }, [mobile])
+  const updateQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
+  const [pins, setPins] = useState(() => {
+    try { return pinsFromStorage() } catch (_error) { return [] }
   })
-}
-
-/**
- * Open the selected model's speed settings through the generic pane bridge.
- * @param props - Session model directory, menu controls, and localized text.
- * @returns the menu row when the current model supports an accelerated tier.
- */
-export function ModelSpeedOption(props: SpeedProps<'conversation.input.model.options'>) {
-  const effective = useSpeed(props)
-  const { t, locked, openPane } = props
-  if (effective === undefined) return null
-  return (
-    <button type="button" role="menuitem" className={css.cell} data-model-menu-pane={SPEED_PANE}
-      aria-label={t('speed.aria', { speed: t(`speed.${effective}`) })}
-      disabled={locked} onClick={() => { openPane({ key: SPEED_PANE, title: t('menu.speed') }) }}>
-      <span className={css.cellLabel}>{t('menu.speed')}</span>
-      <span className={css.cellValue}>{t(`speed.${effective}`)}</span>
-      <IconChevronRightOutlineRegular className={css.cellChevron} />
-    </button>
-  )
-}
-
-function focusSpeed(event: KeyboardEvent<HTMLDivElement>): void {
-  if (event.nativeEvent.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
-  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
-  const index = rows.findIndex(row => row === event.target)
-  if (index === -1) return
-  event.preventDefault()
-  event.stopPropagation()
-  const direction = event.key === 'ArrowDown' ? 1 : -1
-  rows[(index + direction + rows.length) % rows.length]?.focus()
-}
-
-/**
- * Show the catalog's speed choices and save explicit user selections.
- * @param props - Session model directory, menu controls, selection action, and locale.
- * @returns the list of tiers for the current model.
- */
-export function ModelSpeedPane(
-  props: SpeedProps<'conversation.input.model.pane'> & Pick<SpeedPaneInjected, 'select' | 'modelText'>,
-) {
-  const { locked, reportFailure, select, t, modelText, useModelSpeedDirectory } = props
-  const effective = useSpeed(props)
-  const speeds = useModelSpeedDirectory(modelSpeeds)
-  const current = useModelSpeedDirectory(state => state.current)
-  const pending = useModelSpeedDirectory(state => state.pending !== null)
-  if (effective === undefined || current === null || speeds === undefined) return null
-  const disabled = locked || pending
-  const choose = (speed: Speed): void => {
-    if (disabled) return
-    void select({ ...current, speed }).then((result) => {
-      if (result?.ok !== false) return
-      const { code, message } = result.error
-      switch (code) {
-        case 'session/writer-held':
-          reportFailure(modelText('error.sessionInUse'))
-          break
-        case 'model-selection/stale-model':
-          reportFailure(t('error.speedStale'))
-          break
-        case 'model-selection/unsupported-speed':
-          reportFailure(t('error.speedUnsupported'))
-          break
-        default: reportFailure(modelText('error.action', { message: `${code}: ${message}` }))
-      }
-    }, (error: unknown) => {
-      reportFailure(modelText('error.action', { message: error instanceof Error ? error.message : String(error) }))
-    })
+  const search = useMemo(() => modelSearch(groups), [groups, modelSearch])
+  const choices = useMemo(() => {
+    const indices = new Map(pins.map((key, i) => [key, i]))
+    return search(query).map(choice => ({ ...choice, rank: indices.get(identity(choice)) ?? pins.length }))
+      .sort((a, b) => a.rank - b.rank)
+  }, [search, query, pins])
+  const list = useRef<HTMLDivElement>(null)
+  const refocus = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    const pin = refocus.current
+    if (pin === null) return
+    refocus.current = null
+    pin.focus({ preventScroll: true })
+    pin.scrollIntoView({ block: 'nearest' })
+  }, [pins])
+  function toggle(key: string, button: HTMLButtonElement) {
+    try {
+      const saved = pinsFromStorage()
+      const rest = saved.filter(pin => pin !== key)
+      const updated = pins.includes(key) ? rest : [key, ...rest]
+      localStorage.setItem(PIN_KEY, JSON.stringify(updated))
+      refocus.current = button
+      setPins(updated)
+    } catch (_error) {
+      report(t('error.pin'))
+    }
   }
-  return (
-    <div onKeyDown={focusSpeed}>
-      {speeds.map((speed) => {
-        const selected = speed === effective
-        return (
-          <button type="button" aria-pressed={selected} autoFocus={selected} tabIndex={selected ? 0 : -1}
-            className={clsx(css.option, selected && css.selected)}
-            aria-disabled={disabled || undefined} key={speed} onClick={() => { choose(speed) }}>
-            <span className={css.optionCopy}>
-              <span className={css.modelName}>{t(`speed.${speed}`)}</span>
-            </span>
-            <span className={css.check}>{selected ? <IconCheckOutlineRegular /> : null}</span>
+  function navigate(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing || Reflect.get(event.nativeEvent, 'keyCode') === 229) return
+    const target = event.target as HTMLElement
+    const fromSearch = target.tagName === 'INPUT'
+    if (fromSearch && event.key === 'Enter') {
+      event.preventDefault()
+      if (!blocked && choices[0]) pick(choices[0])
+      return
+    }
+    if (fromSearch && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    const buttons = list.current?.querySelectorAll<HTMLButtonElement>(target.hasAttribute('data-pin') ? '[data-pin]' : '[data-pick]')
+    if (!buttons?.length) return
+    const index = Array.from(buttons).findIndex(button => button === target)
+    let next: number
+    switch (event.key) {
+      case 'ArrowDown': next = index + 1; break
+      case 'ArrowUp': next = index < 0 ? -1 : index - 1; break
+      case 'Home': next = 0; break
+      case 'End': next = -1; break
+      default: return
+    }
+    event.preventDefault()
+    buttons[(next + buttons.length) % buttons.length]?.focus()
+  }
+  return <div className={css.browser} onKeyDown={navigate}>
+    <Input ref={focusSearch}
+      className={clsx(css.search)} type="text" role="searchbox" aria-label={modelText('search.placeholder')}
+      placeholder={modelText('search.placeholder')} value={query} onChange={updateQuery} />
+    <div className={css.results} ref={list}>
+      {choices.map((choice) => {
+        const { group, model, rank } = choice
+        const key = identity(choice)
+        const pinned = rank < pins.length
+        const selected = current !== undefined && key === identity(current)
+        const name = t('list.choice', { model: model.name, provider: group.name })
+        const pinAction = t(pinned ? 'list.unpin' : 'list.pin', { name })
+        return <div key={key} className={css.row} data-pinned={pinned} data-selected={selected}>
+          <button type="button" className={css.pick} data-pick="" aria-label={name} title={name}
+            aria-pressed={selected} aria-disabled={blocked} onClick={() => { if (!blocked) pick(choice) }}>
+            <span className={css.name}>{renderMenuSlot('conversation.input.model.label', {
+              provider: { id: group.id, name: group.name }, model, placement: 'option', selected,
+            }, { fallback: model.name })}</span>
+            <span className={css.provider}>{group.name}</span>
           </button>
-        )
+          <button type="button" className={css.pin} data-pin="" aria-pressed={pinned} aria-label={pinAction} title={pinAction}
+            onClick={(event) => { toggle(key, event.currentTarget) }}>
+            {pinned ? <IconPinFillRegular size={14} /> : <IconPinOutlineRegular size={14} />}
+          </button>
+        </div>
       })}
+      {!choices.length && <div role="status" className={css.notice}>{modelText(query ? 'search.empty' : 'empty.models')}</div>}
     </div>
-  )
+  </div>
 }
 
 /**
- * Show one or two bolts before the model selector, including when a theme replaces the selector.
- * @param props - Session model directory, saved projection, and locale.
- * @returns the effective accelerated speed status; Standard leaves the slot empty.
+ * Render one anchored dialog; selected values come from the live Session projection.
+ * @param props - Session-scoped picker capabilities and menu extensions.
+ * @returns The combined trigger with its optional panel.
  */
-export function ModelSpeedIndicator(props: SpeedProps<'conversation.input.right'>) {
-  const effective = useSpeed(props)
-  if (effective === undefined || effective === 'standard') return null
-  const label = props.t('speed.aria', { speed: props.t(`speed.${effective}`) })
-  return (
-    <span className={css.speedStatus} role="status" aria-label={label} aria-atomic="true" data-model-speed={effective}>
-      <span className={css.speedStatusLabel}>{label}</span>
-      <span aria-hidden="true">{'\u26a1\ufe0e'}</span>
-      {effective === 'ultrafast' ? <span aria-hidden="true">{'\u26a1\ufe0e'}</span> : null}
-    </span>
-  )
+export function ModelPicker(props: Props) {
+  const { t, modelText, locked, groupsFor, select, reload, useDirectory, useProjection, useDocumentPortal, renderMenuSlot } = props
+  const state = useDirectory(snapshot => snapshot)
+  const preference = useProjection('modelSelection', projection => projection?.speed)
+  const groups = useMemo(() => groupsFor(state.groups), [state.groups, groupsFor, t])
+  const group = groups.find(item => item.id === state.current?.provider)
+  const model = group?.models.find(item => item.id === state.current?.model)
+  const current = useMemo(() => group && model ? { group, model } : undefined, [group, model])
+  const offered = useMemo(() => current ? levels(current) : [], [current])
+  const savedEffort = state.current?.reasoningEffort
+  const withdrawn = !!model && savedEffort !== undefined && !model.reasoning?.efforts.some(item => item.id === savedEffort)
+  // Only a previous catalog for this exact route knows where a removed rung used to be.
+  const [lastValid, setLastValid] = useState<Choice>()
+  useEffect(() => {
+    if (state.status === 'ready' && !withdrawn && current && current.model !== lastValid?.model) setLastValid(current)
+  }, [current, lastValid, state.status, withdrawn])
+  let effective = savedEffort ?? model?.reasoning?.defaultEffort
+  if (withdrawn && current) {
+    const previous = lastValid && identity(lastValid) === identity(current) ? levels(lastValid) : []
+    effective = closestLevel(previous, savedEffort, current) ?? current.model.reasoning?.defaultEffort ?? offered[0]?.id
+  }
+  const caption = withdrawn ? t('trigger.reselect') : offered.find(item => item.id === effective)?.name
+  const speeds = model?.speeds ?? []
+  const speed = preference && speeds.includes(preference) ? preference : 'standard'
+  const next = speeds.length > 1 ? speeds[(speeds.indexOf(speed) + 1) % speeds.length] : undefined
+  const name = model?.name ?? modelText(state.status === 'loading' ? 'trigger.loading' : 'trigger.fallback')
+  const [pane, setPane] = useState<Pane | null>(null)
+  const [error, report] = useState('')
+  const panel = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const modelButton = useRef<HTMLButtonElement>(null)
+  const pending = useRef(false)
+  const id = useId()
+  const anchor: CSSProperties & Record<'--olumi-model-anchor', string> = { '--olumi-model-anchor': `--olumi-model-${id.replace(/[^\w-]/g, '')}` }
+  const Portal = useDocumentPortal()
+  const loading = state.status === 'loading' || state.status === 'idle'
+  const blocked = locked || loading || state.pending !== null || state.routable === null
+  const unavailable = state.routable === false && state.current !== null
+  const catalogIssue = !!state.error || state.failures.length > 0 || unavailable
+  const open = pane !== null && !locked
+  function close() { setPane(null); trigger.current?.focus({ preventScroll: true }) }
+  useEffect(() => {
+    if (!open || !trigger.current) return
+    const doc = trigger.current.ownerDocument
+    const outside = (event: Event) => {
+      const node = event.target as Node
+      if (!panel.current?.contains(node) && !trigger.current?.contains(node)) setPane(null)
+    }
+    const dismiss = () => { setPane(null) }
+    doc.addEventListener('pointerdown', outside, true)
+    doc.addEventListener('focusin', outside, true)
+    doc.addEventListener('olumi:composer-popup', dismiss)
+    return () => {
+      doc.removeEventListener('pointerdown', outside, true)
+      doc.removeEventListener('focusin', outside, true)
+      doc.removeEventListener('olumi:composer-popup', dismiss)
+    }
+  }, [open])
+  useEffect(() => {
+    if (locked) setPane(null)
+    if (pane === 'summary') modelButton.current?.focus({ preventScroll: true })
+    else if (pane && !panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true })
+  }, [locked, pane])
+  function escape(event: KeyboardEvent) {
+    if (!open || event.nativeEvent.isComposing || event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (pane === 'summary') close()
+    else if (pane === 'list') setPane('summary')
+    else setPane('list')
+  }
+  const save = useCallback(async (selection: Selection) => {
+    if (blocked || pending.current) return
+    pending.current = true
+    const origin = panel.current
+    report('')
+    try {
+      const result = await select(selection)
+      if (!trigger.current) return
+      if (result?.ok === true) {
+        if (origin && panel.current === origin) setPane('summary')
+      } else if (result?.ok === false) {
+        const { code, message } = result.error
+        switch (code) {
+          case 'session/writer-held': report(modelText('error.sessionInUse')); break
+          case 'model-selection/stale-model': report(t('error.speedStale')); break
+          case 'model-selection/unsupported-speed': report(t('error.speedUnsupported')); break
+          default: report(modelText('error.action', { message: `${code}: ${message}` }))
+        }
+      } else report(t('error.unavailable'))
+    } catch (reason) {
+      if (trigger.current) report(modelText('error.action', { message: String(reason) }))
+    } finally { pending.current = false }
+  }, [blocked, modelText, select, t])
+  const pick = useCallback((choice: Choice) => {
+    const sameRoute = current && identity(choice) === identity(current)
+    if (sameRoute && !withdrawn) { setPane('summary'); return }
+    const effort = closestLevel(offered, effective, choice)
+    const speeds = choice.model.speeds
+    let switchSpeed = speed
+    if (speed === 'ultrafast' && !speeds?.includes(speed)) switchSpeed = 'fast'
+    void save({ provider: choice.group.id, model: choice.model.id,
+      ...effort === undefined ? {} : { reasoningEffort: effort },
+      ...!sameRoute && speeds?.includes(switchSpeed) ? { switchSpeed } : {},
+    })
+  }, [current, offered, effective, speed, save, withdrawn])
+  const browse = useCallback(() => { setPane('list') }, [])
+  const cycle = useCallback((speed: NonNullable<Selection['speed']>) => {
+    if (state.current) void save({ ...state.current, speed })
+  }, [save, state.current])
+  const commit = useCallback((reasoningEffort: string) => {
+    if (state.current) void save({ ...state.current, reasoningEffort })
+  }, [save, state.current])
+  const controls = { locked: blocked, dismiss: close, reportFailure: report }
+  const back = () => { setPane(pane === 'list' ? 'summary' : 'list') }
+  let label = modelText('trigger.aria', { model: name })
+  if (withdrawn && caption) label = `${label} · ${caption} · ${t('error.effortChanged')}`
+  else if (caption) label = modelText('trigger.ariaEffort', { model: name, effort: caption })
+  return <div className={css.root} onKeyDown={escape}>
+    <button ref={trigger} type="button" data-olumi-model-trigger="" className={css.trigger} style={anchor}
+      title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+      disabled={locked} onClick={(event) => {
+        if (open) { close(); return }
+        event.currentTarget.ownerDocument.dispatchEvent(new CustomEvent('olumi:composer-popup', { detail: 'model' }))
+        setPane(current ? 'summary' : 'list')
+        props.load()
+      }}>
+      {speed !== 'standard' && <Bolt speed={speed} size={13} />}
+      <span className={css.name}>{name}</span>
+      {caption && <span className={css.caption}>{caption}</span>}
+    </button>
+    {open && <Portal>
+      <MenuSurface ref={panel} role="dialog" id={id} tabIndex={-1} data-model-menu="" className={css.panel}
+        data-view={typeof pane === 'string' ? pane : 'detail'} aria-label={modelText('menu.aria')} style={anchor}
+        data-feedback={catalogIssue || !!error || loading || withdrawn}
+        aria-busy={loading || state.pending !== null}>
+        {pane === 'summary' ? <EffortControl key={current && identity(current)} modelRef={modelButton}
+          steps={offered} index={offered.findIndex(item => item.id === (state.pending?.reasoningEffort ?? effective))}
+          speed={speed} next={next} disabled={blocked} speedDisabled={withdrawn} model={name} label={modelText('menu.effort')} t={t}
+          browse={browse} cycle={cycle} commit={commit} /> : <>
+          <div className={css.header}>
+            <button type="button" className={css.back} onClick={back} aria-label={t('list.back')}><IconChevronLeftOutlineRegular size={14} /></button>
+            {pane === 'list' ? t('list.title') : pane.title}
+          </div>
+          {pane === 'list' ? <>
+            <ModelList props={props} groups={groups} current={current} blocked={blocked} pick={pick} report={report} />
+            {renderMenuSlot('conversation.input.model.options', { ...controls, openPane: setPane })}
+          </> : <div className={css.detail}>{renderMenuSlot('conversation.input.model.pane', controls, { entryKey: pane.key })}</div>}
+        </>}
+        {loading && <div role="status" className={css.notice}>{modelText('status.loading')}</div>}
+        {withdrawn && !loading && <div role="alert" className={css.notice}>{t('error.effortChanged')}</div>}
+        {error && <div role="alert" className={css.notice}>{error}</div>}
+        {catalogIssue && <div className={css.notice} role="alert">
+          {state.error ?? (unavailable ? t('error.unavailable') : null)}
+          {state.failures.map(({ id, name, message }) => <div key={id}>{modelText('warning.groupLoad', { name, message })}</div>)}
+          <button type="button" disabled={loading} onClick={() => { report(''); void reload() }}>{modelText('retry')}</button>
+        </div>}
+      </MenuSurface>
+    </Portal>}
+  </div>
 }

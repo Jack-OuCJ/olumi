@@ -96,9 +96,9 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>, mount:
    * the scheduler wake-up the directory's store subscription calls.
    */
   const modelCatalog = createModelCatalog({
-      ctx,
-      directory: mount.directory,
-      schedule() { if (ui.schedule) ui.schedule() }
+    ctx,
+    directory: mount.directory,
+    schedule() { if (ui.schedule) ui.schedule() },
   })
 
   let selectionGeneration = 0
@@ -106,7 +106,7 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>, mount:
    * The seat, rows and effort slider all read the session's directory.
    * @returns whether a directory was there to take the selection.
    */
-  function commitSelection(selection: { provider: string, model: string, reasoningEffort?: string }, picked?: RecentModel) {
+  function commitSelection(selection: { provider: string; model: string; reasoningEffort?: string }, picked?: RecentModel) {
     const dir = modelCatalog.directory()
     if (dir === null) return false
     const generation = ++selectionGeneration
@@ -159,7 +159,9 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>, mount:
   function pickEffort(effort: string | undefined) {
     const snap = modelCatalog.snapshot()
     if (snap === null || snap.current === null) return
-    const selection: { provider: string, model: string, reasoningEffort?: string } = { provider: snap.current.provider, model: snap.current.model }
+    const selection: { provider: string; model: string; reasoningEffort?: string } = {
+      provider: snap.current.provider, model: snap.current.model,
+    }
     if (effort !== undefined) selection.reasoningEffort = effort
     commitSelection(selection)
   }
@@ -232,16 +234,16 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>, mount:
    * (a hoisted declaration); the rest is the second level's state.
    */
   const modelRows = createModelRows({
-      ctx,
-      pickModel,
-      subHoverIntent: cards.subIntent,
-      isSubOpen: cards.subOpen,
-      closeSub: cards.closeAll,
-      openSub: cards.openSub,
-      /** Both cards hang above the seat: a fold's new height moves their top. */
-      reposition: () => cards.position(),
-      /** The host's inline model label, when a plugin owns the rows' words. */
-      label: (group, model, selected) => modelLabel.cell(group, model, selected),
+    ctx,
+    pickModel,
+    subHoverIntent: cards.subIntent,
+    isSubOpen: cards.subOpen,
+    closeSub: cards.closeAll,
+    openSub: cards.openSub,
+    /** Both cards hang above the seat: a fold's new height moves their top. */
+    reposition: () => cards.position(),
+    /** The host's inline model label, when a plugin owns the rows' words. */
+    label: (group, model, selected) => modelLabel.cell(group, model, selected),
   })
 
   /**
@@ -408,7 +410,8 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>, mount:
     const seat = labels.sync()
     speed?.sync(seat === 'noSlot' ? null : labels.seatBox())
     if (seat === 'handedBack' || seat === 'drawnInNewChrome') modelBodySig = ''
-    if (seat === 'handedBack' || seat === 'noSlot') {
+    if (seat === 'handedBack' || seat === 'noSlot' || seat === 'integrated') {
+      if (seat === 'integrated' && !labels.locked()) defaultEffort.sync()
       // The rows' document went with the seat: the cells' portals come off now,
       // rather than on whatever pass rebuilds the cards next.
       modelLabel.publish()
@@ -588,7 +591,7 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>, mount:
         stopSlotsChanged = null
       }
       if (slotsFiber !== null) slotsFiber.dispose()
-    }
+    },
   }
 
   return ui.model.teardown

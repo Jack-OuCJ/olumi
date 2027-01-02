@@ -6,20 +6,36 @@
 export interface PanelMessage {
   role?: string
   content?: unknown
-  source?: { callId?: unknown, kind?: string, form?: string }
+  source?: {
+    callId?: unknown
+    kind?: string
+    form?: string
+    name?: unknown
+    entries?: readonly { name?: unknown; description?: unknown }[]
+    baseline?: true
+    changes?: readonly { path: string; action: 'set' | 'replace' | 'remove' }[]
+  }
   isError?: boolean
+}
+
+/** Model-facing fields of a committed request. Parameter schemas never cross the panel route. */
+export interface PanelHeader {
+  tools?: readonly { name: string; description?: string; deferLoading?: true }[]
+  config: { provider: string; model: string; maxTokens?: number }
 }
 
 export interface PanelEvent {
   type?: string
   seq?: number
   time?: number
-  surfaceOp?: 'append' | { startSeq: number, endSeq: number }
+  surfaceOp?: 'append' | { startSeq: number; endSeq: number }
   data?: PanelMessage & {
-    header?: {
-      tools?: readonly { name: string }[]
-      config?: { model?: unknown, provider?: unknown, maxTokens?: unknown }
-    }
+    header?: PanelHeader
+    usage?: unknown
+    provider?: string
+    model?: string
+    contextWindow?: number
+    targets?: readonly { seq: number; imageIndexes: readonly number[] }[]
     files?: readonly { path?: unknown }[]
     callId?: unknown
     name?: unknown

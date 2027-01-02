@@ -1,7 +1,7 @@
 import { COMPOSER_ATTR, CONTEXT_DISPLAY_PIE, SLOT_NODE_ATTR } from '../../constants'
 import { COMPOSER_CARD_SELECTOR, COMPOSER_DOCK_SELECTOR, COMPOSER_VARIANT_ATTRIBUTE, DIALOG_TRIGGER_SELECTOR } from '../../../../contracts/src/dom.ts'
 import { batchAdditions, observeMatches, subscribeMutations } from '../../../../engine/src/bus.ts'
-import { closestComposerCard, findModelSlotIn, findPrimaryModelSlot, observeComposerCards } from '../../../../engine/src/host.ts'
+import { closestComposerCard, closestConversationSession, conversationSessionId, findModelSlotIn, findPrimaryModelSlot, observeComposerCards } from '../../../../engine/src/host.ts'
 import { readPrefs, subscribePrefs } from '../../core/prefs'
 import { removeStrayNodes } from '../../shared/popover'
 import { setAttributeIfChanged } from '../../../../engine/src/dom.ts'
@@ -9,6 +9,8 @@ import { contextRampKey, isContextDarkTheme, writeContextRamp } from './context-
 import { composerCardOf, contextMeterOf, findContextMeter, markContextMeter, meterOccupancy } from './stats-panel'
 import { fallbackPieRest, paintContextPie, readPieRest, readPieRestColor, releaseContextPie } from './context-meter-pie'
 import { METER_RING_RADIUS, METER_RING_SIZE, ringDash } from './context-meter-face'
+import { connectContext } from './context-popover'
+import { copy } from './copy'
 import type { HostContext } from '../../../../engine/src/host.ts'
 import type { FeatureHandle } from '../../../../engine/src/scheduler.ts'
 import type { FeatureUi } from '../../core/feature'
@@ -60,6 +62,7 @@ export function meterRingOf(node: Element | null | undefined): HTMLElement | nul
 
 /** One drawn ring, with the state of the card it stands in. */
 interface RingFace {
+  context?: ReturnType<typeof connectContext>
   /** The composer card this ring answers, which is what the ring's presses are read against. */
   card: HTMLElement
   ring: HTMLElement
@@ -152,7 +155,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
    * else the reading the card's own host meter still carries behind the paint.
    */
   function readingOf(face: RingFace) {
-    if (face.answered !== null) return face.answered
+    if (face.context || face.answered !== null) return face.answered
     const meter = meterOf(face)
     return meter === null ? null : meterOccupancy(meter)
   }
@@ -168,6 +171,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     button.type = 'button'
     button.setAttribute('aria-haspopup', 'dialog')
     button.setAttribute('aria-expanded', 'false')
+    button.setAttribute('aria-label', copy('context'))
     button.innerHTML = `<svg viewBox="0 0 ${METER_RING_SIZE} ${METER_RING_SIZE}" width="${METER_RING_SIZE}" height="${METER_RING_SIZE}" aria-hidden="true"><circle class="dsh-claude-meter-ring-track" cx="${METER_RING_SIZE / 2}" cy="${METER_RING_SIZE / 2}" r="${METER_RING_RADIUS}"></circle><circle class="dsh-claude-meter-ring-fill" cx="${METER_RING_SIZE / 2}" cy="${METER_RING_SIZE / 2}" r="${METER_RING_RADIUS}" transform="rotate(-90 ${METER_RING_SIZE / 2} ${METER_RING_SIZE / 2})"></circle></svg><span class="dsh-claude-meter-ring-value"></span>`
     root.appendChild(button)
     const face: RingFace = {
@@ -250,7 +254,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     // The ring stands in the card whose meter it hides, so the words it mirrors
     // are that card's trigger's: a docked conversation's meter is its own.
     const trigger = triggerOf(face)
-    if (trigger !== null) {
+    if (!face.context && trigger !== null) {
       const label = trigger.getAttribute('aria-label')
       if (label !== null) setAttributeIfChanged(face.button, 'aria-label', label)
     }
@@ -274,6 +278,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
 
   /** Say on the ring whether the host's panel is open, as that card's trigger says it. */
   function mirrorExpanded(face: RingFace) {
+    if (face.context) return
     const trigger = triggerOf(face)
     setAttributeIfChanged(face.button, 'aria-expanded', trigger !== null && trigger.getAttribute('aria-expanded') === 'true' ? 'true' : 'false')
   }
@@ -290,6 +295,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   }
 
   function dropFace(face: RingFace) {
+    face.context?.dispose()
     if (face.ring.parentElement !== null) face.ring.parentElement.removeChild(face.ring)
     if (face.hiddenMeter !== null) face.hiddenMeter.removeAttribute(METER_HIDDEN_ATTR)
     face.hiddenMeter = null
@@ -306,6 +312,16 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     if (place === null) return null
     const face = ensureFace(card)
     placeRing(face, place.slot, place.seat)
+    const id = conversationSessionId(closestConversationSession(card)) || undefined
+    if (face.context?.id !== id) {
+      face.context?.dispose()
+      face.answered = null
+      face.context = id ? connectContext(face.button, id, (value) => {
+        face.answered = value
+        paintRing(face)
+      }) : undefined
+      face.ring.toggleAttribute('data-olumi-pressure', !!id)
+    }
     hideHostMeter(face)
     return face
   }
@@ -353,11 +369,13 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   // The old dock's meter would reserve a statistics line until the next
   // scheduler pass. Seat the replacement on the mounting batch so the
   // transcript and rail both start with the composer at its toolbar height (D40).
-  const offArrivals = subscribeMutations(document.body, { childList: true, subtree: true, beforePaint: true }, records => {
+  const offArrivals = subscribeMutations(document.body, { childList: true, subtree: true, beforePaint: true }, (records) => {
     if (!document.body.hasAttribute(COMPOSER_ATTR)) return
     const arrived: HTMLElement[] = []
     const add = (card: Element | null | undefined) => {
-      if (card instanceof HTMLElement && card.isConnected && card.matches(COMPOSER_CARD_SELECTOR) && !arrived.includes(card)) arrived.push(card)
+      if (card instanceof HTMLElement && card.isConnected && card.matches(COMPOSER_CARD_SELECTOR) && !arrived.includes(card)) {
+        arrived.push(card)
+      }
     }
     for (const node of batchAdditions(records).added) {
       add(node)
@@ -390,8 +408,11 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   // slot: this one sweeps it out before drawing its own.
   removeStrayNodes(document, `[${METER_RING_ATTR}]`, [])
   ui.meterRing = {
-      skipOnContentOnly: true,
+    skipOnContentOnly: true,
     sync: syncRing,
+    reposition() {
+      for (const face of faces.values()) face.context?.position()
+    },
     // The ring's plate colour comes off the page's own styles, which a pass
     // reads in its read phase alone (D40).
     measure() {
@@ -429,7 +450,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
      */
     setReading(percent: number | null) {
       const face = primaryFace()
-      if (face === null || face.answered === percent) return
+      if (face === null || face.context || face.answered === percent) return
       face.answered = percent
       paintRing(face)
     },

@@ -1,0 +1,30 @@
+diff --git a/packages/client/ui-model-selection/src/client/index.ts b/packages/client/ui-model-selection/src/client/index.ts
+index 702fe66a10c1866a5d2073003f34f5fa7a4a857d..563df3e1d7ab17e168d0485bb35e0bea915aac21 100644
+--- a/packages/client/ui-model-selection/src/client/index.ts
++++ b/packages/client/ui-model-selection/src/client/index.ts
+@@ -20,7 +20,8 @@ import { IconDataOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/cl
+ import { modelSelectable, type ModelDirectoryState } from './directory.ts'
+ import { ModelDirectoryResolver } from './service.ts'
+ import type { ModelSelectInjected } from './slots.ts'
+-import { ModelSelect } from './ModelSelect.tsx'
++import { ModelSeat } from './ModelSelect.tsx'
++export type { ModelPickerOwner } from './ModelSelect.tsx'
+ import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
+ import { pickerGroups } from './provider-order.ts'
+ 
+@@ -170,6 +170,7 @@ export function apply(ctx: ClientContext): void {
+       name: 'conversation.input.model',
+       locale: NS,
+       children: {
++        'conversation.input.model.picker': { kind: 'single', scope: 'session' },
+         'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true },
+         'conversation.input.model.teamIcon': { kind: 'single', scope: 'session', inline: true },
+         'conversation.input.model.options': { kind: 'list', scope: 'session' },
+@@ -190,6 +191,6 @@ export function apply(ctx: ClientContext): void {
+             : Promise.resolve(undefined),
+         }
+       },
+-    }, ModelSelect))
++    }, ModelSeat))
+   })
+ }

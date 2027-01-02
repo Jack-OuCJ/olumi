@@ -12,6 +12,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../api/session-controller/tsconfig.host.json"
+    },
+    {
       "path": "../../api/settings-controller"
     },
     {
@@ -40,6 +43,9 @@
     },
     {
       "path": "../ui-renderer"
+    },
+    {
+      "path": "../ui-responsive"
     },
     {
       "path": "../ui-session"

@@ -168,10 +168,59 @@ index 56247a9cd9bac0839e52185a1805df85c794f2ea..539745e75c28ec2e55cfc13465051d0d
        "path": "../../credentials/credentials"
      },
 diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
-index 520c8d911ffade739e5ff5352f4216d4229fbdc4..31acbd999ca1e5dfc50ee543456df40efbb60686 100644
+index 520c8d911ffade739e5ff5352f4216d4229fbdc4..0f16a14aba38f3d0234140447899833bbcb2fe16 100644
 --- a/packages/client/ui-model-selection/src/client/ModelSelect.tsx
 +++ b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
-@@ -692,7 +692,11 @@ export function ModelSelect(
+@@ -25,6 +25,48 @@ import css from './ModelSelect.module.css'
+ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
+ import { pickerGroups } from './provider-order.ts'
+ 
++type ModelParts = 'conversation.input.model.label' | 'conversation.input.model.teamIcon'
++  | 'conversation.input.model.options' | 'conversation.input.model.pane'
++
++function modelSearch(groups: Parameters<typeof pickerGroups>[0]) {
++  const choices = groups.flatMap(group => group.models.map(model => ({ group, model })))
++  const index = new TextSearchIndex(choices, ({ group, model }) => ({
++    fuzzy: [model.name, model.id, group.name, group.id], substring: [model.description],
++  }))
++  return (query: string) => index.search(query)
++}
++
++/** Menu and search operations retained by the original model entry. */
++export interface ModelPickerOwner {
++  locked: boolean
++  renderMenuSlot: PropsRenderSlots<ModelParts>['renderSlot']
++  modelSearch: typeof modelSearch
++}
++
++declare module '@deepseek-ai/dsh-client-ui-slots/client' {
++  interface SlotMap {
++    /** Optional composer picker retaining the model owner's search and menu contributions. */
++    'conversation.input.model.picker': {
++      kind: 'single'
++      scope: 'session'
++      owner: ModelPickerOwner
++    }
++  }
++}
++
++/**
++ * Keep menu extensions with their declaring entry when a product supplies the picker.
++ * @param props - Bound model slot and authorized menu renderers.
++ * @returns The product picker, or the original menu when no picker is registered.
++ */
++export function ModelSeat(props: ModelSelectInjected & PropsLocale<'model'> & PropsRuntime<'conversation.input.model'>
++  & PropsRenderSlots<ModelParts | 'conversation.input.model.picker'>) {
++  if (!props.available) return null
++  return props.renderSlot('conversation.input.model.picker', {
++    locked: props.locked, renderMenuSlot: props.renderSlot, modelSearch,
++  }, { fallback: <ModelSelect {...props} /> })
++}
++
+ /** Which pane the dropdown shows: the root menu, one drilled-in list, or a plugin-owned detail pane. */
+ type Pane =
+   | { kind: 'root' }
+@@ -692,7 +734,11 @@ export function ModelSelect(
            )}
            {pane.kind === 'detail' && (
              <div className={clsx(css.groups, 'scrollable')}>
@@ -185,10 +234,10 @@ index 520c8d911ffade739e5ff5352f4216d4229fbdc4..31acbd999ca1e5dfc50ee543456df40e
            )}
          </MenuSurface>
 diff --git a/packages/client/ui-model-selection/src/client/directory.ts b/packages/client/ui-model-selection/src/client/directory.ts
-index 859ba6b4a0ef6878db7812dec2163052934c8373..f55d75a461483b763136ec749f08e867f0ff71e6 100644
+index 859ba6b4a0ef6878db7812dec2163052934c8373..fe3d533b11748b1ffbb3286f896547c327ff59b3 100644
 --- a/packages/client/ui-model-selection/src/client/directory.ts
 +++ b/packages/client/ui-model-selection/src/client/directory.ts
-@@ -95,14 +95,17 @@ export class ModelDirectory {
+@@ -95,21 +95,36 @@ export class ModelDirectory {
      return this.store.getSnapshot()
    }
  
@@ -209,7 +258,27 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..f55d75a461483b763136ec749f08e867
      this.assertAvailable()
      const previous = this.store.getSnapshot().current
      const previousEffort = previous?.reasoningEffort ?? (previous === null ? undefined : this.catalog.reasoningFor(previous)?.defaultEffort)
-@@ -117,7 +120,7 @@ export class ModelDirectory {
+     const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection)?.defaultEffort
+     const generation = ++this.generation
+     this.store.update((s) => { s.status = 'selecting'; s.pending = selection; s.error = null })
+-    const result = await this.selectModel(selection)
++    let result: RemoteResult<SessionSelectModelValue>
++    try {
++      result = await this.selectModel(selection)
++    } catch (error) {
++      if (!this.disposed && generation === this.generation) {
++        this.store.update((s) => {
++          s.status = 'error'
++          s.pending = null
++          s.error = feedback === 'store' ? String(error) : null
++        })
++      }
++      throw error
++    }
+     if (this.disposed || generation !== this.generation) {
+       return result.ok ? { ok: true, value: undefined } : result
+     }
+@@ -117,7 +132,7 @@ export class ModelDirectory {
        this.store.update((s) => {
          s.status = 'error'
          s.pending = null
@@ -218,7 +287,7 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..f55d75a461483b763136ec749f08e867
        })
        return result
      }
-@@ -156,7 +159,7 @@ export class ModelDirectory {
+@@ -156,7 +171,7 @@ export class ModelDirectory {
    }
  
    private assertAvailable(): void {

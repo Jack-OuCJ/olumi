@@ -31,6 +31,7 @@ export interface PickerInjected {
 }
 
 const PIN_KEY = 'olumi-ui:pinned-models'
+const HOVER_DELAY = 100
 function identity({ group, model }: Choice) { return JSON.stringify([group.id, model.id]) }
 function pinsFromStorage(): string[] {
   const data: unknown = JSON.parse(localStorage.getItem(PIN_KEY) ?? '[]')
@@ -163,30 +164,37 @@ function ModelList({ props, groups, current, blocked, pick, report }: {
 export function ModelPicker(props: Props) {
   const { t, modelText, locked, groupsFor, select, reload, useDirectory, useProjection, useDocumentPortal, renderMenuSlot } = props
   const state = useDirectory(snapshot => snapshot)
-  const preference = useProjection('modelSelection', projection => projection?.speed)
+  const projection = useProjection('modelSelection', value => value)
+  // The directory retains its previous selection while a settings change reloads the catalog.
+  const selected = projection?.next ?? state.current
+  const preview = state.pending && state.pending.provider === selected?.provider && state.pending.model === selected.model
+    ? state.pending : null
   const groups = useMemo(() => groupsFor(state.groups), [state.groups, groupsFor, t])
-  const group = groups.find(item => item.id === state.current?.provider)
-  const model = group?.models.find(item => item.id === state.current?.model)
+  const group = groups.find(item => item.id === selected?.provider)
+  const model = group?.models.find(item => item.id === selected?.model)
   const current = useMemo(() => group && model ? { group, model } : undefined, [group, model])
   const offered = useMemo(() => current ? levels(current) : [], [current])
-  const savedEffort = state.current?.reasoningEffort
+  const savedEffort = selected?.reasoningEffort
   const withdrawn = !!model && savedEffort !== undefined && !model.reasoning?.efforts.some(item => item.id === savedEffort)
   // Only a previous catalog for this exact route knows where a removed rung used to be.
   const [lastValid, setLastValid] = useState<Choice>()
   useEffect(() => {
     if (state.status === 'ready' && !withdrawn && current && current.model !== lastValid?.model) setLastValid(current)
   }, [current, lastValid, state.status, withdrawn])
-  let effective = savedEffort ?? model?.reasoning?.defaultEffort
+  let effective = preview?.reasoningEffort ?? savedEffort ?? model?.reasoning?.defaultEffort
   if (withdrawn && current) {
     const previous = lastValid && identity(lastValid) === identity(current) ? levels(lastValid) : []
     effective = closestLevel(previous, savedEffort, current) ?? current.model.reasoning?.defaultEffort ?? offered[0]?.id
   }
   const caption = withdrawn ? t('trigger.reselect') : offered.find(item => item.id === effective)?.name
   const speeds = model?.speeds ?? []
+  const preference = preview?.speed ?? projection?.speed
   const speed = preference && speeds.includes(preference) ? preference : 'standard'
   const next = speeds.length > 1 ? speeds[(speeds.indexOf(speed) + 1) % speeds.length] : undefined
   const name = model?.name ?? modelText(state.status === 'loading' ? 'trigger.loading' : 'trigger.fallback')
-  const [pane, setPane] = useState<Pane | null>(null)
+  const [view, setPane] = useState<Pane | 'hover' | null>(null)
+  const hovering = view === 'hover'
+  const pane = hovering ? 'summary' : view
   const [error, report] = useState('')
   const panel = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -196,10 +204,23 @@ export function ModelPicker(props: Props) {
   const anchor: CSSProperties & Record<'--olumi-model-anchor', string> = { '--olumi-model-anchor': `--olumi-model-${id.replace(/[^\w-]/g, '')}` }
   const Portal = useDocumentPortal()
   const loading = state.status === 'loading' || state.status === 'idle'
+  const showLoading = loading && !current
   const blocked = locked || loading || state.pending !== null || state.routable === null
   const unavailable = state.routable === false && state.current !== null
   const catalogIssue = !!state.error || state.failures.length > 0 || unavailable
   const open = pane !== null && !locked
+  const timer = useRef<number | undefined>(undefined)
+  const cancelHover = useCallback(() => { window.clearTimeout(timer.current) }, [])
+  useEffect(() => cancelHover, [cancelHover, locked, view])
+  function show(mode: 'hover' | 'summary' | 'list') {
+    trigger.current?.ownerDocument.dispatchEvent(new CustomEvent('olumi:composer-popup', { detail: 'model' }))
+    setPane(mode)
+    props.load()
+  }
+  function leave() {
+    cancelHover()
+    if (hovering) timer.current = window.setTimeout(() => setPane(value => value === 'hover' ? null : value), HOVER_DELAY)
+  }
   function close() { setPane(null); trigger.current?.focus({ preventScroll: true }) }
   useEffect(() => {
     if (!open || !trigger.current) return
@@ -209,20 +230,26 @@ export function ModelPicker(props: Props) {
       if (!panel.current?.contains(node) && !trigger.current?.contains(node)) setPane(null)
     }
     const dismiss = () => { setPane(null) }
+    const escapePreview = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) dismiss()
+    }
+    if (hovering) doc.addEventListener('keydown', escapePreview)
     doc.addEventListener('pointerdown', outside, true)
     doc.addEventListener('focusin', outside, true)
     doc.addEventListener('olumi:composer-popup', dismiss)
     return () => {
+      doc.removeEventListener('keydown', escapePreview)
       doc.removeEventListener('pointerdown', outside, true)
       doc.removeEventListener('focusin', outside, true)
       doc.removeEventListener('olumi:composer-popup', dismiss)
     }
-  }, [open])
+  }, [open, hovering])
   useEffect(() => {
-    if (locked) setPane(null)
+    if (locked) { setPane(null); return }
+    if (hovering) return
     if (pane === 'summary') modelButton.current?.focus({ preventScroll: true })
     else if (pane && !panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true })
-  }, [locked, pane])
+  }, [locked, pane, hovering])
   function escape(event: KeyboardEvent) {
     if (!open || event.nativeEvent.isComposing || event.key !== 'Escape') return
     event.preventDefault()
@@ -240,7 +267,7 @@ export function ModelPicker(props: Props) {
       const result = await select(selection)
       if (!trigger.current) return
       if (result?.ok === true) {
-        if (origin && panel.current === origin) setPane('summary')
+        if (origin && panel.current === origin) setPane(value => value === 'list' ? 'summary' : value)
       } else if (result?.ok === false) {
         const { code, message } = result.error
         switch (code) {
@@ -280,12 +307,20 @@ export function ModelPicker(props: Props) {
   else if (caption) label = modelText('trigger.ariaEffort', { model: name, effort: caption })
   return <div className={css.root} onKeyDown={escape}>
     <button ref={trigger} type="button" data-olumi-model-trigger="" className={css.trigger} style={anchor}
-      title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={locked} onClick={(event) => {
+      title={open ? undefined : label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+      onPointerEnter={(event) => {
+        cancelHover()
+        const button = event.currentTarget
+        if (event.pointerType !== 'mouse' || event.buttons || open || locked || !current) return
+        timer.current = window.setTimeout(() => {
+          if (button.isConnected && !button.disabled && button.ownerDocument.body.dataset.olumiAutoPopover === 'all') show('hover')
+        }, HOVER_DELAY)
+      }} onPointerLeave={leave} onPointerDown={cancelHover}
+      disabled={locked} onClick={() => {
+        cancelHover()
+        if (hovering) { setPane('summary'); return }
         if (open) { close(); return }
-        event.currentTarget.ownerDocument.dispatchEvent(new CustomEvent('olumi:composer-popup', { detail: 'model' }))
-        setPane(current ? 'summary' : 'list')
-        props.load()
+        show(current ? 'summary' : 'list')
       }}>
       {speed !== 'standard' && <Bolt speed={speed} size={13} />}
       <span className={css.name}>{name}</span>
@@ -293,11 +328,12 @@ export function ModelPicker(props: Props) {
     </button>
     {open && <Portal>
       <MenuSurface ref={panel} role="dialog" id={id} tabIndex={-1} data-model-menu="" className={css.panel}
+        onPointerEnter={cancelHover} onPointerLeave={leave}
         data-view={typeof pane === 'string' ? pane : 'detail'} aria-label={modelText('menu.aria')} style={anchor}
-        data-feedback={catalogIssue || !!error || loading || withdrawn}
+        data-feedback={catalogIssue || !!error || showLoading || withdrawn}
         aria-busy={loading || state.pending !== null}>
         {pane === 'summary' ? <EffortControl key={current && identity(current)} modelRef={modelButton}
-          steps={offered} index={offered.findIndex(item => item.id === (state.pending?.reasoningEffort ?? effective))}
+          steps={offered} index={offered.findIndex(item => item.id === effective)}
           speed={speed} next={next} disabled={blocked} speedDisabled={withdrawn} model={name} label={modelText('menu.effort')} t={t}
           browse={browse} cycle={cycle} commit={commit} /> : <>
           <div className={css.header}>
@@ -309,8 +345,8 @@ export function ModelPicker(props: Props) {
             {renderMenuSlot('conversation.input.model.options', { ...controls, openPane: setPane })}
           </> : <div className={css.detail}>{renderMenuSlot('conversation.input.model.pane', controls, { entryKey: pane.key })}</div>}
         </>}
-        {loading && <div role="status" className={css.notice}>{modelText('status.loading')}</div>}
-        {withdrawn && !loading && <div role="alert" className={css.notice}>{t('error.effortChanged')}</div>}
+        {showLoading && <div role="status" className={css.notice}>{modelText('status.loading')}</div>}
+        {withdrawn && !showLoading && <div role="alert" className={css.notice}>{t('error.effortChanged')}</div>}
         {error && <div role="alert" className={css.notice}>{error}</div>}
         {catalogIssue && <div className={css.notice} role="alert">
           {state.error ?? (unavailable ? t('error.unavailable') : null)}

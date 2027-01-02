@@ -17,8 +17,8 @@ import type manifest from './hero-menu.manifest'
 export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   /** Air between the trigger and its card, as the skin's other pickers take. */
   const GAP = 6
-  /** The two triggers, and the card once it is stamped. */
-  const TRIGGER_SELECTOR = '[data-dsh-claude-part~="hero-workspace-row"] [aria-haspopup="menu"]'
+  /** The directory reserves hover for the full path and opens only on explicit activation. */
+  const TRIGGER_SELECTOR = '[data-dsh-claude-part~="hero-workspace-row"] [aria-haspopup="menu"]:not([data-olumi-folder] *)'
 
   /** The hero workspace row, cached while it stays first (D9). */
   const findHeroWorkspaceRow = cacheFirstMatch<HTMLElement>('[data-dsh-claude-part~="hero-workspace-row"]')

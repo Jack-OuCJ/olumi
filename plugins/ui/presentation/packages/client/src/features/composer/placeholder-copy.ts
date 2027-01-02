@@ -164,7 +164,7 @@ export function createPlaceholderCopy(cards: MatchList<HTMLElement>, placeholder
    * words back; a node whose text no longer matches what was written is left
    * alone, because the host has re-rendered it since.
    */
-  const replaced = new Map<HTMLElement, { original: string, written: string }>()
+  const replaced = new Map<HTMLElement, { original: string; written: string }>()
 
   /** The words the skin's hint shows, in the shell's language. */
   function targetHint(hero: boolean) {
@@ -324,7 +324,11 @@ export function createPlaceholderCopy(cards: MatchList<HTMLElement>, placeholder
       if (affected.length === 0 || heldByComposition()) return
       const target = targetHint(hero)
       for (const card of affected) {
-        for (const hint of card.querySelectorAll<HTMLElement>(HINT_ATTRIBUTE)) rewriteNode(hint, target)
+        for (const hint of card.querySelectorAll<HTMLElement>(HINT_ATTRIBUTE)) {
+          // Lexical may commit after the input event and before the registry sees the stand-in.
+          if (hint.hasAttribute(SYNTHETIC_ATTR) && !wantsStandIn(card)) hint.remove()
+          else rewriteNode(hint, target)
+        }
       }
     },
     /**

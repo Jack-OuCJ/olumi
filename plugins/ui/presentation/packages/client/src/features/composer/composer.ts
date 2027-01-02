@@ -63,11 +63,6 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
   const responsive = createComposerResponsive()
   const stopViewportFollow = createComposerViewportFollow()
   const skills = createSkillReferences()
-  /**
-   * The attachment tiles the skin marked, read once at install so a generation
-   * whose teardown a hot reload dropped still has its marks swept.
-   */
-  const markedTiles = new Set<Element>(document.querySelectorAll('[data-dsh-claude-attachment]'))
 
   /**
    * A composition has landed: the hint's writes were held back while one was in
@@ -78,6 +73,18 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     requestFrame({ write() { placeholderCopy.settle(hero, active) } })
   }
   document.addEventListener('compositionend', onCompositionEnd, true)
+
+  // A text field matches :focus-visible even on a pointer press. Mark only
+  // focus actually transferred by Tab, never a cursor key in an active editor.
+  let tabbing = false
+  let tabCard: HTMLElement | null = null
+  function clearTabFocus() {
+    tabbing = false
+    tabCard?.removeAttribute('data-olumi-tab-focus')
+    tabCard = null
+  }
+  function onKeyUp() { tabbing = false }
+  document.addEventListener('keyup', onKeyUp, true)
 
   /**
    * Read the page's composer state. The host marks the conversation root
@@ -128,75 +135,16 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
    * feature's scheduler pass, so no host class fragment is read here (D40).
   */
   const ATTACHMENT_PRESENT = `${COMPOSER_ATTACHMENT_ITEM_SELECTOR}, ${ATTACHMENT_RAIL} img`
-  /**
-   * The attachment tiles the stylesheet reshapes into thumbnails. They are
-   * found here once per pass and marked, so the rules read one attribute
-   * instead of re-running this list, with its structural :has(img), on every
-   * DOM change.
-   */
-  const ATTACHMENT_TILES = `${ATTACHMENT_RAIL} :is([data-dsh-claude-part~="attachment-image-item"], [data-dsh-claude-part~="attachment-thumbnail"], [data-dsh-claude-part~="attachment-item"]:has(img), [data-dsh-claude-part~="composer-card-box"]:has(img))`
-  const ATTACHMENT_TILE_ATTR = 'data-dsh-claude-attachment'
   /** The pass's mark on a card holding attachments, which the host submits without any text. */
   const ATTACHED_ATTR = 'data-has-attachments'
-  /**
-   * The card's attachment nodes, as the restyle looks for them. A node the host
-   * moves during a rebuild keeps its part mark, which lets the previous holder
-   * answer until the rebuilt rail arrives.
-   */
-  const ATTACHMENT_ANYWHERE = COMPOSER_ATTACHMENT_ITEM_SELECTOR
-  /**
-   * The card a node was last seen holding attachments in, kept after the node
-   * leaves the page: the host unmounts the rail and mounts it again as one
-   * draft, and a rail the page has just lost is the card's own, on its way back.
-   */
-  const lastHolder = new WeakMap<Element, Element>()
-  /** The nodes whose card that list answers for while they stand off the page, with the pass each was lost in. */
-  const heldNodes = new Map<Element, number>()
-  /** The passes run so far, so a lost rail answers for the one pass that reads the card next. */
-  let passCount = 0
-
-  /**
-   * Mark the cards that carry attachments, and the tiles inside them, and keep
-   * the rail that answers for a card the host has just rebuilt: the host unmounts
-   * the rail and mounts it again as one draft, so the pass that reads the card
-   * after that commit finds the rail in the node list every matched node's
-   * holder was read to.
-   */
+  /** Read the committed rail, not a retained thumbnail from a prior draft. */
   function syncAttachments(cards: readonly HTMLElement[]) {
-    passCount += 1
-    const tiles = new Set<Element>()
     for (const card of cards) {
-      const held = [...heldNodes.keys()].some(node => lastHolder.get(node) === card)
-      const carries = active && (card.querySelector(ATTACHMENT_PRESENT) !== null || held)
+      const carries = active && card.querySelector(ATTACHMENT_PRESENT) !== null
       if (carries) {
         setAttributeIfChanged(card, ATTACHED_ATTR, 'true')
-        for (const tile of card.querySelectorAll(ATTACHMENT_TILES)) tiles.add(tile)
       } else {
         card.removeAttribute(ATTACHED_ATTR)
-      }
-    }
-    // The skin wrote every mark, so the sweep reads its own registry (D40)
-    // rather than querying the document for the attribute each pass.
-    for (const marked of markedTiles) {
-      if (tiles.has(marked) && marked.isConnected) continue
-      if (marked.isConnected) marked.removeAttribute(ATTACHMENT_TILE_ATTR)
-      markedTiles.delete(marked)
-    }
-    for (const tile of tiles) {
-      tile.toggleAttribute(ATTACHMENT_TILE_ATTR, true)
-      markedTiles.add(tile)
-    }
-    // The rail answering for a card in the middle of a rebuild is the one the
-    // page has just lost: it answers for the pass that reads the card after
-    // the commit, and a node back on the page keeps its card from then on.
-    for (const [node, lostIn] of [...heldNodes]) {
-      if (node.isConnected || lostIn < passCount - 1) heldNodes.delete(node)
-    }
-    if (!active) heldNodes.clear()
-    for (const card of cards) {
-      for (const node of card.querySelectorAll(ATTACHMENT_ANYWHERE)) {
-        lastHolder.set(node, card)
-        if (!node.isConnected && !heldNodes.has(node)) heldNodes.set(node, passCount)
       }
     }
   }
@@ -243,13 +191,10 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
         if (control === 'stop') stop ??= button
         else send ??= button
       }
-      // Two buttons stand in one place, so the draft decides which of them the
-      // page keeps: an empty card leaves the stop, one with text or attachments
-      // the submit, which the host enables on the same condition.
-      const submitLive = !card.hasAttribute(DRAFT_EMPTY_ATTR) || card.hasAttribute(ATTACHED_ATTR)
-      const standing = stop === null || send === null
-        ? stop ?? send
-        : submitLive ? send : stop
+      // While typing the next draft, keep Stop in place. Enter still follows the
+      // session's queue/steer policy; a denied cancellation leaves Send alone.
+      const standing = stop ?? send
+      card.toggleAttribute('data-olumi-stoppable', stop !== null)
       for (const button of primaries) {
         const hidden = button !== standing
         if (hidden !== button.hasAttribute(HIDDEN_ATTR)) button.toggleAttribute(HIDDEN_ATTR, hidden)
@@ -383,7 +328,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     if (!card.hasAttribute(COMPOSER_VARIANT_ATTRIBUTE)) return false
     const primaries = [...card.querySelectorAll<HTMLElement>(PRIMARY_SELECTOR)]
     if (primaries.length === 0) return true
-    if (!primaries.every(button => button.hasAttribute(CONTROL_ATTR))) return false
+    if (!primaries.every(button => button.getAttribute(CONTROL_ATTR) === primaryAction(button))) return false
     return primaries.filter(button => !button.hasAttribute(HIDDEN_ATTR)).length === 1
   }
 
@@ -460,6 +405,9 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     if (controlsChanged) responsive.measure()
     const { affected, pending } = affectedCards(records)
     skills.sync(affected)
+    // Removing the final image does not necessarily change any toolbar control.
+    if (affected.length && records.some(record => record.type === 'childList')) syncAttachments(affected)
+    if (affected.length !== 0) responsive.measureDraft(affected)
     if (pending.length === 0) {
       if (active) placeholderCopy.beforePaint(affected, hero)
       return
@@ -551,10 +499,25 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
       skills.sync(liveCards())
     },
     onInput() {
+      clearTabFocus()
       placeholderCopy.onInput(hero, active)
     },
-    onPointerDown: focusEditorOnPress,
-    onKey: openFilePicker,
+    onFocusIn(target) {
+      const navigating = tabbing
+      clearTabFocus()
+      if (!navigating || !target.matches(COMPOSER_INPUT_SELECTOR)) return
+      tabCard = target.closest<HTMLElement>(COMPOSER_CARD_SELECTOR)
+      tabCard?.toggleAttribute('data-olumi-tab-focus', true)
+    },
+    onPointerDown(target) {
+      clearTabFocus()
+      focusEditorOnPress(target)
+    },
+    onKey(event) {
+      clearTabFocus()
+      tabbing = event.key === 'Tab' && !event.isComposing
+      openFilePicker(event)
+    },
     /**
      * The card's arrangement follows its width, which a scroll leaves as it
      * was; the transcript follows the card's own size change.
@@ -572,6 +535,8 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     active = false
     heroCard = null
     document.removeEventListener('compositionend', onCompositionEnd, true)
+    document.removeEventListener('keyup', onKeyUp, true)
+    clearTabFocus()
     placeholderCopy.dispose()
     responsive.dispose()
     stopViewportFollow()
@@ -586,9 +551,7 @@ export function install(_ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     chatHidden = false
     for (const card of portraitCards) card.removeAttribute(MOBILE_PORTRAIT_ATTR)
     portraitCards.clear()
-    markedTiles.clear()
-    heldNodes.clear()
-    const marks = ['data-composer-variant', ATTACHED_ATTR, ATTACHMENT_TILE_ATTR, DRAFT_EMPTY_ATTR, COMPOSING_CARD_ATTR, CONTROL_ATTR, HIDDEN_ATTR, STAMPED_PART_ATTR]
+    const marks = ['data-composer-variant', 'data-olumi-stoppable', ATTACHED_ATTR, DRAFT_EMPTY_ATTR, COMPOSING_CARD_ATTR, CONTROL_ATTR, HIDDEN_ATTR, STAMPED_PART_ATTR]
     for (const mark of marks) {
       for (const marked of document.querySelectorAll(`[${mark}]`)) marked.removeAttribute(mark)
     }

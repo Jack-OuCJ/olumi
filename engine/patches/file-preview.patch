@@ -613,7 +613,7 @@ index 93d9b3bdb1c2299b76a390c63d522343c8f81e9d..f148d66477c425cd62374c336e708a62
      "src/types.ts",
      "src/changes.ts",
 diff --git a/packages/client/ui-chat/tests/user-content.client.spec.tsx b/packages/client/ui-chat/tests/user-content.client.spec.tsx
-index af2d2b8afd5dff5e9e9e364f2b1b61aed7b47345..9f7a7cebe5fbc2a39bd49b2b776547cad84e3116 100644
+index af2d2b8afd5dff5e9e9e364f2b1b61aed7b47345..dad98147f596aff1956525c3e0ab08c1f2f7f70e 100644
 --- a/packages/client/ui-chat/tests/user-content.client.spec.tsx
 +++ b/packages/client/ui-chat/tests/user-content.client.spec.tsx
 @@ -81,7 +81,7 @@ async function bench() {
@@ -625,6 +625,21 @@ index af2d2b8afd5dff5e9e9e364f2b1b61aed7b47345..9f7a7cebe5fbc2a39bd49b2b776547ca
      ctx.slots.register({ name: 'conversation.user.text.node', key: 'folder', inject: () => ({ keyedHooks }) }, FolderReference)
      ctx.slots.register({ name: 'conversation.user.text.node', key: 'skill', inject: () => ({ openSkill }) }, SkillReference)
      ctx.slots.inject('conversation.chat.user.images', () => ctx.slots.register({ name: 'conversation.chat.user.images' }, function ImageProbe(props) {
+@@ -165,6 +165,14 @@ describe('user Content Factory', () => {
+     expect(b.loadImage).not.toHaveBeenCalled()
+   })
+ 
++  it('omits an empty reply bubble for whitespace beside an image', async () => {
++    const b = await bench()
++    const content = { ...empty, text: '  \n ', attachments: [durable] }
++    const view = b.render(b.factory({ content, facts: {}, loadImage: b.loadImage }))
++    expect(view.getByTestId('image')).toBeTruthy()
++    expect(view.container.querySelector('[data-message-bubble]')).toBeNull()
++  })
++
+   it.each([
+     { label: 'one durable image', attachments: [durable], compact: false },
+     { label: 'one preview', attachments: [preview], compact: false },
 diff --git a/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx b/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx
 index 116f68f0395bf101c455f4f45148c9b396a25e73..563432a0fe5f52eaedb21d29e5d473bdc4bc9af6 100644
 --- a/packages/client/ui-conversation/tests/user-text-component-fixture.client.tsx

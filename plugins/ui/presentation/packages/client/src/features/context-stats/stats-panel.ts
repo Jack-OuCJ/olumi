@@ -153,7 +153,7 @@ export function contextPanel() {
   const dialogs = dialogList().all()
   for (let i = 0; i < dialogs.length; i++) {
     const dialog = dialogs[i]
-    if (dialog.getAttribute('aria-modal') === 'true') continue
+    if (dialog.getAttribute('aria-modal') === 'true' || dialog.hasAttribute('data-olumi-context')) continue
     if (dialog.querySelector(HOST_STATS_DIALOGS) !== null) continue
     if (dialog.querySelector(':scope > dl') === null) continue
     return dialog

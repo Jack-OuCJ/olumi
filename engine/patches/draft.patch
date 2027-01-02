@@ -1,0 +1,489 @@
+diff --git a/packages/client/ui-conversation/src/client/stop-shortcut.ts b/packages/client/ui-conversation/src/client/stop-shortcut.ts
+index 1c5a0cc584649f1a0aac6e03d75db67fc9f65320..98c457b581d9d9b5e697e4cc1ae7fd31c5e31869 100644
+--- a/packages/client/ui-conversation/src/client/stop-shortcut.ts
++++ b/packages/client/ui-conversation/src/client/stop-shortcut.ts
+@@ -4,16 +4,15 @@ import type { Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
+ import type { UiSession } from '@deepseek-ai/dsh-client-ui-session/client'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+-import { StopSequence } from './stop-sequence.ts'
+ 
+ /**
+- * Subscribe fixed input to the same Session cancellation used by the stop button.
+- * @param shortcuts - window keyboard arbitration and the current validated sequence interval, read at each first press.
++ * Route one unconsumed Escape to the same Session cancellation used by the stop button.
++ * @param shortcuts - window keyboard arbitration after local handlers.
+  * @param sessions - live Session identities and lifecycle sources.
+  * @param openTurn - stable current-turn source for a live Session binding.
+- * @param uiSession - effective pending interaction of each Session.
++ * @param uiSession - effective pending interaction and cancellation access for each Session.
+  * @param cancel - scoped stop operation that preserves Queue and reports failures.
+- * @returns disposer releasing the input subscription, pending watches and expiry timer.
++ * @returns disposer releasing the input subscription.
+  */
+ export function installStopShortcut(
+   shortcuts: Shortcuts,
+@@ -22,44 +21,34 @@ export function installStopShortcut(
+   uiSession: UiSession,
+   cancel: (sessionId: SessionId) => void,
+ ): () => void {
+-  let unwatch = (): void => {}
+-  const sequence = new StopSequence(() => shortcuts.stopSequenceMs, () => {
+-    unwatch()
+-    unwatch = () => {}
+-  })
+-  const reset = (): void => { sequence.reset() }
+-  const off = shortcuts.observeFixedInput((input) => {
+-    if (input.type === 'reset') { reset(); return }
++  return shortcuts.observeFixedInput((input) => {
++    if (input.type === 'reset') return
+     const { gesture, context } = input
+     if (gesture.code !== 'Escape' || gesture.repeat || gesture.composing || gesture.defaultPrevented
+       || gesture.control || gesture.alt || gesture.shift || gesture.meta || context.modal !== null
+-      || context.region === 'terminal' || context.target === null) { reset(); return }
++      || context.region === 'terminal' || context.target === null) return
+     const target = context.target
+     const occurrence = target.closest<HTMLElement>('[data-conversation-session]')
+     const region = target.closest('[data-conversation-region]')
+     if (occurrence === null || region === null || !occurrence.contains(region)
+-      || target.closest('[data-approval-key], iframe, .xterm, [inert]') !== null) { reset(); return }
++      || target.closest('[data-approval-key], iframe, .xterm, [inert]') !== null) return
+     const sessionId = occurrence.dataset.conversationSession as SessionId
+     const binding = sessions.binding(sessionId)
+-    if (binding === undefined) { reset(); return }
+-    const turnSource = openTurn(binding)
+-    const currentTurn = (): number | undefined => {
+-      const session = binding.session.getSnapshot()
+-      if (!session.running || session.removed
+-        || (session.subagent !== null && session.subagent.address.mode !== 'continuable')
+-        || uiSession.pendingInteractions.getSnapshot().get(sessionId) !== undefined) return undefined
+-      return turnSource.getSnapshot()
+-    }
+-    const turn = currentTurn()
+-    if (turn === undefined) { reset(); return }
++    if (binding === undefined) return
++    const session = binding.session.getSnapshot()
++    if (!session.running || session.removed
++      || (session.subagent !== null && session.subagent.address.mode !== 'continuable')
++      || uiSession.pendingInteractions.getSnapshot().get(sessionId) !== undefined
++      || openTurn(binding).getSnapshot() === undefined) return
++    // whenAccess synchronously installs for a current grant. Never retain a gesture for a later grant.
++    const access = { allowed: false }
++    const release = uiSession.whenAccess(sessionId, 'session/cancel', () => {
++      access.allowed = true
++      return []
++    })
++    release()
++    if (!access.allowed) return
+     input.consume()
+-    const stopped = sequence.press({ sessionId, turn, generation: binding, region, cancel: () => { cancel(sessionId) } })
+-    if (stopped) return
+-    const changed = (): void => {
+-      if (sessions.binding(sessionId) !== binding || currentTurn() !== turn) reset()
+-    }
+-    const disposers = [turnSource.subscribe(changed), binding.session.subscribe(changed), uiSession.pendingInteractions.subscribe(changed)]
+-    unwatch = () => { for (const dispose of disposers) dispose() }
++    cancel(sessionId)
+   })
+-  return () => { off(); reset() }
+ }
+diff --git a/packages/client/ui-conversation/src/client/input/editor/view-binding.ts b/packages/client/ui-conversation/src/client/input/editor/view-binding.ts
+index cb3050f..5aff429 100644
+--- a/packages/client/ui-conversation/src/client/input/editor/view-binding.ts
++++ b/packages/client/ui-conversation/src/client/input/editor/view-binding.ts
+@@ -29,6 +29,7 @@ export function installDraftKeyboardDismissal(editor: LexicalEditor, destination
+ 
+ interface DraftViewGate {
+   locked: boolean
++  promptDenied?: boolean
+   machineBusy: boolean
+   canSteerQueue: boolean
+   running: boolean
+@@ -141,7 +142,7 @@ export function installDraftKeymap(
+       if (gate.current.machineBusy || gate.current.locked) return false
+       return keyboard.recallHistory(direction)
+     },
+-    canSubmit: () => !gate.current.locked && !gate.current.machineBusy,
++    canSubmit: () => !gate.current.locked && !gate.current.machineBusy && !gate.current.promptDenied,
+     submit: (accelerated) => {
+       const g = gate.current
+       // Empty-draft accelerated Enter acts on the queue instead of the
+diff --git a/packages/client/ui-conversation/tests/stop-shortcut.client.spec.ts b/packages/client/ui-conversation/tests/stop-shortcut.client.spec.ts
+index 4bb28dc0c134f710e0f910e010f91eb7ac827676..32433d4a93a73e745a6f1f367f0c522c06afecb8 100644
+--- a/packages/client/ui-conversation/tests/stop-shortcut.client.spec.ts
++++ b/packages/client/ui-conversation/tests/stop-shortcut.client.spec.ts
+@@ -20,7 +20,7 @@ afterEach(async () => {
+   vi.useRealTimers()
+ })
+ 
+-async function bench() {
++async function bench(stopSequenceMs = 500) {
+   const runtime = await SlotTestRuntime.create()
+   disposers.push(() => runtime.dispose())
+   const cancel = vi.fn(() => Promise.resolve({ ok: true as const, value: { accepted: true as const } }))
+@@ -37,7 +37,7 @@ async function bench() {
+   const conversation = new UiConversation(runtime.ctx, runtime.sessions)
+   let listener: Parameters<Shortcuts['observeFixedInput']>[0] | undefined
+   const shortcuts = {
+-    stopSequenceMs: 500,
++    get stopSequenceMs() { return stopSequenceMs },
+     observeFixedInput: (callback: NonNullable<typeof listener>) => {
+       listener = callback
+       return () => { listener = undefined }
+@@ -67,33 +67,62 @@ async function bench() {
+     return consume
+   }
+   return { runtime, cancel, input, root, press, dispose,
++    setIntervalMs: (ms: number) => { stopSequenceMs = ms },
+     reset: () => listener?.({ type: 'reset' }),
+     events: reference.binding.eventSource as MutableSessionEventSource }
+ }
+ 
+ describe('fixed stop routing', () => {
+-  it('cancels through the scoped ConversationController only after two eligible Escapes', async () => {
+-    const b = await bench()
+-    expect(b.press()).toHaveBeenCalledOnce()
++  it.each(['chat', 'composer'])('stops with one unconsumed Escape in %s at default settings', async (region) => {
++    const b = await bench(500)
++    const target = region === 'chat' ? b.root : b.input
++    b.press({ defaultPrevented: true }, target)
++    b.press({ composing: true }, target)
++    b.press({ repeat: true }, target)
++    b.press({}, target, { modal: 'settings' })
+     expect(b.cancel).not.toHaveBeenCalled()
+-    b.press()
++    expect(b.press({}, target)).toHaveBeenCalledOnce()
++    expect(b.cancel).toHaveBeenCalledOnce()
++  })
++
++  it('stops on the first Escape even with an 800 ms sequence interval', async () => {
++    const b = await bench(800)
++    expect(b.press()).toHaveBeenCalledOnce()
+     await Promise.resolve()
+     expect(b.cancel).toHaveBeenCalledOnce()
+   })
+ 
+   it.each(['repeat', 'composing', 'defaultPrevented', 'control', 'alt', 'shift', 'meta'] as const)(
+-    'clears the sequence when %s owns a key', async (field) => {
++    'leaves the key unconsumed when %s owns it', async (field) => {
+       const b = await bench()
+-      b.press()
+       expect(b.press({ [field]: true })).not.toHaveBeenCalled()
+-      b.press()
+       expect(b.cancel).not.toHaveBeenCalled()
+       b.press()
+       expect(b.cancel).toHaveBeenCalledOnce()
+     },
+   )
+ 
+-  it('clears on other keys, local consumption, modal ownership and leaving Conversation', async () => {
++  it('ignores a live interval change after registration', async () => {
++    const b = await bench()
++    b.setIntervalMs(1000)
++    expect(b.press()).toHaveBeenCalledOnce()
++    expect(b.cancel).toHaveBeenCalledOnce()
++  })
++
++  it('does not consume a denied cancellation or replay it on a later grant', async () => {
++    const b = await bench()
++    const access = vi.spyOn(b.runtime.ctx.remoteAccess, 'whenResourceAccess').mockImplementationOnce(() => () => {})
++    try {
++      expect(b.press()).not.toHaveBeenCalled()
++    } finally {
++      access.mockRestore()
++    }
++    expect(b.cancel).not.toHaveBeenCalled()
++    expect(b.press()).toHaveBeenCalledOnce()
++    expect(b.cancel).toHaveBeenCalledOnce()
++  })
++
++  it('ignores other keys, local consumption, modal ownership and leaving Conversation', async () => {
+     const b = await bench()
+     for (const invalidate of [
+       () => b.press({ code: 'KeyA' }), () => b.reset(),
+@@ -101,47 +130,37 @@ describe('fixed stop routing', () => {
+       () => b.press({}, document.body),
+       () => b.press({}, b.input, { region: 'terminal' }),
+     ]) {
+-      b.press()
+       invalidate()
+-      b.press()
+       expect(b.cancel).not.toHaveBeenCalled()
+-      b.reset()
+     }
+   })
+ 
+-  it('never combines a press with the next turn even while running remains true', async () => {
++  it('does not carry a held key into another turn while running remains true', async () => {
+     const b = await bench()
+-    b.press()
+     b.events.append({ type: 'event', event: { type: 'turn/end', seq: SessionSeq(2), time: 2,
+       data: { turn: 1, reason: { kind: 'completed' } } } })
++    expect(b.press()).not.toHaveBeenCalled()
+     b.events.append({ type: 'event', event: { type: 'turn/start', seq: SessionSeq(3), time: 3, data: { turn: 2 } } })
+-    b.press()
++    expect(b.press({ repeat: true })).not.toHaveBeenCalled()
+     expect(b.cancel).not.toHaveBeenCalled()
+     b.press()
+     expect(b.cancel).toHaveBeenCalledOnce()
+   })
+ 
+-  it('clears when an approval appears and disappears between presses', async () => {
++  it('does not consume Escape while this Session has a pending approval', async () => {
+     const b = await bench()
+     const publish = b.runtime.ctx.uiSession.registerPendingInteraction<SessionPendingInteractionBase>(() => 0)
+-    b.press()
+     const remove = publish({ kind: 'approval', key: 'request-a', sessionId: 's1' as SessionId }, async () => {})
+     expect(b.press()).not.toHaveBeenCalled()
+     remove()
+-    b.press()
+-    expect(b.cancel).not.toHaveBeenCalled()
+-    const removeSecond = publish({ kind: 'approval', key: 'request-b', sessionId: 's1' as SessionId }, async () => {})
+-    removeSecond()
+-    b.press()
+     expect(b.cancel).not.toHaveBeenCalled()
+     b.press()
+     expect(b.cancel).toHaveBeenCalledOnce()
+   })
+ 
+-  it("keeps this Session's double-Escape sequence when another Session gains a pending interaction", async () => {
++  it('stops the focused Session when another Session has a pending interaction', async () => {
+     const b = await bench()
+     const publish = b.runtime.ctx.uiSession.registerPendingInteraction<SessionPendingInteractionBase>(() => 0)
+-    b.press()
+     const remove = publish({ kind: 'approval', key: 'request-other', sessionId: 's2' as SessionId }, async () => {})
+     b.press()
+     await Promise.resolve()
+@@ -155,27 +174,22 @@ describe('fixed stop routing', () => {
+       const element = document.createElement(tag!)
+       if (attribute !== '') element.setAttribute(attribute!, attribute === 'class' ? 'xterm' : '')
+       b.root.append(element)
+-      b.press()
+       expect(b.press({}, element)).not.toHaveBeenCalled()
+-      b.press()
+       expect(b.cancel).not.toHaveBeenCalled()
+-      b.reset()
+     }
+   })
+ 
+-  it('clears on running and removed lifecycle changes', async () => {
++  it('rejects idle and removed sessions', async () => {
+     const b = await bench()
+-    b.press()
+     await b.runtime.sessions.updateSessionSnapshot('s1', (draft) => { draft.running = false })
+     expect(b.press()).not.toHaveBeenCalled()
+     await b.runtime.sessions.updateSessionSnapshot('s1', (draft) => { draft.running = true })
+-    b.press()
+-    expect(b.cancel).not.toHaveBeenCalled()
+     await b.runtime.sessions.updateSessionSnapshot('s1', (draft) => { draft.removed = true })
+     expect(b.press()).not.toHaveBeenCalled()
++    expect(b.cancel).not.toHaveBeenCalled()
+   })
+ 
+-  it('requires a live binding and observed turn start before arming', async () => {
++  it('requires a live binding and observed turn start', async () => {
+     const b = await bench()
+     b.root.dataset.conversationSession = 'missing'
+     expect(b.press()).not.toHaveBeenCalled()
+@@ -185,9 +199,8 @@ describe('fixed stop routing', () => {
+     expect(b.cancel).not.toHaveBeenCalled()
+   })
+ 
+-  it('retains the first press across step updates in the same running turn', async () => {
++  it('stops during a step in the running turn', async () => {
+     const b = await bench()
+-    b.press()
+     b.events.append({ type: 'event', event: { type: 'step/start', seq: SessionSeq(2), time: 2,
+       data: { turn: 1, step: 1 } } })
+     b.press()
+@@ -206,18 +219,21 @@ describe('fixed stop routing', () => {
+         childSessionId: 's1' as SessionId, mode: 'continuable' } }
+     })
+     b.press()
+-    b.press()
+     expect(b.cancel).toHaveBeenCalledOnce()
+   })
+ 
+-  it('does not arm without a cancellable live turn or after disposal', async () => {
++  it('does not cancel without a live turn', async () => {
+     const b = await bench()
+     b.events.append({ type: 'event', event: { type: 'turn/end', seq: SessionSeq(2), time: 2,
+       data: { turn: 1, reason: { kind: 'completed' } } } })
+     expect(b.press()).not.toHaveBeenCalled()
+-    b.press()
++    expect(b.cancel).not.toHaveBeenCalled()
++  })
++
++  it('releases the keyboard subscription when disposed during a live turn', async () => {
++    const b = await bench()
+     b.dispose()
+-    b.press()
++    expect(b.press()).not.toHaveBeenCalled()
+     expect(b.cancel).not.toHaveBeenCalled()
+   })
+ })
+diff --git a/packages/client/ui-conversation/tests/input-bar.client.spec.tsx b/packages/client/ui-conversation/tests/input-bar.client.spec.tsx
+index 2c7d03d..c271deb 100644
+--- a/packages/client/ui-conversation/tests/input-bar.client.spec.tsx
++++ b/packages/client/ui-conversation/tests/input-bar.client.spec.tsx
+@@ -1285,6 +1285,22 @@ describe('running and lock semantics', () => {
+     }
+   })
+ 
++  it('keeps Stop available with the next draft and only sends after a deliberate click', () => {
++    const { view, session, stop, sink, shell } = bench({ running: true })
++    writeDraft(shell, '下一条')
++    fireEvent.click(view.getByRole('button', { name: '停止生成' }))
++    expect(stop).toHaveBeenCalledOnce()
++    expect(sink).not.toHaveBeenCalled()
++    act(() => { session.set(snapshotOf({ running: false })) })
++    expect(shell.snapshot.draft).toBe('下一条')
++    const send = view.getByRole('button', { name: '发送消息' })
++    fireEvent.click(send, { detail: 2 })
++    expect(sink).not.toHaveBeenCalled()
++    fireEvent.click(send, { detail: 1 })
++    fireEvent.click(send)
++    expect(sink).toHaveBeenCalledOnce()
++  })
++
+   it('running switches the primary between Stop and Queue Send with the draft', async () => {
+     const { textarea, button, stop, sink, shell } = bench({ running: true })
+     expect(textarea.getAttribute('aria-disabled')).not.toBe('true')
+@@ -1516,8 +1532,10 @@ describe('running and lock semantics', () => {
+   })
+ 
+   it('an idle composer whose access excludes prompting offers no Send', () => {
+-    const { view } = bench({ deniedEndpoints: ['session/prompt'], draft: 'hello' })
++    const { view, textarea, sink } = bench({ deniedEndpoints: ['session/prompt'], draft: 'hello' })
+     expect(view.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
++    fireEvent.keyDown(textarea, { key: 'Enter' })
++    expect(sink).not.toHaveBeenCalled()
+   })
+ 
+   it('a composer whose access has no answer yet keeps its ordinary Send', () => {
+@@ -1554,7 +1572,7 @@ describe('running and lock semantics', () => {
+ 
+     writeDraft(shell, '后续消息')
+     expect(button.getAttribute('aria-label')).toBe('排队发送')
+-    expect(view.queryByRole('button', { name: '停止生成' })).toBeNull()
++    expect(view.getByRole('button', { name: '停止生成' })).toBeTruthy()
+     fireEvent.click(button)
+     expect(sink).toHaveBeenCalledWith('后续消息', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+     await vi.waitFor(() => { expect(button.getAttribute('aria-label')).toBe('停止生成') })
+@@ -1640,7 +1658,7 @@ describe('running and lock semantics', () => {
+     expect(drafted.textarea.getAttribute('aria-disabled')).not.toBe('true')
+     expect(drafted.button.getAttribute('aria-label')).toBe('排队发送')
+     expect(drafted.button.disabled).toBe(false)
+-    expect(drafted.view.queryByRole('button', { name: '停止生成' })).toBeNull()
++    expect(drafted.view.getByRole('button', { name: '停止生成' })).toBeTruthy()
+     fireEvent.click(drafted.button)
+     expect(drafted.sink).toHaveBeenCalledWith('continue', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+ 
+diff --git a/packages/client/ui-attachment/src/client/ComposerAttachments.tsx b/packages/client/ui-attachment/src/client/ComposerAttachments.tsx
+index 5b620d5..e0382dd 100644
+--- a/packages/client/ui-attachment/src/client/ComposerAttachments.tsx
++++ b/packages/client/ui-attachment/src/client/ComposerAttachments.tsx
+@@ -42,6 +42,7 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
+ }) {
+   const remove = useCallback((): void => { onRemove(attachment.id) }, [attachment.id, onRemove])
+   const retry = useCallback((): void => { onRetry(attachment.id) }, [attachment.id, onRetry])
++  const [failedPreview, setFailedPreview] = useState<string | null>(null)
+   const upload = uploads[attachment.id]
+   if (attachment.kind === 'file') {
+     return (
+@@ -67,6 +68,7 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
+   const refusal = upload?.status === 'error' && upload.reason !== undefined
+     ? uploadFailureText(upload.reason)
+     : undefined
++  const previewFailed = failedPreview === attachment.previewUrl
+   return (
+     <div className={css.imageItem}>
+       {refusal !== undefined
+@@ -99,12 +101,20 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
+           : (
+             <button
+               type="button"
+-              className={css.thumbnail}
+-              title={t('image.openOriginal')}
++              className={previewFailed ? `${css.thumbnail} ${css.thumbnailFailed}` : css.thumbnail}
++              title={previewFailed ? t('image.loadFailed') : t('image.openOriginal')}
+               aria-busy={upload?.status === 'uploading'}
+-              onClick={() => { onOpenPreview(attachment) }}
++              onClick={() => {
++                if (previewFailed) setFailedPreview(null)
++                else onOpenPreview(attachment)
++              }}
+             >
+-              <img src={attachment.previewUrl} alt={name} />
++              {previewFailed ? (
++                <span className={css.failureGlyph} role="alert">
++                  <IconRefreshOutlineRegular size={16} />
++                  <span className={css.failureLabel}>{name}: {t('image.loadFailed')}</span>
++                </span>
++              ) : <img src={attachment.previewUrl} alt={name} onError={() => { setFailedPreview(attachment.previewUrl) }} />}
+             </button>
+           )}
+       {upload?.status === 'uploading' && (
+diff --git a/packages/client/ui-attachment/src/client/ComposerAttachments.module.css b/packages/client/ui-attachment/src/client/ComposerAttachments.module.css
+index 6531ed2..5391907 100644
+--- a/packages/client/ui-attachment/src/client/ComposerAttachments.module.css
++++ b/packages/client/ui-attachment/src/client/ComposerAttachments.module.css
+@@ -51,6 +51,14 @@
+   color: var(--dsw-alias-state-error-primary);
+ }
+ 
++.failureLabel {
++  position: absolute;
++  width: 1px;
++  height: 1px;
++  overflow: hidden;
++  clip-path: inset(50%);
++}
++
+ .progressTrack {
+   position: absolute;
+   right: 8px;
+diff --git a/packages/client/ui-attachment/tests/composer-attachments.client.spec.tsx b/packages/client/ui-attachment/tests/composer-attachments.client.spec.tsx
+index 4d76ecc..da14840 100644
+--- a/packages/client/ui-attachment/tests/composer-attachments.client.spec.tsx
++++ b/packages/client/ui-attachment/tests/composer-attachments.client.spec.tsx
+@@ -35,6 +35,7 @@ const t = ((key: string, params?: Readonly<Record<string, unknown>>): string =>
+     'image.preview': '原图预览',
+     'image.closePreview': '关闭原图预览',
+     'image.openOriginal': '查看原图',
++    'image.loadFailed': '图片加载失败',
+     'attachment.dropBlocked': '当前无法添加文件或图片',
+     'attachment.dropTitle': '文件或图片拖动到此处即可添加',
+   }
+@@ -95,6 +96,18 @@ function props(overrides: Partial<ComposerAttachmentsOwnerProps> = {}): Paramete
+ }
+ 
+ describe('ComposerAttachments', () => {
++  it('marks only the unreadable image and leaves its removal and the other preview available', () => {
++    const onRemoveAttachment = vi.fn()
++    const view = render(<ComposerAttachments {...props({
++      attachments: [attachment('unreadable'), attachment('ok')], onRemoveAttachment,
++    })} />)
++    fireEvent.error(view.getByAltText('unreadable.png'))
++    expect(view.getByRole('alert').textContent).toContain('图片加载失败')
++    expect(view.getByAltText('ok.png')).toBeTruthy()
++    fireEvent.click(view.getByRole('button', { name: '移除图片 unreadable.png' }))
++    expect(onRemoveAttachment).toHaveBeenCalledExactlyOnceWith('unreadable')
++  })
++
+   it('accepts file drops anywhere on the document and keeps non-file drags native', () => {
+     const onAddFiles = vi.fn()
+     const view = render(<ComposerAttachments {...props({
+diff --git a/packages/client/ui-chat/src/client/chat/UserContent.tsx b/packages/client/ui-chat/src/client/chat/UserContent.tsx
+index ee5638e..cdcc210 100644
+--- a/packages/client/ui-chat/src/client/chat/UserContent.tsx
++++ b/packages/client/ui-chat/src/client/chat/UserContent.tsx
+@@ -17,7 +17,7 @@ FactoryComponentPropsOf<'conversation.chat.user.content'>) {
+   const { text, attachments, extraBlocks, referenceLabels = EMPTY_LABELS } = content
+   const compactImages = attachments.length > 1
+   const truncated = useCallback((total: number): string => t('json.truncated', { total }), [t])
+-  const showBubble = text !== '' || extraBlocks.length > 0
++  const showBubble = text.trim() !== '' || extraBlocks.length > 0
+   return (
+     <div className={css.userStack}>
+       {attachments.length > 0 && (

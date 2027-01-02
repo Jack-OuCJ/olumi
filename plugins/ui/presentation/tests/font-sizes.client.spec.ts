@@ -25,6 +25,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('starts new drafts at the desktop body size and preserves an explicit composer size', () => {
+  expect(presentationPrefs({}).composerFontSize).toBe('15')
+  expect(presentationPrefs({ composerFontSize: '16' }).composerFontSize).toBe('16')
+})
+
 it('reopens independent size overrides without replacing the host defaults or existing choices', () => {
   const saved = { motion: 'full', interfaceFontSize: '120', sidebarBrand: false, modelDescriptions: false }
   const patch = nativePatch({ sidebarFontSize: '17', composerFontSize: '19', toolbarFontSize: '12', chatFontSize: '18', codeFontSize: '15' })
@@ -98,7 +103,7 @@ it('retains the last committed size when the tab closes during a slow write', as
   } finally { act(() => root.unmount()) }
 })
 
-it('previews input, keeps a failed candidate for retry, then restores 16px', async () => {
+it('previews input, keeps a failed candidate for retry, then restores 15px', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const host = document.createElement('div')
   const root = createRoot(host)
@@ -132,7 +137,7 @@ it('previews input, keeps a failed candidate for retry, then restores 16px', asy
     expect(host.querySelector('[role=alert]')).toBeNull()
     expect(mutate).toHaveBeenCalledTimes(2)
     await act(async () => { host.querySelector('button')!.click() })
-    expect(readPrefs().composerFontSize).toBe('16')
+    expect(readPrefs().composerFontSize).toBe('15')
   } finally {
     act(() => root.unmount())
   }

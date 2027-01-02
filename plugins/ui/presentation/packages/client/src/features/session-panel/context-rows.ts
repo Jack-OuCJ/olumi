@@ -79,8 +79,8 @@ export function contextRows(context: PanelContext): ContextRow[] {
   let hasSkills = false
   for (const part of parts) {
     if (part.kind === 'tools') weights.capability += part.tokens
-    else if (part.kind === 'mcp') { weights.capability += part.tokens; hasMcp = true }
-    else if (part.kind === 'skills') { weights.capability += part.tokens; hasSkills = true }
+    else if (part.kind === 'mcp') { weights.capability += part.tokens; hasMcp ||= part.tokens > 0 }
+    else if (part.kind === 'skills') { weights.capability += part.tokens; hasSkills ||= part.tokens > 0 }
     else weights[part.kind] += part.tokens
   }
   const capabilityLabel: CopyKey = hasMcp && hasSkills ? 'capabilityTokens'
@@ -88,7 +88,7 @@ export function contextRows(context: PanelContext): ContextRow[] {
   const weightTotal = DISPLAY_ORDER.reduce((sum, kind) => sum + weights[kind], 0)
   let allocated = 0
   let cumulative = 0
-  const rows = DISPLAY_ORDER.flatMap(kind => {
+  const rows = DISPLAY_ORDER.flatMap((kind) => {
     const weight = weights[kind]
     if (weight <= 0) return []
     cumulative += weight

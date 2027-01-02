@@ -57,7 +57,7 @@ export interface SeatLabelOptions {
  * slot to stand in, or the seat was drawn — into the cards' existing chrome, or
  * into chrome built new, which holds no rows yet.
  */
-export type SeatPass = 'handedBack' | 'noSlot' | 'drawn' | 'drawnInNewChrome'
+export type SeatPass = 'handedBack' | 'integrated' | 'noSlot' | 'drawn' | 'drawnInNewChrome'
 
 export function createSeatLabels(options: SeatLabelOptions) {
   const { ctx, mount, ui, cards, modelCatalog } = options
@@ -114,7 +114,7 @@ export function createSeatLabels(options: SeatLabelOptions) {
    * session, a catalog still answering, an id its groups do not hold) leaves the
    * mark off.
    */
-  function markSeatModel(current: { group: HostModelGroup, model: HostModelEntry } | null) {
+  function markSeatModel(current: { group: HostModelGroup; model: HostModelEntry } | null) {
     if (current === null) {
       document.body.removeAttribute(MODEL_ATTR)
       return
@@ -169,6 +169,12 @@ export function createSeatLabels(options: SeatLabelOptions) {
     // must not lose its model seat to one (packages/engine/src/host.ts::findPrimaryModelSlot).
     const slot = mount.slot ?? findPrimaryModelSlot()
     modelSlot = slot
+    if (mount.slot === undefined && slot?.querySelector('[data-olumi-model-trigger]')) {
+      if (seatBox !== null) dropModelControl()
+      modelCatalog.directory()
+      markSeatModel(modelCatalog.current(modelCatalog.snapshot()))
+      return 'integrated'
+    }
     // The host combines model and effort in one menu. Keep it as the only
     // shortcut target when it must supply effort, never for an independent picker.
     if (mount.slot === undefined && slot && !readPrefs().effortSlider) {
@@ -232,7 +238,7 @@ export function createSeatLabels(options: SeatLabelOptions) {
       modelBtn.addEventListener('mouseleave', () => {
         if (cards.hoverOn()) cards.scheduleClose()
       })
-      modelBtn.addEventListener('click', e => {
+      modelBtn.addEventListener('click', (e) => {
         e.stopPropagation()
         // Is the card up because the dwell opened it, with the pointer still
         // on this trigger? Then the press keeps it up

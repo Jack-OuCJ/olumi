@@ -7,7 +7,7 @@ import { PACKAGE_NAME } from '../../contracts/src/package.ts'
 import { HOME_LAYOUT_STUDIO, HOME_SESSION_SCOPE_ACTIVE, HOME_SESSION_SCOPE_ALL, HOME_SESSION_SCOPE_WORKSPACE } from '../../contracts/src/prefs.ts'
 import {
   deletionConflict, PRICES_PATH, ROUTE_PREFIX, SESSION_COMPACT_PATH, SESSION_COST_PATH, SESSION_DELETE_PATH,
-  SESSION_PANEL_PATH, SESSION_SEARCH_PATH, USAGE_PATH, USERNAME_PATH,
+  SESSION_PANEL_PATH, SESSION_SEARCH_PATH, SESSION_THRESHOLD_PATH, USAGE_PATH, USERNAME_PATH,
 } from '../../contracts/src/routes.ts'
 import { readField, type DshRequest, type DshResponse, type DshScope, type HostConfigSource } from '../../engine/node/dsh.ts'
 import { harnessPath } from '../../engine/node/harness-home.ts'
@@ -21,7 +21,22 @@ import { compactSession } from './session-compact.ts'
 import { billingRowsOf, createSessionCost } from './session-cost.ts'
 import { SESSION_ID_RE, sessionDirectoryName } from './session-name.ts'
 import { createSessionPanel } from './session-panel.ts'
+import type { PanelPressure } from './session-panel-context.ts'
+import type { ThresholdAction, ThresholdState } from '../../contracts/src/compaction.ts'
 import type { UsageService } from './usage.ts'
+
+/** Host-only access to the agent's scoped backend. Never return its raw pressure header. */
+export interface SessionPolicy {
+  pressure(id: string): Promise<PanelPressure | undefined>
+  threshold(id: string, action?: ThresholdAction): Promise<ThresholdState | undefined>
+}
+
+function parseAction(value: unknown): ThresholdAction | undefined {
+  if (value === 'retry') return value
+  if (!value || typeof value !== 'object' || !('percent' in value) || Object.keys(value).length !== 1) return
+  const { percent } = value
+  if (percent === null || (typeof percent === 'number' && Number.isInteger(percent) && percent >= 20 && percent <= 95)) return { percent }
+}
 
 const BILLING_ROWS_MAX = 32
 const BILLING_ROW_MAX = 256
@@ -73,13 +88,16 @@ async function deleteArchived(ctx: DshScope, res: DshResponse, value: unknown) {
 }
 
 /** Each registration and subscription belongs to this webServer injection. */
-export function registerRoutes(scope: DshScope, config: HostConfigSource, usage: UsageService, observe?: (listener: () => void) => () => void) {
+export function registerRoutes(
+  scope: DshScope, config: HostConfigSource, usage: UsageService,
+  observe?: (listener: () => void) => () => void, policy?: SessionPolicy,
+) {
   const server = scope.webServer
   if (!server) return
   scope.effect(() => {
     const prices = parsePriceDocument(priceSnapshot)
     const sessionCost = createSessionCost(scope, prices)
-    const sessionPanel = createSessionPanel(scope)
+    const sessionPanel = createSessionPanel(scope, policy)
     const sessionSearch = createSessionSearch(scope)
     const disposers = [sessionCost.dispose, sessionPanel.dispose, sessionSearch.dispose]
     let disposed = false
@@ -179,7 +197,35 @@ export function registerRoutes(scope: DshScope, config: HostConfigSource, usage:
       })
     }
     sessionRoute(SESSION_COST_PATH, 'GET', async (id, query) => ({ ok: true, value: await sessionCost.get(id, readBillingRows(query)) }))
-    sessionRoute(SESSION_PANEL_PATH, 'GET', async (id, query) => ({ ok: true, value: await sessionPanel.get(id, query.get('live') === '1') }))
+    sessionRoute(SESSION_PANEL_PATH, 'GET', async (id, query) => {
+      const [value, state] = await Promise.all([
+        sessionPanel.get(id, query.get('live') === '1'),
+        policy?.threshold(id).catch(() => undefined),
+      ])
+      if (!state) return { ok: true, value }
+      // The cached fold carries Auto. Overlay the confirmed trigger on this response
+      // only, so the rail and popover agree without changing a later Auto reading.
+      const context = value.context
+      if (!context || state.percent === null) return { ok: true, value: { ...value, policy: state } }
+      const current = { ...context }
+      if (state.error === 'budget' || state.maxPercent === null || state.percent > state.maxPercent) delete current.compaction
+      else current.compaction = { thresholdTokens: Math.ceil(context.window * state.percent / 100) }
+      return { ok: true, value: { ...value, context: current, policy: state } }
+    })
+    register(SESSION_THRESHOLD_PATH, ['POST'], async (req, res, query, active) => {
+      const id = query.get('id') ?? ''
+      const body = await readJsonBody(req, res, 256)
+      if (!body.ok || !active()) return
+      const action = parseAction(body.value)
+      if (!SESSION_ID_RE.test(id) || action === undefined) {
+        sendJson(res, 400, { ok: false, code: 'invalid' })
+        return
+      }
+      const state = await policy?.threshold(id, action).catch(() => undefined)
+      if (!active()) return
+      if (!state) sendJson(res, 409, { ok: false, code: 'unavailable' })
+      else sendJson(res, 200, { ok: true, policy: state })
+    })
     sessionRoute(SESSION_COMPACT_PATH, 'POST', id => compactSession(scope, id))
 
     return () => {

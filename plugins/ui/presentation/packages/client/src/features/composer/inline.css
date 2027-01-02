@@ -14,8 +14,8 @@ body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]
 body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]:focus-within,
 body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card],
 body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:focus-within {
-  --dsh-claude-inline-editor-start: 44px;
-  --dsh-claude-inline-editor-line-inset: 7px;
+  --olumi-inline-inset: 45px;
+  --dsh-claude-inline-line: max(22px, var(--olumi-composer-font-size, 15px) * 1.466667);
   --dsh-claude-inline-toolbar-gap: 6px;
   background: transparent;
   border: none;
@@ -34,20 +34,6 @@ body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-c
   box-sizing: border-box;
   overflow: visible;
   height: auto;
-}
-/* Studio home also uses the inline variant. Only a conversation gets the
-   taller last line, with both controls centred on it as the text grows. */
-body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]),
-body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:not([data-dsh-claude-part~="card-workspace-trigger"]) {
-  --dsh-claude-inline-line: max(24px, 1.5 * var(--olumi-composer-font-size, 16px));
-  --dsh-claude-inline-padding: 10px;
-  --dsh-claude-inline-line-center: calc(var(--dsh-claude-inline-padding) + 1px + var(--dsh-claude-inline-line) / 2);
-  --dsh-claude-inline-editor-line-inset: calc(var(--dsh-claude-inline-line-center) - 12px);
-  --dsh-claude-inline-end: 44px;
-  --dsh-claude-inline-focus-border: var(--dsw-alias-border-l1);
-  --dsh-claude-inline-focus-ring: 0 0 transparent;
-  --dsh-claude-inline-send-icon: block;
-  --dsh-claude-inline-return-icon: none;
 }
 /* Keep the host viewArea flex contract (`flex: 1 0 auto; min-height: auto`) so
    viewArea stays content-sized and the sticky composerSeat pins to the scrollport
@@ -116,185 +102,82 @@ body[data-dsh-claude-style] [data-dsh-claude-part~="view-area"] {
 body[data-dsh-claude-style] [data-dsh-claude-composer-hidden] [data-composer-seat] {
   display: none;
 }
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]:not([data-has-attachments="true"]) [data-dsh-claude-part~="attachment-rail"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:not([data-has-attachments="true"]) [data-dsh-claude-part~="attachment-rail"] {
-  display: none !important;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"] [data-dsh-claude-part~="attachment-rail"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"] [data-dsh-claude-part~="attachment-rail"] {
-  background: var(--dsw-specific-input-major, #ffffff);
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-bottom: none;
-  border-radius: 14px 14px 0 0;
-  padding: 12px 14px 10px var(--dsh-claude-inline-editor-start);
-  margin: 0;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-  min-height: 162px;
-  height: auto;
-  overflow: visible;
-  /* Flat: the seat's bar is what hides the transcript behind the composer, so
-     the rail needs no canvas-coloured shadow of its own to add to it. */
-  box-shadow: none;
-  position: relative;
-  transition: border-color var(--dsh-claude-timing-feedback), box-shadow var(--dsh-claude-timing-feedback);
-}
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"] [data-dsh-claude-part~="attachment-rail"],
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"] [data-dsh-claude-part~="attachment-rail"] {
-  background: var(--dsw-specific-input-major);
-  border-color: var(--dsw-alias-border-l1);
-}
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-composer-card][data-composer-variant="inline"]:focus-within [data-dsh-claude-part~="attachment-rail"],
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:focus-within [data-dsh-claude-part~="attachment-rail"] {
-  border-color: var(--dsh-claude-inline-focus-border, rgba(20, 20, 19, 0.18));
-}
-body[data-dsh-claude-style][data-ds-dark-theme] [data-composer-card][data-composer-variant="inline"]:focus-within [data-dsh-claude-part~="attachment-rail"],
-body[data-dsh-claude-style][data-ds-dark-theme] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:focus-within [data-dsh-claude-part~="attachment-rail"] {
-  border-color: var(--dsh-claude-inline-focus-border, rgba(250, 249, 245, 0.22));
-}
-/* The attachment rail nests two levels: ComposerAttachments' outer rail wraps
-   AttachmentRail's scrolling inner rail, and both carry the host's own `rail`
-   local name, so the block above would draw the card frame twice — one box
-   inside the other. Only the outer shell carries the frame; the inner
-   scrolling rail stays frameless. The rail's own name is spelt twice on the
-   segment the rule reaches it by: that name is what the shell's frame rule
-   also ends with, and neither declaration carries a weight, so specificity is
-   what stands this rule above it. */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-part~="attachment-rail"][data-dsh-claude-part~="attachment-rail"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-part~="attachment-rail"][data-dsh-claude-part~="attachment-rail"] {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  border-radius: 0;
-  padding: 0;
-  margin: 0;
-  min-height: 140px;
-  height: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-/* Attachment thumbnail card: enlarged by 75% (~140px), matching non-focus
-   border without shadow. The composer pass finds the tiles once per pass and
-   marks them data-dsh-claude-attachment (packages/client/src/features/composer/composer.ts). */
-body[data-dsh-claude-style] [data-composer-card] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-attachment] {
-  width: 140px;
-  height: 140px;
-  min-width: 140px;
-  min-height: 140px;
-  max-width: 140px;
-  max-height: 140px;
-  border-radius: 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  box-shadow: none;
-  overflow: hidden;
-  position: relative;
-  z-index: 5;
-  flex: 0 0 140px;
-  box-sizing: border-box;
-}
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-composer-card] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-attachment] {
-  border-color: var(--dsw-alias-border-l1);
-}
-body[data-dsh-claude-style] [data-composer-card] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-attachment] :is(img, canvas, [data-dsh-claude-part~="attachment-preview"], [data-dsh-claude-part~="attachment-image"]) {
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: cover;
-  display: block;
-  border-radius: 11px;
-}
-body[data-dsh-claude-style] [data-composer-card] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-attachment] :is(button, [role="button"], [data-dsh-claude-part~="attachment-remove"], [data-dsh-claude-part~="badge"], [data-dsh-claude-part~="tag"]) {
+/* One non-scrolling frame covers the rail, text scrollport and fixed action
+   row. The toolbar underneath can wrap independently on narrow screens. */
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]::before {
+  content: "";
   position: absolute;
-  z-index: 6;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-input-scroll],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] [data-input-scroll] {
-  background: var(--dsw-specific-input-major, #ffffff);
+  inset: 0 0 calc(var(--dsh-claude-composer-toolbar-height, 28px) + var(--dsh-claude-inline-toolbar-gap));
+  pointer-events: none;
+  border-radius: 15px;
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 14px;
-  min-height: 38px;
-  height: auto;
-  max-height: var(--dsh-composer-text-max-height, 180px);
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: var(--dsh-claude-inline-padding, 7px) var(--dsh-claude-inline-end, 36px) var(--dsh-claude-inline-padding, 7px) var(--dsh-claude-inline-editor-start);
-  margin: 0;
-  position: relative;
-  z-index: 2;
-  cursor: text;
-  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.03);
-  transition: border-color var(--dsh-claude-timing-feedback), box-shadow var(--dsh-claude-timing-feedback);
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"] [data-input-scroll],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"] [data-input-scroll] {
-  border-top: none;
-  border-radius: 0 0 14px 14px;
-  /* Seamless join with attachment rail above: 1px negative margin prevents subpixel seam without clipping thumbnails */
-  margin-top: -1px;
-  min-height: 32px;
-  padding-block: var(--dsh-claude-inline-padding, 8px) var(--dsh-claude-inline-padding, 6px);
-}
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-composer-card][data-composer-variant="inline"] [data-input-scroll],
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] [data-input-scroll] {
   background: var(--dsw-specific-input-major);
-  border-color: var(--dsw-alias-border-l1);
-  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.03);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
+  transition: border-color var(--dsh-claude-timing-feedback);
 }
-body[data-dsh-claude-style][data-ds-dark-theme] [data-composer-card][data-composer-variant="inline"] [data-input-scroll],
-body[data-dsh-claude-style][data-ds-dark-theme] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] [data-input-scroll] {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]:focus-within::before {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
 }
-/* No workspace picked yet: the host marks the card as a workspace picker with a
-   dashed ring over its whole box. In the single-line form the card is the input
-   box plus the toolbar row on the canvas, so the ring moves onto the input box
-   itself — the host's dashed stroke and colours, hover included — and the
-   card's own ring is dropped. The input box stays flat, the way the host's
-   picker card drops its elevation. */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"]::after,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-dsh-claude-part~="card-workspace-trigger"]::after {
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-olumi-tab-focus]::before {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]:focus-within::before {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"]::after {
   display: none !important;
 }
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"] [data-input-scroll],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-dsh-claude-part~="card-workspace-trigger"] [data-input-scroll] {
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"]::before {
   border-style: dashed;
   border-color: var(--dsw-alias-border-l4);
   box-shadow: none;
-  cursor: pointer;
-  transition: border-color var(--dsh-claude-timing-feedback);
 }
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"]:hover [data-input-scroll],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-dsh-claude-part~="card-workspace-trigger"]:hover [data-input-scroll] {
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"]:hover::before {
   border-color: var(--dsw-alias-state-business-primary);
 }
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-composer-card][data-composer-variant="inline"]:focus-within [data-input-scroll],
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:focus-within [data-input-scroll] {
-  border-color: var(--dsh-claude-inline-focus-border, rgba(20, 20, 19, 0.18));
-  box-shadow: var(--dsh-claude-inline-focus-ring, 0 0 0 1px rgba(20, 20, 19, 0.065)), 0 4px 12px rgba(20, 20, 19, 0.025);
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-dsh-claude-part~="attachment-rail"] {
+  position: relative;
+  min-width: 0;
+  padding: 13px 13px 0;
+  margin: 0;
 }
-body[data-dsh-claude-style][data-ds-dark-theme] [data-composer-card][data-composer-variant="inline"]:focus-within [data-input-scroll],
-body[data-dsh-claude-style][data-ds-dark-theme] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:focus-within [data-input-scroll] {
-  border-color: var(--dsh-claude-inline-focus-border, rgba(250, 249, 245, 0.22));
-  box-shadow: var(--dsh-claude-inline-focus-ring, 0 0 0 1px rgba(250, 249, 245, 0.09)), 0 4px 16px rgba(0, 0, 0, 0.20);
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-dsh-claude-part~="attachment-rail"] [data-dsh-claude-part~="attachment-rail"] {
+  gap: 8px;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
-/* With attachments the rail already carries the card's focus ring, so the
-   input keeps only the deepened drop — its own 1px ring would paint a second
-   line across the seam between the thumbnails and the text. */
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"]:focus-within [data-input-scroll],
-body[data-dsh-claude-style]:not([data-ds-dark-theme]) [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"]:focus-within [data-input-scroll] {
-  box-shadow: 0 4px 12px rgba(20, 20, 19, 0.025);
+body[data-dsh-claude-style] [data-composer-card] button[data-dsh-claude-part~="attachment-thumbnail"] {
+  height: 64px;
+  border-radius: 9px;
 }
-body[data-dsh-claude-style][data-ds-dark-theme] [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"]:focus-within [data-input-scroll],
-body[data-dsh-claude-style][data-ds-dark-theme] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"]:focus-within [data-input-scroll] {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.20);
+body[data-dsh-claude-style] [data-composer-card] [data-dsh-claude-part~="attachment-image-item"]:focus-within button[data-dsh-claude-part~="attachment-remove"] {
+  opacity: 1;
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-input-scroll],
+body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] [data-input-scroll] {
+  box-sizing: border-box;
+  width: 100%;
+  position: relative;
+  margin: 0;
+  padding: 12px var(--olumi-inline-inset);
+  /* A paste scrolls to the caret before the action row moves. Keep the same
+     viewport cap across that transition so the last line stays visible. */
+  max-height: min(138px, var(--dsh-composer-text-max-height, 138px));
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  cursor: text;
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]:is([data-has-attachments], [data-olumi-multiline]) [data-input-scroll] {
+  padding: 3px 16px;
+  margin-block: 9px 43px;
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-dsh-claude-part~="card-workspace-trigger"] [data-input-scroll] {
+  cursor: pointer;
 }
 body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-input-scroll] [data-dsh-claude-part~="input-grow"],
 body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] [data-input-scroll] [data-dsh-claude-part~="input-grow"] {
@@ -339,170 +222,108 @@ body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-c
   pointer-events: none;
   user-select: none;
 }
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="stop"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="stop"] {
+/* The tools and trailing slots share the toolbar's containing block. Its top
+   edge, not a measured toolbar height, pins both actions to the same line. */
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button:is([data-dsh-claude-control="commands"], [data-dsh-claude-control="send"], [data-dsh-claude-control="stop"]) {
   position: absolute;
-  /* Anchor the center of the control to the input line. dsh-mobile
-     expands its touch target to 44px; the extra area grows equally on both sides. */
-  bottom: calc(var(--dsh-claude-composer-toolbar-height, 28px) + var(--dsh-claude-inline-toolbar-gap) + var(--dsh-claude-inline-line-center, 19px));
-  right: calc(var(--dsh-claude-inline-end, 42px) / 2);
-  translate: 50% 50%;
-  top: auto;
-  left: auto;
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  padding: 0;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  inset: auto 8px calc(100% + var(--dsh-claude-inline-toolbar-gap) + 9px) auto;
   z-index: var(--dsh-claude-layer-control);
-}
-/* A portrait mobile plugin centers the same two buttons with a transform paired
-   to a `top` of its own (dsh-remote-web-ui writes `top: 50%` and
-   `translateY(-50%)`). The placement above outranks that `top`, but not the
-   transform: the two together lifted the button half a button above the card,
-   out through its top edge. The skin's own `bottom` is what holds the button on
-   the input line, so the leftover transform goes while that layer owns the
-   page. */
-body[data-dsh-claude-style] [data-composer-card][data-dsh-claude-mobile-portrait] button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-composer-card][data-dsh-claude-mobile-portrait] button[data-dsh-claude-control="stop"] {
-  transform: none;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="send"] {
-  box-shadow: none;
-  background: transparent;
-  color: var(--dsw-alias-label-caption);
-  border: none;
-  cursor: pointer;
-  transition: color var(--dsh-claude-timing-feedback), background-color var(--dsh-claude-timing-feedback);
-}
-/* The host can resolve the primary fill before the mounting batch marks the
-   send button. The disabled ghost must take its final paint immediately (D40). */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]:disabled,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="send"]:disabled {
-  transition: none;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"] :is(svg, [data-dsh-claude-part~="row-chevron"], span) {
-  display: var(--dsh-claude-inline-send-icon, none);
-}
-/* Keep the return glyph on studio home. Conversations use the host's arrow,
-   progress spinner and continue icon. */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]::after,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="send"]::after {
-  content: var(--dsh-claude-inline-return-icon, "");
-  width: 16px;
-  height: 16px;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='miter'%3E%3Cpath d='M8 3.75h5.25v7H3M6 7.75l-3 3 3 3'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='miter'%3E%3Cpath d='M8 3.75h5.25v7H3M6 7.75l-3 3 3 3'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]:not(:disabled):hover,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="send"]:not(:disabled):hover {
-  background: var(--dsh-claude-hover-bg, rgba(0, 0, 0, 0.08));
-  color: var(--dsw-alias-label-primary);
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-draft-empty]) button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-has-attachments="true"] button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card]:not([data-dsh-claude-draft-empty]) button[data-dsh-claude-control="send"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card][data-has-attachments="true"] button[data-dsh-claude-control="send"] {
-  color: var(--dsw-alias-label-primary);
-}
-/* The host disables submission for more than empty drafts (e.g. pending
-   uploads). Only an enabled action gets the solid plate. */
-body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) button[data-dsh-claude-control="send"] {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   min-width: 28px;
-  min-height: 28px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dsw-alias-label-primary);
+  opacity: 1;
+  transform: none;
+  transition: background-color var(--dsh-claude-timing-feedback), scale var(--dsh-claude-timing-feedback);
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="commands"] {
+  left: 8px;
+  right: auto;
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="commands"]:hover:enabled {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]:disabled {
+  background: transparent;
   color: var(--dsw-alias-label-caption);
   cursor: default;
 }
-body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) button[data-dsh-claude-control="send"]:enabled {
-  background-color: var(--dsw-alias-label-primary);
-  color: var(--dsw-specific-input-major);
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]:enabled {
+  background: var(--olumi-send-fill);
+  color: var(--olumi-send-ink);
   cursor: pointer;
 }
-body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) button[data-dsh-claude-control="send"]:enabled:hover {
-  background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 88%, var(--dsw-specific-input-major));
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]:enabled:hover {
+  background: color-mix(in srgb, var(--olumi-send-fill) 92%, black);
 }
-@media (pointer: coarse) {
-  body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) button:is([data-dsh-claude-control="send"], [data-dsh-claude-control="stop"]) {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) button[data-dsh-claude-control="send"]:enabled {
-    border: 8px solid transparent;
-    border-radius: 16px;
-    background-clip: padding-box;
-    box-sizing: border-box;
-  }
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"]:enabled:active {
+  scale: .95;
 }
-html[data-input-modality="keyboard"] body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) [data-input-scroll]:focus-within {
-  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-label-primary));
-  outline-offset: -3px;
-}
-@media (forced-colors: active) {
-  body[data-dsh-claude-style] :is([data-phase="active"], [data-content-phase="active"], [data-dsh-claude-transcript]) [data-composer-card][data-composer-variant="inline"]:not([data-dsh-claude-part~="card-workspace-trigger"]) [data-input-scroll]:focus-within {
-    outline: 2px solid Highlight;
-    outline-offset: -3px;
-  }
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="stop"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="stop"] {
-  /* Claude's stop control is a bare ink circle with a filled square inside; the
-     plate is hover only, and the glyph is the interface ink — not the accent. */
-  background: transparent;
-  color: var(--dsw-alias-label-primary, #161616);
-  /* The host ships this border with `!important`; only this one has to beat it. */
-  border: none !important;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="stop"]:hover:not(:disabled),
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="stop"]:hover:not(:disabled) {
-  background: var(--dsh-claude-hover-bg, rgba(0, 0, 0, 0.08));
-}
-/* Ring and square are both drawn here: the host ships the square alone, as an SVG
-   glyph, and a scaled glyph rasterizes on a subpixel phase of its own, so at 125%
-   and 150% scalings it lands visibly off the ring's centre. */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="stop"]::before,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="stop"]::before {
+/* Keep the glyph alive across the host's Stop → Send DOM replacement. */
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-composer-toolbar]::after {
   content: "";
-  display: block;
   position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 16px;
-  height:  16px;
-  box-sizing: border-box;
-  border: 1.6px solid currentColor;
-  border-radius: 50%;
-  corner-shape: round;
+  z-index: var(--dsh-claude-layer-control);
+  right: 16.5px;
+  bottom: calc(100% + var(--dsh-claude-inline-toolbar-gap) + 17.5px);
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  background: var(--dsw-alias-label-primary);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dsh-claude-duration-instant);
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"][data-olumi-stoppable] [data-composer-toolbar]::after {
+  opacity: 1;
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="send"] svg {
+  opacity: 1;
+  transition: opacity var(--dsh-claude-timing-feedback) var(--dsh-claude-duration-instant);
+}
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control-hidden] {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
 }
 body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="stop"] svg,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="stop"] svg {
-  display: none;
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control-hidden] svg {
+  opacity: 0;
+  transition: none;
 }
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="stop"]::after,
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="stop"]::after {
-  content: "";
-  display: block;
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 4px;
-  height:  4px;
-  border-radius: 1.2px;
-  background: currentColor;
+@media (hover: none), (any-pointer: coarse) {
+  body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button:is([data-dsh-claude-control="commands"], [data-dsh-claude-control="send"], [data-dsh-claude-control="stop"])::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+  body[data-dsh-claude-style] [data-composer-card] button[data-dsh-claude-part~="attachment-remove"] {
+    opacity: 1;
+    width: 26px;
+    height: 26px;
+  }
 }
-/* One place holds one of the two primary buttons a running continuable subagent
-   carries, the other kept off the page by the pass (composer.ts, HIDDEN_ATTR);
-   the selectors repeat the placement's own so this later rule ties it. */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control-hidden],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control-hidden] {
-  display: none;
+@media (forced-colors: active) {
+  body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-composer-toolbar]::after {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] [data-composer-toolbar]::after,
+  body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control] svg,
+  body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control]:enabled:active {
+    transition: none;
+    scale: none;
+  }
 }
 /* Toolbar row below input card. The part names the host's own `row`: the shipped
    input growth wrapper is `grow`, a different local name, so the fixed 28px
@@ -579,28 +400,6 @@ body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-c
   display: inline-flex;
   align-items: center;
   overflow: visible;
-}
-/* Keep the native trigger in its toolbar DOM. Its containing block is the
-   positioned row, so 100% clears the row even when the toolbar wraps. The
-   remaining inset pins it to the editor's last line, below any attachments. */
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="commands"],
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="commands"] {
-  position: absolute;
-  bottom: calc(100% + var(--dsh-claude-inline-toolbar-gap) + var(--dsh-claude-inline-editor-line-inset));
-  left: 10px;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-body[data-dsh-claude-style] [data-composer-card][data-composer-variant="inline"] button[data-dsh-claude-control="commands"]:hover:not(:disabled),
-body[data-dsh-claude-style] [data-dsh-claude-part~="composer-stack"]:not([data-composer-variant="hero"]) [data-composer-card] button[data-dsh-claude-control="commands"]:hover:not(:disabled) {
-  background: var(--dsh-claude-hover-bg, rgba(0, 0, 0, 0.08));
-  color: var(--dsw-alias-label-primary);
 }
 /* The cluster gives up width when the row is short, and the model name is what
    that width comes out of: the label carries its own ellipsis

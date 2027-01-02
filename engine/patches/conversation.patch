@@ -85,7 +85,7 @@ index 86f50dee9af61e09071da46b3e0e1bbaaeea794b..04a442b8a6b506e7523a71e1a72f39dd
    }
  }
 diff --git a/packages/client/ui-conversation/src/client/apply.ts b/packages/client/ui-conversation/src/client/apply.ts
-index 51bd13862d69d16344cd8a90179eb16bac3f6a87..eed29f732da6bce84fb4348e58963c2649d6f994 100644
+index 51bd13862d69d16344cd8a90179eb16bac3f6a87..c0ea46c052cf0df30a907c3dcd1437eb6a1703a6 100644
 --- a/packages/client/ui-conversation/src/client/apply.ts
 +++ b/packages/client/ui-conversation/src/client/apply.ts
 @@ -44,7 +44,7 @@ import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
@@ -97,6 +97,15 @@ index 51bd13862d69d16344cd8a90179eb16bac3f6a87..eed29f732da6bce84fb4348e58963c26
  import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
  import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
  import { InputBar } from './skeleton/InputBar.tsx'
+@@ -281,7 +281,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+     ), 'ui-conversation: fixed stop input')
+     scope.effect(() => {
+       const command: ShortcutFixedCommand = {
+-        id: 'response.stop' as ShortcutCommandId, label: () => t('input.stop'), keys: ['Esc', 'Esc'], bindings: [{ code: 'Escape', modifiers: [] }], group: 'input',
++        id: 'response.stop' as ShortcutCommandId, label: () => t('input.stop'), keys: ['Esc'], bindings: [{ code: 'Escape', modifiers: [] }], group: 'input',
+       }
+       const dispose = scope.shortcuts.registerFixed(command)
+       stopShortcut.set(command.keys)
 @@ -347,6 +347,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
      children: {
        'conversation.session': { kind: 'single', scope: 'session' },
@@ -106,7 +115,7 @@ index 51bd13862d69d16344cd8a90179eb16bac3f6a87..eed29f732da6bce84fb4348e58963c26
        'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' },
        'conversation.input.dock': { kind: 'list', scope: 'session' },
        'conversation.hero.frame': { kind: 'hoc', scope: 'root' },
-@@ -584,11 +585,17 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+@@ -584,11 +586,17 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
    }, InputBar)
  
    slots.inject('main', function* () {
@@ -498,7 +507,7 @@ index 2ba63d6820c89296997aa38d190414617c78af1e..f317a49428ac446e6c5467d4a06e249c
    ConversationContentInputProps, ConversationContentProps, ConversationInputReferenceIconOwnerProps,
    ConversationInjected, ConversationSessionHeaderInjected, ConversationSessionHeaderSlotProps, ConversationShellInjected,
 diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
-index 8ddbba868846f1357b2cb8a1a68729fc6464d122..bfcf23985dc5276113cefa0c0f7c1cee30936045 100644
+index 8ddbba868846f1357b2cb8a1a68729fc6464d122..d84dc9c0d67f6abc9444a670a10702572e7126af 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
 +++ b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
 @@ -115,8 +115,18 @@ export function ConversationContent(props: ConversationContentProps) {
@@ -538,11 +547,11 @@ index 8ddbba868846f1357b2cb8a1a68729fc6464d122..bfcf23985dc5276113cefa0c0f7c1cee
 -        },
          onClose: () => { setPickerOpen(false) },
        })}
-       {renderSlot('conversation.hero.agentPreset', {})}
--      {sessionId === undefined ? null : <div className={css.heroOptions}>{renderSlot('conversation.hero.options', {})}</div>}
 +      {sessionId !== undefined && <div className={css.heroOptions} data-composer-options="">
 +        {renderSlot('conversation.hero.options', props.variant === 'main' ? { workspace } : {})}
 +      </div>}
+       {renderSlot('conversation.hero.agentPreset', {})}
+-      {sessionId === undefined ? null : <div className={css.heroOptions}>{renderSlot('conversation.hero.options', {})}</div>}
      </div>
    )
  

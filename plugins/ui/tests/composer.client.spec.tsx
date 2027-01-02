@@ -35,6 +35,19 @@ it('selects a workspace by identity even when two environments share a directory
   expect(document.activeElement).toBe(trigger)
 })
 
+it('shows only the directory name and exposes the full path on focus and in the menu', () => {
+  const path = '/srv/very-long-checkout/project/'
+  render(<ui.ComposerDirectory label="Working directory" items={[{ ...items[0], path }]}
+    selectedId={items[0].workspaceId} onPick={vi.fn()} />)
+  const trigger = screen.getByRole('button', { name: `Working directory: ${path}` })
+  expect(trigger.textContent).toBe('project')
+  fireEvent.focus(trigger)
+  expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe(path)
+  fireEvent.click(trigger)
+  expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+  expect(screen.getByRole('menuitem', { name: /Alpha/ }).textContent).toContain(path)
+})
+
 async function setup() {
   const runtime = await SlotTestRuntime.create()
   onTestFinished(() => runtime.dispose())
@@ -44,20 +57,36 @@ async function setup() {
   const id = 'session' as SessionId
   await runtime.sessions.add({ id, snapshot: { blank: true } })
   const session = runtime.sessions.retain(id, { source: 'mainView' })
-  onTestFinished(() => session.release())
+  onTestFinished(() => { session.release() })
   const stamp = '2026-01-01T00:00:00Z'
-  await runtime.workspaces.update(draft => {
+  await runtime.workspaces.update((draft) => {
     draft.items = items.map(item => ({
       ...item, sessionIds: item === items[0] ? [id] : [], defaultEnvironmentId: `env-${item.title}` as EnvironmentId,
       createdAt: stamp, updatedAt: stamp,
     }))
   })
-  await runtime.declare({ 'conversation.hero.options': { kind: 'list', scope: 'session' } })
-  const feature = await runtime.mount(ctx => registerComposer(ctx))
+  await runtime.declare({
+    'conversation.hero.options': { kind: 'list', scope: 'session' },
+    'conversation.hero.workspace.mark': { kind: 'list', scope: 'session', inline: true },
+  })
+  const feature = await runtime.mount((ctx) => { registerComposer(ctx) })
   const onPick = vi.fn()
   const workspace = { selectedId: items[0].workspaceId, onPick }
   return { runtime, feature, onPick, workspace, session, id }
 }
+
+it('distinguishes an unresolved execution host from local and remote environments', async () => {
+  const { runtime, session, id, feature } = await setup()
+  runtime.renderSlot('conversation.hero.workspace.mark', {}, { session })
+  expect(screen.queryByText('Local environment')).toBeNull()
+  await runtime.sessions.setProjection(id, 'workingDirectoryHost', null)
+  expect(screen.getByText('Local environment')).toBeTruthy()
+  await runtime.sessions.setProjection(id, 'workingDirectoryHost', { id: 'build', cwd: '/srv/checkout' })
+  expect(screen.queryByText('Local environment')).toBeNull()
+  expect(screen.getByText('build')).toBeTruthy()
+  await feature.dispose()
+  expect(screen.queryByText('build')).toBeNull()
+})
 
 it('uses the current remote directory only for its own workspace and releases the picker with its slot', async () => {
   const { runtime, feature, onPick, workspace, session, id } = await setup()
@@ -76,7 +105,7 @@ it('uses the current remote directory only for its own workspace and releases th
 
 it('shares the directory control with an isolated occupant without leaking the default home or forwarding picks', async () => {
   const { runtime, workspace, session, onPick } = await setup()
-  await runtime.workspaces.update(draft => {
+  await runtime.workspaces.update((draft) => {
     Object.assign(draft.items[0]!, { title: 'default-workspace', path: '/Users/private/default-workspace' })
   })
   runtime.renderSlot('conversation.hero.options', { workspace }, { session })

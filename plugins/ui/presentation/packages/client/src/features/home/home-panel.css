@@ -101,10 +101,6 @@ body[data-dsh-claude-style][data-dsh-claude-home-layout="studio"] [data-dsh-clau
   margin-top: auto;
 }
 
-body[data-dsh-claude-style][data-dsh-claude-home-layout="studio"] [data-dsh-claude-part~="composer-hero"] [data-dsh-claude-part~="hero-workspace-row"] {
-  gap: 8px;
-}
-
 /* When the hero stack carries no context row, the composer card takes the auto
    margin itself so it still rests on the bottom edge. */
 body[data-dsh-claude-style][data-dsh-claude-home-layout="studio"] [data-dsh-claude-part~="composer-hero"]:not([data-dsh-claude-holds~="has-hero-workspace-row"]) :is([data-dsh-claude-holds~="composer-card"], [data-composer-card]) {
@@ -127,23 +123,7 @@ body[data-dsh-claude-style][data-dsh-claude-home-layout="studio"] [data-dsh-clau
    so the clearance joins the sum. */
 body[data-dsh-claude-style][data-dsh-claude-home-layout="studio"] [data-dsh-claude-part~="composer-hero"][data-dsh-claude-mascot-standing] [data-dsh-claude-part~="hero-workspace-row"] {
   padding-right: calc(var(--dsh-composer-side-clearance, 16px) + 150px);
-}
-
-/* The context row's triggers wear Claude's chip: a hairline box on the canvas
-   rather than a bare label. The target list is the composer card's own for these
-   triggers, so the chip carries the same weight and, coming later, wins. */
-body[data-dsh-claude-style] [data-dsh-claude-home-hero] [data-dsh-claude-part~="hero-workspace-row"] :is(button, [role="button"]) {
-  box-sizing: border-box;
-  height: 28px;
-  padding: 0 10px;
-  padding-left: calc(var(--dsh-claude-home-content-inset) - 1px);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary, #161616) 12%, transparent);
-  border-radius: 8px;
-  background: transparent;
-}
-
-body[data-dsh-claude-style] [data-dsh-claude-home-hero] [data-dsh-claude-part~="hero-workspace-row"] :is(button, [role="button"]):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--dsw-alias-label-primary, #161616) 5%, transparent);
+  flex-wrap: wrap;
 }
 
 /* On a narrow page the dashboard centres in the available column; the desktop

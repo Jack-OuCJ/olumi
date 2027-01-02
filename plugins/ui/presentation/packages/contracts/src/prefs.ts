@@ -333,7 +333,7 @@ export const PREFS = {
   interfaceFontSize: { type: 'text', default: INTERFACE_FONT_SIZE_DEFAULT, max: 8 },
   // An unset region keeps the existing host or interface size without copying it into the form.
   chatFontSize: { type: 'text', default: '', max: 8 },
-  composerFontSize: { type: 'text', default: '16', max: 8 },
+  composerFontSize: { type: 'text', default: '15', max: 8 },
   sidebarFontSize: { type: 'text', default: '', max: 8 },
   toolbarFontSize: { type: 'text', default: '', max: 8 },
   codeFontSize: { type: 'text', default: '', max: 8 },

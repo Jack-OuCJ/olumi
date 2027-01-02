@@ -6,6 +6,8 @@
 
 body[data-dsh-claude-style] {
   --dsh-composer-fade-h: 40px;
+  --olumi-send-fill: #c6613f;
+  --olumi-send-ink: #fff;
   /* One box and one ink strength for the controls on the composer's bottom
      line: their words share a control height and tail, and resolve to full
      strength under the pointer instead of each taking a colour of its own. */

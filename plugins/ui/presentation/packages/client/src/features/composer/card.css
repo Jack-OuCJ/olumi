@@ -11,7 +11,7 @@ body[data-dsh-claude-style][data-dsh-claude-palette="claude"] [data-composer-car
   --dsw-alias-label-caption: var(--dsh-claude-input-ink-caption);
   color: var(--dsh-claude-input-ink-primary);
 }
-/* Keep the 16px default on small screens too. An explicit choice takes
+/* Keep the chosen size on small screens too. An explicit choice takes
    precedence over the general mobile input rule and optional card restyle. */
 body[data-dsh-claude-style][data-dsh-claude-composer-font-size] [data-composer-card] :is([data-composer-input], [data-composer-placeholder], [data-dsh-synthetic-placeholder]) {
   font-size: var(--olumi-composer-font-size) !important;
@@ -253,7 +253,7 @@ body[data-dsh-claude-style] [data-dsh-claude-part~="hero-workspace-row"] :is([da
    steer labels are untouched, so a running turn keeps its control even with an
    empty draft. The empty draft is the card's data-dsh-claude-draft-empty mark
    (packages/client/src/features/composer/composer.ts). */
-body[data-dsh-claude-style] [data-composer-card]:not([data-has-attachments="true"])[data-dsh-claude-draft-empty] button[data-dsh-claude-control="send"] {
+body[data-dsh-claude-style] [data-composer-card][data-composer-variant="hero"]:not([data-has-attachments="true"])[data-dsh-claude-draft-empty] button[data-dsh-claude-control="send"] {
   box-sizing: border-box;
   background: transparent;
   color: var(--dsw-alias-label-caption);

@@ -46,7 +46,7 @@ export function createContextStatsBinding(ring: () => HTMLElement | null) {
    * (forgetDetachedBindings): the token above only keeps one generation from
    * binding the same element twice.
    */
-  const boundListeners: { surface: Element, remove: () => void }[] = []
+  const boundListeners: { surface: Element; remove: () => void }[] = []
 
   /**
    * Drop the bindings whose surface the page took out. A session switch
@@ -164,6 +164,7 @@ export function createContextStatsBinding(ring: () => HTMLElement | null) {
     if (surface.__dshContextMeterToken === statsBindingToken) return
     surface.__dshContextMeterToken = statsBindingToken
     const onDown = (event: Event) => {
+      if (surface.hasAttribute('data-olumi-pressure')) return
       if (!ringSurface || !(event instanceof PointerEvent)) return
       const trigger = triggerFor(surface)
       if (trigger === null) return
@@ -180,6 +181,7 @@ export function createContextStatsBinding(ring: () => HTMLElement | null) {
       }))
     }
     const onEnter = () => {
+      if (surface.hasAttribute('data-olumi-pressure')) return
       if (!hoverEnabled()) return
       dwellFace = surface
       hoverIntent.scheduleOpen()
@@ -194,6 +196,7 @@ export function createContextStatsBinding(ring: () => HTMLElement | null) {
     // (shared/popover.ts::pressKeepsPopoverOpen). The line of figures keeps
     // its own press behaviour: it is not a hover trigger
     const onClick = (event: Event) => {
+      if (surface.hasAttribute('data-olumi-pressure')) return
       if (isProgrammaticPress()) return
       const trigger = triggerFor(surface)
       const target = event.target

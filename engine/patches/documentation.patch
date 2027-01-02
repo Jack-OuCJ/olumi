@@ -472,10 +472,18 @@ index 269790d96dcf04333c0d4a8010843186a7eab3da..9c8fb94cbce13ad8f40a6ea8226a4286
 +  en: 20a5876764210d5c
 +  zh: d31984d591f47dc1
 diff --git a/docs/architecture.md b/docs/architecture.md
-index ea1b9a598e74c35851335ccac94ed5c0dd71c1ed..6ae415c1843cafec5234c44916d65f2587f3321d 100644
+index ea1b9a598e74c35851335ccac94ed5c0dd71c1ed..62c72ab1864d14b0561c33f26950d4651c699dec 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -110,7 +110,7 @@ Creation, import, fork and resume go through [`ctx.agents`](../packages/core/age
+@@ -93,6 +93,7 @@ turn/start
+      append entered messages as user/message; reconcile retained runtime context
+      log request/header and request/context as needed
+      derive and freeze model history from the log
++     agent/request-ready (serial) -> wait for compaction or rebuild without reclaiming input
+      stream the bound prepared call -> llm/stream -> agent/assistant-stream start
+        agent/assistant-stream chunk*
+        -> agent/request-finish (a failed attempt is logged first)   keep | retry
+@@ -110,7 +111,7 @@ Creation, import, fork and resume go through [`ctx.agents`](../packages/core/age
  
  Injected context waits for a wake. The `inbox` projection tracks queues and [claims for unopened steps](../packages/core/agent-loop/README.md#returned-input) across Agent lifetimes.
  
@@ -484,7 +492,7 @@ index ea1b9a598e74c35851335ccac94ed5c0dd71c1ed..6ae415c1843cafec5234c44916d65f25
  
  After acceptance and `step/start`, the deprecated `agent/request` hook adjusts controls without changing provider, model, or effort selection; `prepareCall()` binds the adapter. Cancellation during either phase commits neither system candidates nor accepted users. Every attempt refreshes runtime facts and derives history; the first commits both.
  
-@@ -130,6 +130,8 @@ Session consumers know only the current logical format. Header-only `stat` and `
+@@ -130,6 +131,8 @@ Session consumers know only the current logical format. Header-only `stat` and `
  
  **Model-visible means logged.** Every model request must be reconstructable from the log. New model-visible inputs require session events. Plugins changing existing message content register [pure message projections](subsystems/session.md#plugin-owned-message-projections); detached readers supply the same definitions explicitly. Tool changes are capability-independent; [Session tool history](../packages/core/session/README.md) supplies provider declarations.
  
@@ -493,7 +501,7 @@ index ea1b9a598e74c35851335ccac94ed5c0dd71c1ed..6ae415c1843cafec5234c44916d65f25
  **Projection seam.** `dsh-session-projection` owns `ctx.sessionProjections`: registered units fold committed events; carriers read selected client views through `getProjections()`. Domain services await registration, retain private handles, and expose business methods ([registration lifecycle](../packages/session/session-projection/README.md)). `AgentRegistry` exposes turn and step state through `turnBoundaryOf(session)`. `AgentLoop` owns `modelSelection` and inbox state ([loop lifecycle](../packages/core/agent-loop/README.md)).
  
  [Working directories](subsystems/working-directory.md) supply user context and execution paths without changing original project identity, sandbox write roots, or existing process directories.
-@@ -154,6 +156,7 @@ New behavior attaches to a documented extension point. Changing the loop itself
+@@ -154,6 +157,7 @@ New behavior attaches to a documented extension point. Changing the loop itself
  | Add shell execution | register a `ctx.shell` backend; the local one spawns through `ctx.subprocess` |
  | Add persistent terminal execution | register a `ctx.terminals` backend plus `dsh-tool-terminal` |
  | Add a human command | register on `ctx.commands`; it dispatches without a model turn |
@@ -502,10 +510,18 @@ index ea1b9a598e74c35851335ccac94ed5c0dd71c1ed..6ae415c1843cafec5234c44916d65f25
  | Start a Session from an external webhook | register a trusted rule on `ctx.webhookRuntime` and mount a provider adapter |
  | Add filesystem access or policy | register a `ctx.fs` provider or listen to `fs/*` events |
 diff --git a/docs/architecture.zh.md b/docs/architecture.zh.md
-index 584a1d8d342237757d507a63e1333f20befb62c9..6df2efb4c8616c736442ac7928d13ae9c33592a1 100644
+index 584a1d8d342237757d507a63e1333f20befb62c9..dd6a7a47d978a3d5a35cb464bd77d0b613a24206 100644
 --- a/docs/architecture.zh.md
 +++ b/docs/architecture.zh.md
-@@ -110,7 +110,7 @@ turn/end
+@@ -93,6 +93,7 @@ turn/start
+      append entered messages as user/message; reconcile retained runtime context
+      log request/header and request/context as needed
+      derive and freeze model history from the log
++     agent/request-ready (serial) -> wait for compaction or rebuild without reclaiming input
+      stream the bound prepared call -> llm/stream -> agent/assistant-stream start
+        agent/assistant-stream chunk*
+        -> agent/request-finish (a failed attempt is logged first)   keep | retry
+@@ -110,7 +111,7 @@ turn/end
  
  注入的上下文等待正常唤醒。`inbox` 投影记录队列和[为尚未开启的步骤领取的消息](../packages/core/agent-loop/README.zh.md#returned-input)，独立于 Agent 的生命周期。
  
@@ -514,7 +530,7 @@ index 584a1d8d342237757d507a63e1333f20befb62c9..6df2efb4c8616c736442ac7928d13ae9
  
  接纳并记录 `step/start` 后，已弃用的 `agent/request` hook 在不改变提供方、模型或推理强度选择的前提下调整控制参数；`prepareCall()` 绑定适配器。在任一阶段取消，都不会提交系统候选与已接纳用户消息。每次尝试刷新运行时事实并派生历史；首次尝试提交这两者。
  
-@@ -130,6 +130,8 @@ Session 消费方只了解当前逻辑格式。仅 header 的 `stat` 与 `list`
+@@ -130,6 +131,8 @@ Session 消费方只了解当前逻辑格式。仅 header 的 `stat` 与 `list`
  
  **模型可见即已记录。** 每个模型请求都必须能从日志重建。新增模型可见输入需要会话事件。修改现有消息内容的插件注册[纯消息投影](subsystems/session.zh.md#plugin-owned-message-projections)，独立读取器显式传入相同的处理器。 工具变更不依赖能力；[Session 工具历史](../packages/core/session/README.zh.md)提供提供方声明。
  
@@ -523,7 +539,7 @@ index 584a1d8d342237757d507a63e1333f20befb62c9..6df2efb4c8616c736442ac7928d13ae9
  **投影 seam。** `dsh-session-projection` 提供 `ctx.sessionProjections`：已注册单元折叠已提交事件，载体通过 `getProjections()` 读取选定的客户端视图。领域服务等待注册完成，在内部保留句柄，并提供业务方法（[注册生命周期](../packages/session/session-projection/README.zh.md)）。`AgentRegistry` 通过 `turnBoundaryOf(session)` 提供轮次和步骤状态。`AgentLoop` 持有 `modelSelection` 和 inbox 状态（[Loop 生命周期](../packages/core/agent-loop/README.zh.md)）。
  
  [工作目录](subsystems/working-directory.zh.md) 提供用户上下文和执行路径，不改变原始项目标识、沙箱写入根目录或已有进程目录。
-@@ -154,6 +156,7 @@ seam 正是替换一个提供方就能改变整个产品的原因。文件系统
+@@ -154,6 +157,7 @@ seam 正是替换一个提供方就能改变整个产品的原因。文件系统
  | 添加 shell 执行 | 注册 `ctx.shell` 后端；本地后端通过 `ctx.subprocess` spawn 进程 |
  | 添加持久化终端执行 | 注册 `ctx.terminals` 后端和 `dsh-tool-terminal` |
  | 添加用户命令 | 在 `ctx.commands` 上注册；它无需模型轮次即可分派 |

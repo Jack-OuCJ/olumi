@@ -27,7 +27,7 @@ import type { PanelContextProjections, SessionPanelValue } from '../../contracts
 import type { PanelEvent } from './session-panel-event.ts'
 import { createPanelContext, foldPanelContext, panelContextOf } from './session-panel-context.ts'
 import { compactionThresholdOf } from './session-compact.ts'
-import type { PanelContextState } from './session-panel-context.ts'
+import type { PanelContextState, PanelPressure } from './session-panel-context.ts'
 import { createPanelRound, foldPanelRound } from './session-panel-round.ts'
 import type { PanelRoundState } from './session-panel-round.ts'
 
@@ -45,6 +45,7 @@ interface SessionQueryReader {
 
 /** One prepared or live observation; its lease is released as soon as the answers are read. */
 interface SessionObservation {
+  source?: 'live' | 'prepared'
   header?: { cwd?: string }
   cursor?: number
   events?: readonly PanelEvent[]
@@ -92,9 +93,13 @@ function text(value: unknown): string | null {
 /**
  * Build the panel service over one host context.
  * @param ctx - host plugin context.
+ * @param policy - live routed meter; absent when the host cannot measure live sessions.
  * @returns the service; `ensure` starts the event watch and `dispose` stops it.
  */
-export function createSessionPanel(ctx: DshContext): SessionPanelService {
+export function createSessionPanel(
+  ctx: DshContext,
+  policy?: { pressure(sessionId: string): Promise<PanelPressure | undefined> },
+): SessionPanelService {
   const entries = new Map<string, Entry>()
   /** Stops the session-event watch; opened by `ensure`. */
   let stopEvents: (() => void) | null = null
@@ -136,6 +141,21 @@ export function createSessionPanel(ctx: DshContext): SessionPanelService {
     return typeof seq === 'number' && Number.isFinite(seq) ? seq : null
   }
 
+  async function livePressure(sessionId: string, cursor: number) {
+    let reading: PanelPressure | undefined
+    try {
+      reading = await policy?.pressure(sessionId)
+    } catch (error) {
+      // Adapter diagnostics can include credentials. Keep other sections available.
+      ctx.logger?.warn?.('Session panel: pressure measurement unavailable')
+      return undefined
+    }
+    if (!reading || reading.measurement.logRevision !== cursor + 1) return undefined
+    const { provider, model } = reading.header.config
+    if (provider !== reading.provider || model !== reading.model) return undefined
+    return reading
+  }
+
   async function build(sessionId: string, entry: Entry, revision: number): Promise<SessionPanelValue> {
     const observation = await observe(sessionId)
     try {
@@ -153,22 +173,30 @@ export function createSessionPanel(ctx: DshContext): SessionPanelService {
       }
       if (entry.cursor === -1 || events.length > 0) {
         const incoming = arrivals(events, entry.cursor)
-        foldPanelContext(entry.context, incoming)
+        foldPanelContext(entry.context, incoming, events)
         foldPanelRound(entry.round, incoming, resolvedDirectory)
         const last = incoming[incoming.length - 1]
         if (last !== undefined) entry.cursor = last.seq ?? entry.cursor
       }
       const agents = ctx.get('agents') as AgentsRegistry | null | undefined
+      const live = observation.source === 'live' || agents?.get?.(sessionId) !== undefined
+      const pressure = live ? await livePressure(sessionId, entry.cursor) : undefined
+      const window = pressure?.window ?? projections.contextPressure?.contextWindow
+      const route = pressure ? {
+        ...entry.context, provider: pressure.provider, model: pressure.model,
+        reservedOutput: pressure.header.config.maxTokens ?? null,
+      } : entry.context
       // Apply this host generation's pressure budget to the session's own route (D100).
-      const thresholdTokens = compactionThresholdOf(ctx, agents, sessionId, entry.context, projections.contextPressure?.contextWindow)
+      const thresholdTokens = compactionThresholdOf(ctx, agents, sessionId, route, window)
+      const stale = disposed || entry.revision !== revision || (live && !pressure)
       const value: SessionPanelValue = {
         directory: resolvedDirectory,
-        context: panelContextOf(projections, entry.context, thresholdTokens),
+        context: stale ? null : panelContextOf(projections, route, thresholdTokens, pressure),
         // Newest first: the row a reader just caused stands at the top of the list.
         outputs: [...entry.round.outputs].reverse(),
       }
       entry.value = value
-      if (entry.revision === revision) entry.at = Date.now()
+      entry.at = !stale && (!live || value.context) ? Date.now() : 0
       return value
     } finally {
       releaseObservation(observation)

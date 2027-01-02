@@ -67,7 +67,7 @@ it('serves only the approved private routes and bundled documents, then unregist
   expect([...routes.values()].every(route => route.kind === 'exact')).toBe(true)
   expect([...routes.keys()].sort()).toEqual([
     'model-descriptions.json', 'prices', 'session-compact', 'session-cost', 'session-delete',
-    'session-panel', 'session-search', 'usage', 'username',
+    'session-panel', 'session-search', 'session-threshold', 'usage', 'username',
   ].map(path => `/olumi-ui/${path}`))
   expect(await request('prices')).toMatchObject({ status: 200, body: { origin: 'bundled', document: { schemaVersion: 1 } } })
   expect((await request('prices', 'POST')).status).toBe(405)
@@ -103,7 +103,7 @@ async function pendingUsage(services: Record<string, unknown> = {}) {
   const listeners = new Set<() => void>()
   const mounted = await mount({ homeStats: { get: () => prefs.homeStats }, homeLayout: { get: () => prefs.homeLayout } }, {
     sessionQuery: { observeSession }, ...services,
-  }, listener => {
+  }, (listener) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   })
@@ -124,7 +124,7 @@ async function pendingUsage(services: Record<string, unknown> = {}) {
 }
 
 it.each([{ homeStats: false }, { homeLayout: 'classic' }, { homeLayout: 'off' }])(
-  'releases a pending dashboard read without scanning or saving more history after %j', async patch => {
+  'releases a pending dashboard read without scanning or saving more history after %j', async (patch) => {
     const run = await pendingUsage()
     run.update(patch)
     run.resume()
@@ -245,7 +245,7 @@ it('exposes the packaged diagram skill only while enabled and mounted', async ()
     provider = create({ signal: control.signal, invalidate })
     return () => control.abort()
   } }
-  const { stop } = await mount({ chatDiagrams: { get: () => enabled } }, { skills }, listener => {
+  const { stop } = await mount({ chatDiagrams: { get: () => enabled } }, { skills }, (listener) => {
     changed = listener
     return () => { changed = undefined }
   })

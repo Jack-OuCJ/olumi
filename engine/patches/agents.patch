@@ -940,7 +940,7 @@ index 59329b0ac3ae0c44dd5694f1f746582d9d56693b..bff596d78056e1b49eb3301a2c6c4c47
    ]
  }
 diff --git a/packages/subagent/subagent/src/control-types.ts b/packages/subagent/subagent/src/control-types.ts
-index cfdeab09c856ef65c2af13fb608a9b70e7a6b2a2..d2e812a80e5ea94b21fbfb03e1b4d1e1f8fd4e85 100644
+index cfdeab09c856ef65c2af13fb608a9b70e7a6b2a2..124c8cab3c4d7024028e39c8ee0d96080e3260aa 100644
 --- a/packages/subagent/subagent/src/control-types.ts
 +++ b/packages/subagent/subagent/src/control-types.ts
 @@ -8,7 +8,7 @@
@@ -952,7 +952,7 @@ index cfdeab09c856ef65c2af13fb608a9b70e7a6b2a2..d2e812a80e5ea94b21fbfb03e1b4d1e1
  import type { SessionId } from '@deepseek-ai/dsh-session/types'
  import type { KnownSubagentCatalogFields } from './projection-types.ts'
  // Type-only: the Workspace registry's archive-admission family map this runtime merges `subagent` into.
-@@ -106,8 +106,10 @@ export interface SubagentSelectModelRequest {
+@@ -106,8 +106,12 @@ export interface SubagentSelectModelRequest {
    readonly childSessionId: SessionId
    readonly provider: string
    readonly model: string
@@ -961,22 +961,25 @@ index cfdeab09c856ef65c2af13fb608a9b70e7a6b2a2..d2e812a80e5ea94b21fbfb03e1b4d1e1
    readonly reasoningEffort?: string
 +  /** Update the saved speed for the child's current model. */
 +  readonly speed?: ModelSpeed
++  /** Apply this compatible tier together with a new model and effort. */
++  readonly switchSpeed?: ModelSpeed
  }
  
  /** Choice returned after the child's persistence barrier confirms it. */
 diff --git a/packages/subagent/subagent/src/control.ts b/packages/subagent/subagent/src/control.ts
-index a26717762f7d340b520da66d83f551782a8f0d38..58a60923d47c6cae6606f331b90019c1e75794aa 100644
+index a26717762f7d340b520da66d83f551782a8f0d38..36f4ea5d03a4e4b2a9db7edb1b298ee27d842e7e 100644
 --- a/packages/subagent/subagent/src/control.ts
 +++ b/packages/subagent/subagent/src/control.ts
-@@ -25,6 +25,7 @@ const CONTROL_ID_SCHEMAS = {
+@@ -25,6 +25,8 @@ const CONTROL_ID_SCHEMAS = {
      provider: z.string().min(1),
      model: z.string().min(1),
      reasoningEffort: z.string().min(1).optional(),
 +    speed: z.enum(['standard', 'fast', 'ultrafast']).optional(),
++    switchSpeed: z.enum(['standard', 'fast', 'ultrafast']).optional(),
    }),
  } as const
  
-@@ -130,10 +131,15 @@ export function rejectModelSelection(error: unknown, childSessionId: SessionId,
+@@ -130,10 +132,15 @@ export function rejectModelSelection(error: unknown, childSessionId: SessionId,
    }
    // LLM validation names the rejected provider, model, or effort.
    if (error instanceof LlmError) {
@@ -1216,7 +1219,7 @@ index 1f89d9e710c711d73a90ab99100b8fb3ec3c00b8..9ab862a331a15803460a85d301f8014c
    | 'WORKING_DIRECTORY_UNAVAILABLE'
    /** A local child cannot inherit its parent's execution hosts because its tool calls can run only on the local machine. */
 diff --git a/packages/subagent/subagent/src/index.ts b/packages/subagent/subagent/src/index.ts
-index c087e80a4675b23eae3dc7199cae98bde7ef3c41..e193afd71ce3ba2394a76cc51425f587af070248 100644
+index c087e80a4675b23eae3dc7199cae98bde7ef3c41..6fc9604c5048f0dce3e9ef82e688d0f59c906da4 100644
 --- a/packages/subagent/subagent/src/index.ts
 +++ b/packages/subagent/subagent/src/index.ts
 @@ -10,6 +10,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
@@ -1304,15 +1307,21 @@ index c087e80a4675b23eae3dc7199cae98bde7ef3c41..e193afd71ce3ba2394a76cc51425f587
      })
    }
  
-@@ -540,6 +571,7 @@ export class SubagentRuntime extends TypertRemoteService {
+@@ -536,10 +567,12 @@ export class SubagentRuntime extends TypertRemoteService {
+   @Remote({ name: 'selectModelByUser', resources: { session: request => request.childSessionId } })
+   async selectModelByUser(request: SubagentSelectModelRequest, signal: AbortSignal): Promise<SubagentSelectModelReceipt> {
+     validateControlRequest('subagent.selectModel', request)
+-    const selection: ModelSelection = {
++    const selection: ModelSelection & Pick<SubagentSelectModelRequest, 'switchSpeed'> = {
        provider: request.provider,
        model: request.model,
        ...request.reasoningEffort === undefined ? {} : { reasoningEffort: brandString<ReasoningEffortId>(request.reasoningEffort) },
 +      ...request.speed === undefined ? {} : { speed: request.speed },
++      ...request.switchSpeed === undefined ? {} : { switchSpeed: request.switchSpeed },
      }
      try {
        await this.assertListedModel(selection)
-@@ -629,6 +661,13 @@ export class SubagentRuntime extends TypertRemoteService {
+@@ -629,6 +662,13 @@ export class SubagentRuntime extends TypertRemoteService {
  
    /** Reject the first requested capability that the provider lacks. */
    private assertCapabilities(provider: SubagentProvider, request: SubagentStartRequest): void {
@@ -1327,7 +1336,7 @@ index c087e80a4675b23eae3dc7199cae98bde7ef3c41..e193afd71ce3ba2394a76cc51425f587
        throw new SubagentError(
          `subagent provider "${provider.name}" does not support independent agent preset selection`,
 diff --git a/packages/subagent/subagent/src/manager.ts b/packages/subagent/subagent/src/manager.ts
-index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a7dcf647d 100644
+index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..c882e94a08486b0c664871b2d5ae2b91dba21e0f 100644
 --- a/packages/subagent/subagent/src/manager.ts
 +++ b/packages/subagent/subagent/src/manager.ts
 @@ -9,12 +9,14 @@
@@ -1564,21 +1573,38 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
    /** Capture the explicit or inherited directory while the parent still owns startup. */
    private async resolveDirectory(request: Pick<SubagentStartRequest, 'parent' | 'cwd'>, signal: AbortSignal): Promise<string> {
      const cwd = request.cwd !== undefined && isAbsolute(request.cwd)
-@@ -729,19 +847,19 @@ export class SubagentManager {
+@@ -706,12 +824,14 @@ export class SubagentManager {
+    */
+   async selectModel(
+     childId: SessionId,
+-    selection: Readonly<ModelSelection>,
++    selection: Readonly<ModelSelection> & { switchSpeed?: ModelSelection['speed'] },
+     authority: SubagentInterruptAuthority,
+     signal: AbortSignal,
+   ): Promise<ModelSelection> {
+     signal.throwIfAborted()
+-    const selected = { ...selection }
++    const { switchSpeed, ...selected } = selection
++    const switching = authority.kind === 'user' && selected.speed === undefined && switchSpeed !== undefined
++    if (switching) selected.speed = switchSpeed
+     const ancestry = this.resident.get(childId)
+     let root: Agent
+     let ancestors: readonly SessionId[]
+@@ -729,19 +849,19 @@ export class SubagentManager {
            this.authorizeSelection(childId, root, ancestors, authority)
            const activation = this.resident.get(childId)
            if (activation === undefined) {
 -            await this.validateModelSelection(this.ctx, selected, signal)
-+            if (selected.speed === undefined) await this.validateModelSelection(this.ctx, selected, signal)
++            if (selected.speed === undefined || switching) await this.validateModelSelection(this.ctx, selected, signal)
              const restored = await this.restoreTarget(root, childId, signal, selected)
 -            await this.selectWhileMaintained(restored, selected, root, authority)
 -            return { selected }
-+            return { selected: await this.selectWhileMaintained(restored, selected, root, authority, signal) }
++            return { selected: await this.selectWhileMaintained(restored, selected, root, authority, signal, switching) }
            }
            if (activation.root !== root) throw new SubagentError('target belongs to another subagent tree', 'UNAUTHORIZED')
            const { handle } = requireLocalActivation(activation)
 -          await this.validateModelSelection(this.ctx, selected, signal)
-+          const choice = selected.speed === undefined ? selected : this.speedSelection(handle.agent, selected)
++          const choice = selected.speed === undefined || switching ? selected : this.speedSelection(handle.agent, selected)
 +          await this.validateModelSelection(this.ctx, choice, signal)
            signal.throwIfAborted()
            this.authorizeSelection(childId, root, activation.ancestors, authority)
@@ -1590,7 +1616,7 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
          })
          if ('selected' in result) return result.selected
          await Promise.allSettled([result.closing])
-@@ -769,13 +887,26 @@ export class SubagentManager {
+@@ -769,13 +889,26 @@ export class SubagentManager {
        throw new SubagentError('cannot validate the selected subagent model because the LLM service is unavailable', 'MODEL_UNAVAILABLE')
      }
      try {
@@ -1618,13 +1644,14 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
    /**
     * Record a choice through a maintenance restoration and begin its release
     * from the idle phase it owns. Input that reaches the Agent meanwhile cannot
-@@ -784,18 +915,26 @@ export class SubagentManager {
+@@ -784,18 +917,27 @@ export class SubagentManager {
     * `CONTINUATION_UNAVAILABLE`, and the release cancels the started turn.
     */
    private async selectWhileMaintained(
 -    activation: Activation, selection: ModelSelection, root: Agent, authority: SubagentInterruptAuthority,
 -  ): Promise<void> {
 +    activation: Activation, selection: ModelSelection, root: Agent, authority: SubagentInterruptAuthority, signal: AbortSignal,
++    switching: boolean,
 +  ): Promise<ModelSelection> {
      let closed: Promise<void> | undefined
      const close = (): Promise<void> => closed ??= this.close(activation, () => this.finishDisposal(activation, false))
@@ -1638,7 +1665,7 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
            try {
              this.authorizeSelection(activation.childId, root, activation.ancestors, authority)
 -            await this.recordSelection(agent, selection)
-+            const choice = selection.speed === undefined ? selection : this.speedSelection(agent, selection)
++            const choice = selection.speed === undefined || switching ? selection : this.speedSelection(agent, selection)
 +            if (choice.speed !== undefined) {
 +              const validationSignal = AbortSignal.any([signal, maintenanceSignal])
 +              await this.validateModelSelection(this.ctx, choice, validationSignal)
@@ -1650,7 +1677,7 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
            } finally {
              // Begin release while this task owns the idle phase; the outer finally observes its outcome.
              void close().catch(() => undefined)
-@@ -809,7 +948,7 @@ export class SubagentManager {
+@@ -809,7 +951,7 @@ export class SubagentManager {
            { cause: error },
          )
        }
@@ -1659,7 +1686,7 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
      } finally {
        try {
          await close()
-@@ -1061,14 +1200,24 @@ export class SubagentManager {
+@@ -1061,14 +1203,24 @@ export class SubagentManager {
            }
            child.session.append('subagent/descriptor', create.descriptor)
            child.session.append('model/selection', create.initialModel)
@@ -1686,7 +1713,7 @@ index c6c8d5f09a834f1fe0bff5cb5dabe7c60c0106ce..316b0926e729389ea327c662ff02428a
        }
        const agents = this.ownerCtx.agents
        const options = { agentOptions: inputs.agentOptions, signal: inputs.signal, setup }
-@@ -1501,7 +1650,9 @@ export class SubagentManager {
+@@ -1501,7 +1653,9 @@ export class SubagentManager {
              agentPreset: agentPreset ?? undefined,
              persona: descriptor.persona,
              toolFilter: descriptor.toolFilter,

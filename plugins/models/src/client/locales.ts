@@ -1,16 +1,34 @@
+const actions = {
+  'list.title': 'Select model', 'list.open': 'Select model: {model}', 'list.back': 'Back',
+  'list.pin': 'Pin {name}', 'list.unpin': 'Unpin {name}', 'list.choice': '{model}, {provider}',
+  'speed.next': 'Current: {speed}. Switch to {next}',
+  'trigger.reselect': 'Reselect',
+  'error.unavailable': 'The current choice is unavailable. Select another model or reload.',
+  'error.effortChanged': 'The saved reasoning effort is no longer available. Reselect this model to apply its available setting.',
+  'error.pin': 'Could not save pinned models. Check site storage and try again.',
+}
+
 /** Model menu shortcut, speed options and selection failures by locale. */
 export const dictionaries = {
   zh: {
+    'list.title': '选择模型', 'list.open': '选择模型：{model}', 'list.back': '返回',
+    'list.pin': '置顶{name}', 'list.unpin': '取消置顶{name}', 'list.choice': '{model}，{provider}',
+    'speed.next': '当前{speed}，切换到{next}',
+    'trigger.reselect': '需重选',
+    'error.unavailable': '当前选择已不可用，请重新选择模型或重新加载。',
+    'error.effortChanged': '模型已不再支持原推理等级。请重新选择此模型，应用可用设置。',
+    'error.pin': '未能保存置顶模型，请检查站点存储后重试。',
     'shortcut.modelMenu': '打开模型菜单',
     'menu.speed': '速度',
     'speed.standard': '标准',
     'speed.fast': '快速',
-    'speed.ultrafast': '极速',
+    'speed.ultrafast': '超快',
     'speed.aria': '速度：{speed}',
     'error.speedStale': '模型已更改。请重新打开模型菜单。',
     'error.speedUnsupported': '当前模型不支持此速度。请选择可用档位。',
   },
   en: {
+    ...actions,
     'shortcut.modelMenu': 'Open model menu',
     'menu.speed': 'Speed',
     'speed.standard': 'Standard',
@@ -21,6 +39,7 @@ export const dictionaries = {
     'error.speedUnsupported': 'The model does not support this speed. Choose an available tier.',
   },
   ja: {
+    ...actions,
     'shortcut.modelMenu': 'モデルメニューを開く',
     'menu.speed': '速度',
     'speed.standard': '標準',
@@ -31,6 +50,7 @@ export const dictionaries = {
     'error.speedUnsupported': 'このモデルはこの速度に対応していません。利用可能な速度を選んでください。',
   },
   es: {
+    ...actions,
     'shortcut.modelMenu': 'Abrir el menú de modelos',
     'menu.speed': 'Velocidad',
     'speed.standard': 'Estándar',
@@ -41,6 +61,7 @@ export const dictionaries = {
     'error.speedUnsupported': 'El modelo no admite esta velocidad. Elige una velocidad disponible.',
   },
   fr: {
+    ...actions,
     'shortcut.modelMenu': 'Ouvrir le menu des modèles',
     'menu.speed': 'Vitesse',
     'speed.standard': 'Standard',
@@ -51,6 +72,7 @@ export const dictionaries = {
     'error.speedUnsupported': 'Le modèle ne prend pas en charge cette vitesse. Choisissez une vitesse disponible.',
   },
   de: {
+    ...actions,
     'shortcut.modelMenu': 'Modellmenü öffnen',
     'menu.speed': 'Geschwindigkeit',
     'speed.standard': 'Standard',
@@ -61,6 +83,7 @@ export const dictionaries = {
     'error.speedUnsupported': 'Das Modell unterstützt diese Geschwindigkeit nicht. Wähle eine verfügbare Stufe.',
   },
   ru: {
+    ...actions,
     'shortcut.modelMenu': 'Открыть меню моделей',
     'menu.speed': 'Скорость',
     'speed.standard': 'Стандартная',
@@ -71,6 +94,7 @@ export const dictionaries = {
     'error.speedUnsupported': 'Модель не поддерживает эту скорость. Выберите доступную скорость.',
   },
   pt: {
+    ...actions,
     'shortcut.modelMenu': 'Abrir o menu de modelos',
     'menu.speed': 'Velocidade',
     'speed.standard': 'Padrão',

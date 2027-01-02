@@ -1,4 +1,4 @@
-import { COMPOSER_VARIANT_ATTRIBUTE, MODEL_SLOT_SELECTOR, PHASE_ATTRIBUTE, SIDEBAR_CHAT_SELECTOR } from '../../../../contracts/src/dom.ts'
+import { COMPOSER_INPUT_SELECTOR, COMPOSER_VARIANT_ATTRIBUTE, MODEL_SLOT_SELECTOR, PHASE_ATTRIBUTE, SIDEBAR_CHAT_SELECTOR } from '../../../../contracts/src/dom.ts'
 import { HOLDS_ATTR } from '../../constants'
 import { requestFrame } from '../../../../engine/src/frame.ts'
 import { observeSize } from '../../../../engine/src/bus.ts'
@@ -7,6 +7,7 @@ import { findMainConversationFrame } from '../../../../engine/src/host.ts'
 
 const TOOLBAR = 'data-dsh-claude-composer-toolbar'
 const LAYOUT = 'data-dsh-claude-composer-layout'
+const MULTILINE = 'data-olumi-multiline'
 const FRAME = 'data-dsh-claude-composer-frame'
 const HEIGHT = '--dsh-claude-composer-toolbar-height'
 const TRAILING_MIN = '--dsh-claude-composer-trailing-min'
@@ -99,12 +100,50 @@ export function composerTrailingMinimum(card: HTMLElement, row: HTMLElement): nu
   return state.sawLabel ? width : null
 }
 
+/** The editor grows in place. Compare a single rendered line with the space
+ * between the buttons, even when those buttons are already below the text.
+ * The paragraph's contents include Lexical chips but not its full-width box. */
+function draftWraps(card: HTMLElement) {
+  const input = card.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR)
+  if (input === null || input.clientWidth === 0) return false
+  const style = getComputedStyle(input)
+  const line = number(style.lineHeight)
+  if (input.childElementCount > 1 || (line > 0 && input.offsetHeight > line * 1.5)) return true
+  const paragraph = input.querySelector(':scope > p') ?? input
+  const range = input.ownerDocument.createRange()
+  range.selectNodeContents(paragraph)
+  const inset = number(style.getPropertyValue('--olumi-inline-inset'))
+  const box = card.getBoundingClientRect()
+  const scale = box.width / card.clientWidth
+  return range.getBoundingClientRect().width > box.width - 2 * inset * scale
+}
+
 /** Share the composer's scheduler and size notifications; no second observer. */
 export function createComposerResponsive() {
   const rows = new Map<HTMLElement, HTMLElement>()
   const frames = new Set<HTMLElement>()
   let sizeStops: (() => void)[] = []
   let cancel: (() => void) | null = null
+  let cancelDraft: (() => void) | null = null
+  const dirtyDrafts = new Set<HTMLElement>()
+  function measureDraft(cards: Iterable<HTMLElement>) {
+    for (const card of cards) if (rows.has(card)) dirtyDrafts.add(card)
+    if (cancelDraft !== null || dirtyDrafts.size === 0) return
+    const readings = new Map<HTMLElement, boolean>()
+    cancelDraft = requestFrame({
+      read() {
+        for (const card of dirtyDrafts) {
+          if (!card.isConnected || card.clientWidth === 0) continue
+          readings.set(card, card.getAttribute(COMPOSER_VARIANT_ATTRIBUTE) === 'inline' && draftWraps(card))
+        }
+        dirtyDrafts.clear()
+      },
+      write() {
+        cancelDraft = null
+        for (const [card, wrapped] of readings) if (rows.has(card)) card.toggleAttribute(MULTILINE, wrapped)
+      },
+    })
+  }
   let mainLayout: { layout: string; trailingMinimum: string } | null = null
   let seeded: { card: HTMLElement; row: HTMLElement } | null = null
 
@@ -126,6 +165,8 @@ export function createComposerResponsive() {
 
   function clear(card: HTMLElement, row: HTMLElement) {
     row.removeAttribute(TOOLBAR)
+    dirtyDrafts.delete(card)
+    card.removeAttribute(MULTILINE)
     card.removeAttribute(LAYOUT)
     card.style.removeProperty(HEIGHT)
     row.style.removeProperty(TRAILING_MIN)
@@ -154,8 +195,16 @@ export function createComposerResponsive() {
   }
 
   function measure() {
+    measureDraft(rows.keys())
     if (cancel !== null || rows.size === 0) return
-    const readings: { card: HTMLElement; row: HTMLElement; layout: string; height: number; trailingMin: number | null; labels: { element: HTMLElement; width: number }[] }[] = []
+    const readings: {
+      card: HTMLElement
+      row: HTMLElement
+      layout: string
+      height: number
+      trailingMin: number | null
+      labels: { element: HTMLElement; width: number }[]
+    }[] = []
     cancel = requestFrame({
       read() {
         for (const [card, row] of rows) {
@@ -163,7 +212,9 @@ export function createComposerResponsive() {
           const width = card.clientWidth
           const inline = card.getAttribute(COMPOSER_VARIANT_ATTRIBUTE) === 'inline'
           const layout = inline ? (width <= 320 ? 'stacked' : width < 440 ? 'compact' : 'wide') : 'wide'
-          readings.push({ card, row, layout, height: row.offsetHeight, trailingMin: composerTrailingMinimum(card, row), labels: Array.from(card.querySelectorAll<HTMLElement>(MODEL_LABEL), element => ({ element, width: labelTextWidth(element) })) })
+          const labels = Array.from(card.querySelectorAll<HTMLElement>(MODEL_LABEL),
+            element => ({ element, width: labelTextWidth(element) }))
+          readings.push({ card, row, layout, height: row.offsetHeight, trailingMin: composerTrailingMinimum(card, row), labels })
         }
       },
       write() {
@@ -239,10 +290,13 @@ export function createComposerResponsive() {
       measure()
     },
     measure,
+    measureDraft,
     dispose() {
       if (seeded !== null) clear(seeded.card, seeded.row)
       stopSizes()
       cancel?.()
+      cancelDraft?.()
+      dirtyDrafts.clear()
       cancel = null
       for (const [card, row] of rows) clear(card, row)
       rows.clear()

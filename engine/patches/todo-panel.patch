@@ -1,25 +1,30 @@
 diff --git a/apps/web/tests/expected/todo-row/parallel-plan.expected.txt b/apps/web/tests/expected/todo-row/parallel-plan.expected.txt
-index 22c2ac777a5fee25057e41b461b171e2b755c9aa..e7503b57461ee6bbe85dbea041917c4ad083c77f 100644
+index 22c2ac777a5fee25057e41b461b171e2b755c9aa..b711359edfef6683e989eae8c6a1f7edf8916d8a 100644
 --- a/apps/web/tests/expected/todo-row/parallel-plan.expected.txt
 +++ b/apps/web/tests/expected/todo-row/parallel-plan.expected.txt
-@@ -2,8 +2,8 @@
+@@ -2,7 +2,7 @@ row=todo_write
  title=Update to-do list
  summary=1/4 completed · 实现 fixture 样本
  suffix=+1
 -panel=1 completed · 2 in progress · 1 pending
 +panel=1/4 completed
  item=completed 梳理需求
--item=in_progress 实现 fixture 样本
--item=in_progress 跑后台构建
-+item=in_progress 实现 fixture 样本In progress
-+item=in_progress 跑后台构建In progress
- item=pending 浏览器验收
-\ No newline at end of file
+ item=in_progress 实现 fixture 样本
+ item=in_progress 跑后台构建
 diff --git a/apps/web/tests/todo-row.expected.client.e2e.ts b/apps/web/tests/todo-row.expected.client.e2e.ts
-index f21767719e5c93bc99585a4561af1c5ad3376d44..aa9cef9f73d583f1961ac1d26d09c99441a69575 100644
+index f21767719e5c93bc99585a4561af1c5ad3376d44..777e32eb2afd70dc456bcdfd5e38d1850367157c 100644
 --- a/apps/web/tests/todo-row.expected.client.e2e.ts
 +++ b/apps/web/tests/todo-row.expected.client.e2e.ts
-@@ -22,7 +22,7 @@
+@@ -13,7 +13,7 @@
+ import { mkdirSync, writeFileSync } from 'node:fs'
+ import { dirname, join } from 'node:path'
+ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+-import { describe, expect, it } from 'vitest'
++import { describe, expect, it, vi } from 'vitest'
+ import { hasClass, installAssembledBootEnv, mountAssembledApp, REFRESHING_GOLDEN } from './assembled-boot.client.ts'
+ 
+ const EXPECTED = join(process.cwd(), 'apps/web/tests/expected/todo-row/parallel-plan.expected.txt')
+@@ -22,7 +22,7 @@ installAssembledBootEnv()
  
  /** Normalize the todo row and the plan strip to stable text fields: the row's
   *  title, its truncatable summary, its non-shrinking suffix, then the panel's
@@ -28,26 +33,42 @@ index f21767719e5c93bc99585a4561af1c5ad3376d44..aa9cef9f73d583f1961ac1d26d09c994
  function todoShape(row: Element, panel: Element): string {
    const pick = (from: Element, name: string): Element[] =>
      [...from.querySelectorAll('*')].filter(el => hasClass(el, name))
-@@ -54,12 +54,10 @@
+@@ -42,7 +42,9 @@ function todoShape(row: Element, panel: Element): string {
+ 
+ describe('assembled todo surfaces', () => {
+   it('renders the parallel plan as a row summary, a separate active count, and the dock plan strip', async () => {
+-    mountAssembledApp()
++    vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), { media, matches: false }))
++    const { mock } = mountAssembledApp({ remote: { welcomeAcknowledged: true } })
++    mock.unary('agentPresets/composed', () => ({ ok: true, value: null }))
+ 
+     const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
+     fireEvent.click(await within(tree).findByText('Fixture 历史会话'))
+@@ -54,12 +56,14 @@ describe('assembled todo surfaces', () => {
        return found!
      }, { timeout: 10_000 })
      // The panel is the standing plan the turn's `todo/write` event feeds; it
 -    // mounts above the composer, outside the row, and starts collapsed — its
 -    // list only exists once expanded.
-+    // mounts above the composer, outside the row, and starts expanded.
++    // mounts above the composer, outside the row, and starts as a summary.
      const panel = await screen.findByTestId('todo-panel', undefined, { timeout: 10_000 })
-     const toggle = panel.querySelector('button[aria-expanded]')
+-    const toggle = panel.querySelector('button[aria-expanded]')
 -    if (toggle === null) throw new Error('the plan strip must expose its expand toggle')
 -    if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
-+    expect(toggle?.getAttribute('aria-expanded')).toBe('true')
++    // The geometry-free fixture can keep the composer inside an inert pane.
++    const toggle = within(panel).getByRole('button', { expanded: false, hidden: true })
++    expect(toggle.title).toBe('实现 fixture 样本')
++    expect(toggle.textContent).toBe('实现 fixture 样本1/4')
++    expect(within(panel).queryByRole('list', { hidden: true })).toBeNull()
++    fireEvent.click(toggle)
  
      const shape = todoShape(row, panel)
      if (REFRESHING_GOLDEN) {
 diff --git a/packages/client/ui-conversation/src/client/locales.ts b/packages/client/ui-conversation/src/client/locales.ts
-index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fab1132cc5 100644
+index 64774be7a09c2eb73b614709530d0e525faefea8..e63ca3d2bf70eb521b2daf10e9c3b8177a2a9cc8 100644
 --- a/packages/client/ui-conversation/src/client/locales.ts
 +++ b/packages/client/ui-conversation/src/client/locales.ts
-@@ -84,9 +84,9 @@
+@@ -84,9 +84,9 @@ export const zh = {
    'session.hierarchy': '会话层级',
    'session.moreViews': '更多会话视图',
    'todo.title': '任务',
@@ -55,12 +76,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active} 进行中',
 -  'todo.progress.pending': '{pending} 待处理',
 +  'todo.progress': '已完成 {done}/{total}',
-+  'todo.showCompleted': '展开已完成的任务',
-+  'todo.hideCompleted': '收起已完成的任务',
++  'todo.complete': '全部任务已完成',
++  'todo.collapse': '收起任务清单',
    'todo.status.completed': '已完成',
    'todo.status.inProgress': '进行中',
    'todo.status.pending': '待处理',
-@@ -506,9 +506,9 @@
+@@ -506,9 +506,9 @@ export const en = {
    'session.hierarchy': 'Session hierarchy',
    'session.moreViews': 'More conversation views',
    'todo.title': 'To-dos',
@@ -68,12 +89,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active} in progress',
 -  'todo.progress.pending': '{pending} pending',
 +  'todo.progress': '{done}/{total} completed',
-+  'todo.showCompleted': 'Show completed tasks',
-+  'todo.hideCompleted': 'Hide completed tasks',
++  'todo.complete': 'All tasks completed',
++  'todo.collapse': 'Collapse task list',
    'todo.status.completed': 'Completed',
    'todo.status.inProgress': 'In progress',
    'todo.status.pending': 'Pending',
-@@ -927,9 +927,9 @@
+@@ -927,9 +927,9 @@ export const ja = {
    'session.hierarchy': 'セッション階層',
    'session.moreViews': 'その他の会話ビュー',
    'todo.title': 'ToDo',
@@ -81,12 +102,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active}件進行中',
 -  'todo.progress.pending': '{pending}件保留中',
 +  'todo.progress': '{done}/{total} 完了',
-+  'todo.showCompleted': '完了したタスクを表示',
-+  'todo.hideCompleted': '完了したタスクを隠す',
++  'todo.complete': 'すべてのタスクが完了しました',
++  'todo.collapse': 'タスクリストを折りたたむ',
    'todo.status.completed': '完了',
    'todo.status.inProgress': '進行中',
    'todo.status.pending': '保留中',
-@@ -1346,9 +1346,9 @@
+@@ -1346,9 +1346,9 @@ export const es = {
    'session.hierarchy': 'Jerarquía de sesiones',
    'session.moreViews': 'Más vistas de conversación',
    'todo.title': 'Tareas pendientes',
@@ -94,12 +115,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active} en progreso',
 -  'todo.progress.pending': '{pending} pendiente',
 +  'todo.progress': '{done}/{total} completadas',
-+  'todo.showCompleted': 'Mostrar tareas completadas',
-+  'todo.hideCompleted': 'Ocultar tareas completadas',
++  'todo.complete': 'Todas las tareas completadas',
++  'todo.collapse': 'Contraer la lista de tareas',
    'todo.status.completed': 'Completado',
    'todo.status.inProgress': 'En progreso',
    'todo.status.pending': 'Pendiente',
-@@ -1767,9 +1767,9 @@
+@@ -1767,9 +1767,9 @@ export const fr = {
    'session.hierarchy': 'Hiérarchie des sessions',
    'session.moreViews': 'Plus de vues de conversations',
    'todo.title': 'À faire',
@@ -107,12 +128,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active} en cours',
 -  'todo.progress.pending': '{pending} en attente',
 +  'todo.progress': '{done}/{total} terminées',
-+  'todo.showCompleted': 'Afficher les tâches terminées',
-+  'todo.hideCompleted': 'Masquer les tâches terminées',
++  'todo.complete': 'Toutes les tâches sont terminées',
++  'todo.collapse': 'Réduire la liste des tâches',
    'todo.status.completed': 'Terminé',
    'todo.status.inProgress': 'En cours',
    'todo.status.pending': 'En attente',
-@@ -2188,9 +2188,9 @@
+@@ -2188,9 +2188,9 @@ export const de = {
    'session.hierarchy': 'Sitzungshierarchie',
    'session.moreViews': 'Weitere Konversationsansichten',
    'todo.title': 'Aufgaben',
@@ -120,12 +141,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active} in Bearbeitung',
 -  'todo.progress.pending': '{pending} ausstehend',
 +  'todo.progress': '{done}/{total} abgeschlossen',
-+  'todo.showCompleted': 'Erledigte Aufgaben anzeigen',
-+  'todo.hideCompleted': 'Erledigte Aufgaben ausblenden',
++  'todo.complete': 'Alle Aufgaben abgeschlossen',
++  'todo.collapse': 'Aufgabenliste einklappen',
    'todo.status.completed': 'Abgeschlossen',
    'todo.status.inProgress': 'In Bearbeitung',
    'todo.status.pending': 'Ausstehend',
-@@ -2609,9 +2609,9 @@
+@@ -2609,9 +2609,9 @@ export const ru = {
    'session.hierarchy': 'Иерархия сессий',
    'session.moreViews': 'Другие представления диалога',
    'todo.title': 'Задачи',
@@ -133,12 +154,12 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': 'В процессе: {active}',
 -  'todo.progress.pending': 'В ожидании: {pending}',
 +  'todo.progress': 'Завершено: {done}/{total}',
-+  'todo.showCompleted': 'Показать завершённые задачи',
-+  'todo.hideCompleted': 'Скрыть завершённые задачи',
++  'todo.complete': 'Все задачи выполнены',
++  'todo.collapse': 'Свернуть список задач',
    'todo.status.completed': 'Завершено',
    'todo.status.inProgress': 'В процессе',
    'todo.status.pending': 'В ожидании',
-@@ -3030,9 +3030,9 @@
+@@ -3030,9 +3030,9 @@ export const pt = {
    'session.hierarchy': 'Hierarquia de sessão',
    'session.moreViews': 'Mais visualizações de conversas',
    'todo.title': 'Tarefas',
@@ -146,162 +167,188 @@ index 64774be7a09c2eb73b614709530d0e525faefea8..592185d9fcce81e5898106d9116409fa
 -  'todo.progress.active': '{active} em andamento',
 -  'todo.progress.pending': '{pending} pendente',
 +  'todo.progress': '{done}/{total} concluídas',
-+  'todo.showCompleted': 'Mostrar tarefas concluídas',
-+  'todo.hideCompleted': 'Ocultar tarefas concluídas',
++  'todo.complete': 'Todas as tarefas concluídas',
++  'todo.collapse': 'Recolher lista de tarefas',
    'todo.status.completed': 'Concluído',
    'todo.status.inProgress': 'Em andamento',
    'todo.status.pending': 'Pendente',
 diff --git a/packages/client/ui-conversation/src/client/skeleton/TodoPanel.module.css b/packages/client/ui-conversation/src/client/skeleton/TodoPanel.module.css
-index 46b5826c81456e30fc9fab60240c1bc7cca15613..c0098b7f213b34c224784d740609fe3fd45e8c89 100644
+index 46b5826c81456e30fc9fab60240c1bc7cca15613..98fc80456f5360fd3eb40cc2691b5cabd816e157 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/TodoPanel.module.css
 +++ b/packages/client/ui-conversation/src/client/skeleton/TodoPanel.module.css
-@@ -30,96 +30,224 @@
-      ui-theme styles/scrollbar.css for the rebinding contract). */
-   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
--}
--
--.body {
-+  container-type: inline-size;
-+  --todo-done: light-dark(color-mix(in srgb, var(--dsw-alias-state-success-primary) 74%, var(--dsw-alias-label-primary)), var(--dsw-alias-state-success-primary));
-+  --todo-active: light-dark(
-+    color-mix(in srgb, var(--dsw-alias-brand-primary) 38%, var(--dsw-alias-label-primary)),
-+    color-mix(in srgb, var(--dsw-alias-brand-primary) 36%, var(--dsw-alias-label-primary))
-+  );
-+  --todo-line: calc(24px + var(--dsh-content-font-delta, 0px));
-+  --todo-text: var(--dsh-content-font-size, 14px);
+@@ -1,7 +1,6 @@
+ .root {
+   box-sizing: border-box;
+   flex: none;
+-  overflow: hidden;
+   margin: 0 auto;
+   width: calc(
+     100% -
+@@ -19,107 +18,181 @@
+     var(--dsh-composer-dock-inset) -
+     var(--dsh-composer-dock-inset)
+   );
+-  border: 0;
++  color: var(--dsw-alias-label-primary);
++  line-height: 1.5;
+   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+-  border-radius: var(--dsw-radius-lg);
++  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
++  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 +}
 +
++.anchor {
++  position: relative;
++}
++
++.card,
++.popover,
++.summary {
++  box-sizing: border-box;
++  max-width: 100%;
+   background: var(--dsw-specific-menu);
+   backdrop-filter: var(--dsw-menu-backdrop-filter);
+   box-shadow: var(--dsw-elevation-panel);
+-  /* The menu surface and the scrolling `.list` use the l2 scrollbar colors.
+-     Declared here because the custom properties inherit into `.list` (see
+-     ui-theme styles/scrollbar.css for the rebinding contract). */
+-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
++  border-radius: var(--dsw-radius-md);
++}
++
++.popover {
++  position: absolute;
++  bottom: calc(100% + 8px);
++  inset-inline-start: 0;
++  width: max-content;
++  min-width: min(100%, 356px);
++  max-width: min(100%, 36em);
++  animation: appear var(--olumi-popup-duration, 150ms) ease-out;
+ }
+ 
+-.body {
++.popover:popover-open {
++  position: fixed;
++  position-area: top span-right;
++  inset: auto;
++  align-self: end;
++  justify-self: start;
++  margin: 0 0 8px;
++  padding: 0;
++  border: none;
++  color: inherit;
++  min-width: min(anchor-size(width), 356px);
++  max-width: min(anchor-size(width), 36em);
++  max-height: calc(100% - 16px);
+   display: flex;
+   flex-direction: column;
+-  gap: 8px;
+-  padding: 6px 12px;
+ }
+ 
+-.header {
++.summary,
 +.header,
 +.item {
    display: flex;
--  flex-direction: column;
--  gap: 8px;
--  padding: 6px 12px;
-+  gap: 12px;
-+  padding-inline: 20px;
-+  line-height: var(--todo-line);
-+  color: var(--dsw-alias-label-primary);
-+  overflow-wrap: anywhere;
- }
- 
- .header {
--  display: flex;
    align-items: center;
 -  gap: 10px;
-   width: 100%;
+-  width: 100%;
 -  padding: 0;
-+  min-height: 44px;
-+  padding-block: 0;
-   border: none;
-   background: transparent;
--  text-align: left;
-+  font-family: inherit;
-+  text-align: start;
++  gap: 8px;
++  padding: 4px 12px;
++  overflow-wrap: anywhere;
 +}
 +
-+.header:enabled {
++.summary,
++.header {
++  min-height: 34px;
++  font: inherit;
++  color: inherit;
+   border: none;
+-  background: transparent;
+-  text-align: left;
    cursor: pointer;
++  text-align: start;
  }
  
 -.lead {
 -  width: 16px;
 -  height: 16px;
-+.header:focus-visible {
-+  outline: 2px solid var(--todo-active);
-+  outline-offset: -3px;
-+  border-radius: var(--dsw-radius-lg);
-+}
-+
-+.lead,
-+.glyph,
-+.chevron,
-+.check {
-   display: grid;
-   flex: none;
-   place-items: center;
+-  display: grid;
+-  flex: none;
+-  place-items: center;
 -  color: var(--dsw-alias-label-tertiary);
-+  width: 20px;
-+  height: var(--todo-line);
-+}
-+
-+.lead svg {
-+  width: 20px;
-+  height: 20px;
-+}
-+
-+.lead,
-+.chevron,
-+.progress,
-+.item[data-status='completed'] {
-+  color: var(--dsw-alias-label-secondary);
-+}
-+
 +.summary {
-+  display: flex;
-+  flex: 1;
-+  min-width: 0;
-+  flex-wrap: wrap;
-+  align-items: center;
-+  column-gap: inherit;
++  border-radius: 999px;
++  corner-shape: round;
  }
  
- .title {
--  flex: none;
+-.title {
++.header {
+   flex: none;
 -  font-size: 13px;
 -  line-height: 24px;
-+  margin-inline-end: auto;
-+  font-size: calc(var(--todo-text) + 1px);
-   font-weight: 500;
+-  font-weight: 500;
 -  color: var(--dsw-alias-label-primary);
--}
--
++  width: 100%;
++  background: transparent;
++  border-radius: var(--dsw-radius-md);
+ }
+ 
 -.progress {
 -  flex: 1 1 auto;
-+}
-+
-+.meter {
-+  display: flex;
-+  flex: 1;
-+  justify-content: flex-end;
-+  gap: 4px;
-   min-width: 0;
-   overflow: hidden;
+-  min-width: 0;
+-  overflow: hidden;
 -  font-size: 13px;
 -  line-height: 20px;
 -  font-weight: 400;
 -  color: var(--dsw-alias-label-tertiary);
 -  text-overflow: ellipsis;
--  white-space: nowrap;
++.summary:focus-visible,
++.header:focus-visible,
++.list:focus-visible {
++  outline: 2px solid var(--dsw-alias-brand-primary);
++  outline-offset: -2px;
 +}
 +
-+.segment {
-+  width: 20px;
-+  height: 4px;
-+  border-radius: 4px;
-+  background: var(--dsw-alias-border-l2);
-+}
-+
-+.segment[data-filled='true'] {
-+  background: var(--todo-done);
-+}
-+
-+.progress {
-+  font-size: var(--todo-text);
-+  font-variant-numeric: tabular-nums;
++.step {
+   white-space: nowrap;
++  text-overflow: ellipsis;
++  overflow: hidden;
  }
  
- .chevron {
+-.chevron {
 -  display: grid;
--  flex: none;
++.header > svg,
++.summary > svg,
++.count,
++.glyph {
+   flex: none;
 -  place-items: center;
 -  color: var(--dsw-alias-label-tertiary);
-+  width: 16px;
-+  transition: transform 160ms cubic-bezier(.2, 0, 0, 1);
 +}
 +
-+.header[aria-expanded='false'] .chevron {
++.header > svg,
++.summary > svg,
++.count,
++.progress,
++.item[data-status='completed'] {
++  color: var(--dsw-alias-label-secondary);
++}
++
++.progress,
++.count {
++  font-variant-numeric: tabular-nums;
++}
++
++.summary[aria-expanded='true'] .chevron {
 +  transform: rotate(180deg);
++}
++
++.title {
++  margin-inline-end: auto;
  }
  
  .list {
@@ -311,11 +358,12 @@ index 46b5826c81456e30fc9fab60240c1bc7cca15613..c0098b7f213b34c224784d740609fe3f
    margin: 0;
 -  padding: 0;
 +  padding: 0 0 8px;
++  max-height: min(240px, 30dvh);
    list-style: none;
 -  max-height: 180px;
-+  max-height: min(180px, 30dvh);
    overflow-y: auto;
 +  overscroll-behavior: contain;
++  border-radius: var(--dsw-radius-md);
  }
  
  .item {
@@ -326,53 +374,42 @@ index 46b5826c81456e30fc9fab60240c1bc7cca15613..c0098b7f213b34c224784d740609fe3f
 -  font-size: 13px;
 -  line-height: 20px;
 -  color: var(--dsw-alias-label-secondary);
--}
--
--.glyph {
--  display: grid;
--  flex: none;
--  place-items: center;
--  width: 16px;
--  height: 16px;
--}
--
--/* Figma strip is single-line; long items ellipsize with no inline expand. */
-+  position: relative;
 +  align-items: flex-start;
-+  padding-block: 6px;
-+  font-size: var(--todo-text);
 +}
 +
++.title,
 +.item[data-status='in_progress'] {
 +  font-weight: var(--dsw-font-markdown-base-strong-font-weight);
-+}
-+
-+.item:not(:last-child) .glyph::after {
-+  content: '';
-+  position: absolute;
-+  top: calc(6px + var(--todo-line));
-+  bottom: -6px;
-+  width: 2px;
-+  background: var(--dsw-alias-border-l2);
-+}
-+
-+.check,
-+.ring {
-+  width: 18px;
-+  height: 18px;
-+  border-radius: 50%;
-+  corner-shape: round;
-+}
-+
-+.check {
-+  background: var(--todo-done);
-+  color: var(--dsw-alias-bg-base);
-+}
-+
+ }
+ 
+ .glyph {
+   display: grid;
+-  flex: none;
+   place-items: center;
+   width: 16px;
+-  height: 16px;
++  height: 1.5em;
++  color: var(--dsw-alias-state-success-primary);
+ }
+ 
+-/* Figma strip is single-line; long items ellipsize with no inline expand. */
+-.content {
+-  min-width: 0;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-  white-space: nowrap;
 +.ring {
 +  box-sizing: border-box;
-+  border: 2.5px solid var(--todo-active);
-+  border-top-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent);
++  width: 14px;
++  height: 14px;
++  border-radius: 50%;
++  corner-shape: round;
++  border: 1.5px solid var(--dsw-alias-label-secondary);
++}
++
++.ring[data-active='true'] {
++  border: 2px solid var(--dsw-alias-brand-primary);
++  border-top-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, transparent);
 +  animation: spin 1.2s linear infinite;
 +}
 +
@@ -380,83 +417,64 @@ index 46b5826c81456e30fc9fab60240c1bc7cca15613..c0098b7f213b34c224784d740609fe3f
 +  to { transform: rotate(1turn); }
 +}
 +
- .content {
-   min-width: 0;
--  overflow: hidden;
--  text-overflow: ellipsis;
--  white-space: nowrap;
--}
++@keyframes appear {
++  from { opacity: 0; }
 +}
 +
-+.badge {
-+  flex: none;
-+  max-width: 44%;
-+  margin-inline-start: auto;
-+  padding-inline: 8px;
-+  border-radius: 6px;
-+  font-size: calc(var(--todo-text) - 2px);
-+  line-height: var(--todo-line);
-+  font-weight: 500;
-+  color: var(--todo-active);
-+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, transparent);
-+}
-+
-+@container (max-width: 384px) {
-+  .header,
-+  .item {
-+    padding-inline: 16px;
-+    gap: 8px;
-+  }
-+
-+  .segment { width: 14px; }
-+  .meter:has(.segment:nth-child(6)) { display: none; }
-+  .badge { padding-inline: 4px; }
-+}
-+
-+@container (max-width: 256px) {
-+  .meter { display: none; }
-+
-+  .item[data-status='in_progress'] {
-+    display: grid;
-+    grid-template-columns: 20px minmax(0, 1fr);
-+    row-gap: 4px;
-+  }
-+
-+  .badge {
-+    grid-area: 1 / 2;
-+    justify-self: start;
-+    margin: 0;
-+    max-width: 100%;
-+  }
-+
-+  .content { grid-column: 2; }
-+}
-+
-+body[data-olumi-still] .ring { animation: none; }
-+body[data-olumi-still] .chevron { transition: none; }
++body[data-olumi-still] .ring,
++body[data-olumi-still] .popover { animation: none; }
 +
 +@media (prefers-reduced-motion: reduce) {
-+  .ring { animation: none; }
-+  .chevron { transition: none; }
-+}
++  .ring[data-active='true'], .popover { animation: none; }
+ }
 diff --git a/packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx b/packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx
-index 0991f47acc08ee2bc0674793def548ff00cb376f..cd69af2a093f9d8c254cb159a748e22a52054dca 100644
+index 0991f47acc08ee2bc0674793def548ff00cb376f..315beebd0e25fa91ca4129fe891fbe5c8fb1d240 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx
 +++ b/packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx
-@@ -7,8 +7,7 @@
- // free of host value imports, so no host Context merge enters this program.
+@@ -1,119 +1,176 @@
+-import { useState } from 'react'
++import { useCallback, useId, useRef, useState } from 'react'
+ import type { Context } from '@deepseek-ai/cordis'
+-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+-// The domain's client-namespace pure-type outlet: one import edge delivers
+-// the `todos` projection-key merge (single source, no consumer-side restated
+-// declare) and the payload type. Type-only by construction — the outlet is
+-// free of host value imports, so no host Context merge enters this program.
++import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
++import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
  import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/client'
  import {
 -  IconChecklistOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, StateDot,
 -  type StateDotState,
-+  IconChecklistOutlineRegular, IconChevronUpOutlineRegular, IconCheckOutlineMedium, StateDot,
++  IconChecklistOutlineRegular, IconChevronUpOutlineRegular, IconCheckOutlineMedium, IconCloseOutlineRegular,
++  useDismissOnOutsidePointer,
  } from '@deepseek-ai/dsh-client-ui-primitives/client'
  import { NS } from '../locales.ts'
  import css from './TodoPanel.module.css'
-@@ -26,17 +25,6 @@
-   throw new Error(`unreachable todo status: ${String(value)}`)
+ 
++/** The task card's fields in the shared olumi-ui settings form. */
++interface TaskCardSettings {
++  taskCardMode: 'summary' | 'expanded' | 'hidden'
++  taskCardFontSize: string
++  taskCardAutoCollapse: boolean
++}
++
+ export interface TodoPanelProps {
+   /** The session's current plan (empty renders nothing) — selected by the dock adapter. */
+   todos: readonly TodoItem[]
+   /** The dock entry's locale seat, passed down as a plain prop. */
+   t: TodoDockProps['t']
++  expanded?: boolean
++  fontSize?: string | undefined
++  autoCollapse?: boolean | undefined
  }
  
+-/** Local exhaustiveness helper — client packages do not depend on `dsh-llm`. */
+-/* v8 ignore next 3 -- closed-union backstop; only reached if status is forged */
+-function assertNever(value: never): never {
+-  throw new Error(`unreachable todo status: ${String(value)}`)
+-}
+-
 -/** Map Todo lifecycle state onto the shared compact status language. */
 -function statusDotState(status: TodoItem['status']): StateDotState {
 -  switch (status) {
@@ -468,16 +486,31 @@ index 0991f47acc08ee2bc0674793def548ff00cb376f..cd69af2a093f9d8c254cb159a748e22a
 -  }
 -}
 -
- /** Return the localized status announced beside one decorative marker. */
- function statusLabel(status: TodoItem['status'], t: TodoPanelProps['t']): string {
-   switch (status) {
-@@ -48,53 +36,51 @@
-   }
+-/** Return the localized status announced beside one decorative marker. */
+-function statusLabel(status: TodoItem['status'], t: TodoPanelProps['t']): string {
+-  switch (status) {
+-    case 'completed': return t('todo.status.completed')
+-    case 'in_progress': return t('todo.status.inProgress')
+-    case 'pending': return t('todo.status.pending')
+-    /* v8 ignore next -- closed TodoItem status union */
+-    default: return assertNever(status)
+-  }
++function Marker({ status, t }: { status: TodoItem['status']; t: TodoPanelProps['t'] }) {
++  const labels = {
++    completed: 'todo.status.completed', in_progress: 'todo.status.inProgress', pending: 'todo.status.pending',
++  } as const
++  return (
++    <span className={css.glyph} role="img" aria-label={t(labels[status])}>
++      {status === 'completed' ? <IconCheckOutlineMedium size={16} /> : <span className={css.ring} data-active={status === 'in_progress'} />}
++    </span>
++  )
  }
  
 -/** Header summary: "·"-joined per-status counts; zero-count segments are omitted as noise (a non-empty list keeps at least one). */
 -function progressLabel(todos: readonly TodoItem[], t: TodoPanelProps['t']): string {
--  const done = todos.filter(item => item.status === 'completed').length
++/** Show a standing list or a single-line trigger for a floating copy of the list. */
++export function TodoPanel({ todos, t, expanded = false, fontSize = '13', autoCollapse = true }: TodoPanelProps) {
+   const done = todos.filter(item => item.status === 'completed').length
 -  const active = todos.filter(item => item.status === 'in_progress').length
 -  const pending = todos.length - done - active
 -  // En spaces (U+2002): HTML collapses runs of ASCII spaces, so widening the
@@ -489,45 +522,97 @@ index 0991f47acc08ee2bc0674793def548ff00cb376f..cd69af2a093f9d8c254cb159a748e22a
 -  ].join('\u2002·\u2002')
 -}
 -
-+/** Show the whole plan initially. Only the completed rows can be hidden. */
- export function TodoPanel({ todos, t }: TodoPanelProps) {
+-export function TodoPanel({ todos, t }: TodoPanelProps) {
 -  const [collapsed, setCollapsed] = useState(true)
-+  const [collapsed, setCollapsed] = useState(false)
-   if (todos.length === 0) return null
+-  if (todos.length === 0) return null
++  const complete = done === todos.length
++  const [folded, setFolded] = useState(false)
++  const [open, setOpen] = useState(false)
++  const [wasComplete, setWasComplete] = useState(complete)
++  const root = useRef<HTMLElement>(null)
++  const trigger = useRef<HTMLButtonElement>(null)
++  const listId = useId()
++  const anchorName = `--todo-${listId.replace(/[^\w-]/g, '')}`
++  useDismissOnOutsidePointer(root, open, setOpen)
++  const details = useCallback((node: HTMLDivElement | null) => {
++    if (!node) return
++    // A tall draft can leave less room than the list needs inside the scrollport.
++    if (open && node.isConnected && typeof node.showPopover === 'function' && CSS.supports('position-area: top span-right')) {
++      node.popover = 'manual'
++      node.showPopover()
++    }
++    return () => {
++      if (node.contains(node.ownerDocument.activeElement)) trigger.current?.focus({ preventScroll: true })
++    }
++  }, [open])
  
-+  const done = todos.filter(item => item.status === 'completed').length
-+  const visible = collapsed ? todos.filter(item => item.status !== 'completed') : todos
-+  const toggle = collapsed ? t('todo.showCompleted') : t('todo.hideCompleted')
++  // Only a transition closes the popover: a completed plan can be inspected again.
++  if (wasComplete !== complete) {
++    setWasComplete(complete)
++    if (!complete || autoCollapse) setOpen(false)
++    if (!complete) setFolded(false)
++  }
++  if (!todos.length) return null
++  const pinned = expanded && !folded && !(complete && autoCollapse)
++  const current = todos.find(item => item.status === 'in_progress') ?? todos.find(item => item.status === 'pending')
++  const summary = current?.content ?? t('todo.complete')
++  const progress = t('todo.progress', { done, total: todos.length })
++  const close = () => {
++    setOpen(false)
++    trigger.current?.focus({ preventScroll: true })
++  }
++  const heading = (
++    <>
++      <IconChecklistOutlineRegular size={16} />
++      <span className={css.title}>{t('todo.title')}</span>
++      <span className={css.progress}>{progress}</span>
++    </>
++  )
    return (
-     <section className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}>
+-    <section className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}>
 -      <div className={css.body}>
--        <button
++    <section
++      ref={root} className={css.root} data-testid="todo-panel" aria-label={t('todo.title')}
++      style={{ fontSize: `${fontSize}px` }}
++      onBlur={(event) => {
++        if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
++      }}
++      onKeyDown={(event) => {
++        if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return
++        event.preventDefault()
++        event.stopPropagation()
++        close()
++      }}
++    >
++      <div className={pinned ? css.card : css.anchor} style={{ anchorName }}>
+         <button
 -          type="button"
 -          className={css.header}
 -          aria-expanded={!collapsed}
 -          onClick={() => { setCollapsed(v => !v) }}
--        >
++          type="button" ref={trigger} className={pinned ? css.header : css.summary}
++          title={pinned ? t('todo.collapse') : summary}
++          aria-expanded={pinned || open} aria-controls={pinned || open ? listId : undefined}
++          onClick={() => {
++            if (pinned) setFolded(true)
++            else setOpen(!open)
++          }}
+         >
 -          <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
-+      <button
-+        type="button"
-+        className={css.header}
-+        disabled={done === 0}
-+        aria-expanded={done > 0 ? !collapsed : undefined}
-+        title={done > 0 ? toggle : undefined}
-+        onClick={() => { setCollapsed(v => !v) }}
-+      >
-+        <span className={css.lead} aria-hidden><IconChecklistOutlineRegular /></span>
-+        <span className={css.summary}>
-           <span className={css.title}>{t('todo.title')}</span>
+-          <span className={css.title}>{t('todo.title')}</span>
 -          <span className={css.progress}>{progressLabel(todos, t)}</span>
 -          <span className={css.chevron} aria-hidden>
 -            {collapsed ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
-+          <span className={css.meter} aria-hidden>
-+            {todos.map((item, index) => (
-+              <span key={item.content} className={css.segment} data-filled={index < done} />
-+            ))}
-           </span>
--        </button>
+-          </span>
++          {pinned ? heading : (
++            <>
++              <Marker status={current?.status ?? 'completed'} t={t} />
++              <span className={css.step}>{summary}</span>
++              <span className={css.count}>{done}/{todos.length}</span>
++            </>
++          )}
++          <IconChevronUpOutlineRegular className={css.chevron} size={14} />
+         </button>
 -        {!collapsed && (
 -          <ul className={css.list}>
 -            {todos.map(item => (
@@ -539,67 +624,90 @@ index 0991f47acc08ee2bc0674793def548ff00cb376f..cd69af2a093f9d8c254cb159a748e22a
 -              </li>
 -            ))}
 -          </ul>
--        )}
--      </div>
-+          <span className={css.progress}>{t('todo.progress', { done, total: todos.length })}</span>
-+        </span>
-+        {done > 0 && <span className={css.chevron} aria-hidden><IconChevronUpOutlineRegular /></span>}
-+      </button>
-+      {visible.length > 0 && (
-+        <ul className={css.list}>
-+          {visible.map(item => (
-+            <li key={item.content} className={css.item} data-status={item.status}>
-+              <span className={css.glyph} role="img" aria-label={statusLabel(item.status, t)}>
-+                {item.status === 'completed' && <span className={css.check}><IconCheckOutlineMedium /></span>}
-+                {item.status === 'pending' && <StateDot state="idle" />}
-+                {item.status === 'in_progress' && <span className={css.ring} />}
-+              </span>
-+              <span className={css.content}>{item.content}</span>
-+              {item.status === 'in_progress' && <span className={css.badge} aria-hidden>{t('todo.status.inProgress')}</span>}
-+            </li>
-+          ))}
-+        </ul>
-+      )}
++        {(pinned || open) && (
++          <div
++            key={pinned ? 'standing' : 'floating'} ref={details}
++            className={pinned ? undefined : css.popover} style={{ positionAnchor: anchorName }}
++          >
++            {!pinned && (
++              <button type="button" className={css.header} title={t('todo.collapse')} onClick={close}>
++                {heading}
++                <IconCloseOutlineRegular size={14} />
++              </button>
++            )}
++            <ol id={listId} className={css.list} tabIndex={0} aria-label={t('todo.title')}>
++              {todos.map(item => (
++                <li key={item.content} className={css.item} data-status={item.status}>
++                  <Marker status={item.status} t={t} />
++                  <span>{item.content}</span>
++                </li>
++              ))}
++            </ol>
++          </div>
+         )}
+       </div>
      </section>
    )
  }
-@@ -103,9 +89,10 @@
- export type TodoDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'conversation'>
+ 
++type DockInjected = { hooks: { taskSettings: ConfigForm<TaskCardSettings> } }
++
+ /** Props for the projected todo dock. */
+-export type TodoDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'conversation'>
++export type TodoDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'conversation'> & InjectFace<DockInjected>
  
  /** Renders the current todo projection, or nothing when it is absent. */
 -export function TodoDock({ useProjection, t }: TodoDockProps) {
-+export function TodoDock({ sessionId, useProjection, t }: TodoDockProps) {
++export function TodoDock({ sessionId, useProjection, useTaskSettings, t }: TodoDockProps) {
    const todos = useProjection('todos')
 -  return <TodoPanel todos={todos ?? []} t={t} />
-+  if (!todos?.length) return null
-+  return <TodoPanel key={sessionId} todos={todos} t={t} />
++  const mode = useTaskSettings(s => s.value?.taskCardMode) ?? 'summary'
++  const fontSize = useTaskSettings(s => s.value?.taskCardFontSize)
++  const autoCollapse = useTaskSettings(s => s.value?.taskCardAutoCollapse)
++  if (!todos?.length || mode === 'hidden') return null
++  return (
++    <TodoPanel key={`${sessionId}:${mode}`} todos={todos} t={t} expanded={mode === 'expanded'}
++      fontSize={fontSize} autoCollapse={autoCollapse} />
++  )
  }
  
  /** Registers the projected todo dock. */
+ export const todoDockEntry = {
+   name: 'conversation-todo-dock',
+-  inject: ['slots'],
++  inject: ['slots', 'configForms'],
+   apply(ctx: Context): void {
++    const taskSettings = ctx.configForms.get<TaskCardSettings>('olumi-ui')
+     ctx.slots.inject('conversation.input.dock', () =>
+-      ctx.slots.register({ name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS }, TodoDock))
++      ctx.slots.register({
++        name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS,
++        inject: (): DockInjected => ({ hooks: { taskSettings } }),
++      }, TodoDock))
+   },
+ }
 diff --git a/packages/client/ui-conversation/tests/todo-panel.client.spec.tsx b/packages/client/ui-conversation/tests/todo-panel.client.spec.tsx
-index 248c3cd92f2ecb4c6840b8e6eee4195d94ec9666..aa007c383f52e3df37ae55dafa0aa6b5d7bf9767 100644
+index 248c3cd92f2ecb4c6840b8e6eee4195d94ec9666..47fce1f523c7749a109296e1828a86b6e6dbeef9 100644
 --- a/packages/client/ui-conversation/tests/todo-panel.client.spec.tsx
 +++ b/packages/client/ui-conversation/tests/todo-panel.client.spec.tsx
-@@ -39,68 +39,48 @@
+@@ -39,76 +39,91 @@ describe('TodoPanel', () => {
      expect(container.innerHTML).toBe('')
    })
  
 -  it('starts collapsed with the per-status count summary visible', () => {
-+  it('starts expanded and keeps full progress while completed rows are hidden', () => {
++  it('shows the current step and whole count, then toggles every row', () => {
      render(<TodoPanel todos={LIST} t={t} />)
 -    expect(screen.getByTestId('todo-panel')).toBeTruthy()
 -    expect(screen.getByText('任务')).toBeTruthy()
 -    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
 -    expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
--    expect(screen.queryByRole('list')).toBeNull()
-+    const header = screen.getByRole('button', { expanded: true, name: /任务.*已完成 1\/3/ })
-+    expect(screen.getByText('搭骨架')).toBeTruthy()
-+    fireEvent.click(header)
-+    expect(screen.getByRole('button', { expanded: false })).toBe(header)
++    const summary = screen.getByRole('button', { expanded: false, name: /写组件.*1\/3/ })
++    expect(screen.queryByRole('list')).toBeNull()
++    fireEvent.click(summary)
 +    expect(screen.getByText('已完成 1/3')).toBeTruthy()
-+    expect(screen.queryByText('搭骨架')).toBeNull()
-+    expect(screen.getByText('写组件')).toBeTruthy()
-+    expect(screen.getByText('补测试')).toBeTruthy()
++    expect(screen.getAllByRole('listitem').map(row => row.textContent)).toEqual(['搭骨架', '写组件', '补测试'])
++    fireEvent.click(summary)
+     expect(screen.queryByRole('list')).toBeNull()
    })
  
 -  it('omits the completed segment while nothing is done yet', () => {
@@ -609,16 +717,21 @@ index 248c3cd92f2ecb4c6840b8e6eee4195d94ec9666..aa007c383f52e3df37ae55dafa0aa6b5
 -    ]} t={t} />)
 -    expect(screen.getByText('1 进行中 · 1 待处理')).toBeTruthy()
 -    expect(screen.queryByText(/已完成/)).toBeNull()
-+  it('shows zero progress without offering to hide unfinished rows', () => {
-+    render(<TodoPanel todos={LIST.slice(1)} t={t} />)
-+    expect(screen.getByText('已完成 0/2')).toBeTruthy()
-+    expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true)
-+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
++  it('folds the entire standing plan even at zero and stays folded on progress', () => {
++    const view = render(<TodoPanel expanded todos={LIST.slice(1)} t={t} />)
++    const header = screen.getByRole('button', { expanded: true, name: /任务.*0\/2/ })
++    header.focus()
++    fireEvent.click(header)
++    expect(screen.queryByRole('list')).toBeNull()
++    expect(document.activeElement).toBe(screen.getByRole('button', { expanded: false }))
++    view.rerender(<TodoPanel expanded todos={LIST} t={t} />)
++    expect(screen.queryByRole('list')).toBeNull()
++    fireEvent.click(screen.getByRole('button', { expanded: false, name: /1\/3/ }))
++    expect(screen.getAllByRole('listitem')).toHaveLength(3)
    })
  
 -  it('expands to show one row per item with its status glyph', () => {
-+  it('announces each status and labels only the active row', () => {
-     render(<TodoPanel todos={LIST} t={t} />)
+-    render(<TodoPanel todos={LIST} t={t} />)
 -    fireEvent.click(screen.getByRole('button', { expanded: false }))
 -    const items = screen.getAllByRole('listitem')
 -    expect(items.map(li => li.getAttribute('data-status'))).toEqual(['completed', 'in_progress', 'pending'])
@@ -626,9 +739,14 @@ index 248c3cd92f2ecb4c6840b8e6eee4195d94ec9666..aa007c383f52e3df37ae55dafa0aa6b5
 -    expect(screen.getByText('写组件')).toBeTruthy()
 -    expect(items.map(li => li.querySelector('[data-state]')?.getAttribute('data-state')))
 -      .toEqual(['done', 'ongoing', 'idle'])
-     expect(screen.getAllByRole('img').map(node => node.getAttribute('aria-label')))
-       .toEqual(['已完成', '进行中', '待处理'])
-+    expect(screen.getByText('进行中').closest('li')).toBe(screen.getByText('写组件').closest('li'))
+-    expect(screen.getAllByRole('img').map(node => node.getAttribute('aria-label')))
+-      .toEqual(['已完成', '进行中', '待处理'])
++  it('announces status without repeating visible labels and preserves parallel steps in order', () => {
++    render(<TodoPanel todos={PARALLEL} t={t} />)
++    fireEvent.click(screen.getByRole('button', { expanded: false, name: /写组件.*1\/5/ }))
++    expect(screen.getAllByRole('listitem').map(item => item.textContent))
++      .toEqual(['搭骨架', '写组件', '跑后台构建', '读源码', '补测试'])
++    expect(screen.getByRole('list').querySelectorAll('[aria-label="进行中"]')).toHaveLength(3)
    })
  
 -  it('collapse hides an expanded list; expand restores; header keeps the count summary', () => {
@@ -636,29 +754,41 @@ index 248c3cd92f2ecb4c6840b8e6eee4195d94ec9666..aa007c383f52e3df37ae55dafa0aa6b5
 -    fireEvent.click(screen.getByRole('button', { expanded: false }))
 -    const header = screen.getByRole('button', { expanded: true })
 -    fireEvent.click(header)
--    expect(screen.queryByRole('list')).toBeNull()
++  it('shows the next pending step and dismisses with Escape, the header or an outside pointer', () => {
++    render(<TodoPanel todos={[LIST[2]!]} t={t} />)
++    const summary = screen.getByRole('button', { name: /待处理.*补测试.*0\/1/ })
++    fireEvent.click(summary)
++    fireEvent.keyDown(screen.getByRole('list'), { key: 'Escape' })
++    expect(document.activeElement).toBe(summary)
+     expect(screen.queryByRole('list')).toBeNull()
 -    // Collapsed header is title + progress only (no in-progress content hint).
 -    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
 -    expect(screen.queryByText('写组件')).toBeNull()
 -    fireEvent.click(screen.getByRole('button', { expanded: false }))
--    expect(screen.getAllByRole('listitem')).toHaveLength(3)
-+  it('keeps every parallel task and pending row in order', () => {
-+    render(<TodoPanel todos={PARALLEL} t={t} />)
-+    fireEvent.click(screen.getByRole('button', { expanded: true }))
-+    expect(screen.getByText('已完成 1/5')).toBeTruthy()
-+    expect(screen.getAllByText('进行中')).toHaveLength(3)
-+    expect(screen.getAllByRole('listitem').map(item => item.textContent))
-+      .toEqual(['写组件进行中', '跑后台构建进行中', '读源码进行中', '补测试'])
++    fireEvent.click(summary)
++    fireEvent.click(screen.getByTitle('收起任务清单'))
++    expect(screen.queryByRole('list')).toBeNull()
++    fireEvent.click(summary)
++    fireEvent.pointerDown(document.body)
++    expect(screen.queryByRole('list')).toBeNull()
++  })
++
++  it.each([false, true])('auto-collapses only once on completion (expanded=%s)', (expanded) => {
++    const view = render(<TodoPanel todos={LIST} expanded={expanded} t={t} />)
++    if (!expanded) fireEvent.click(screen.getByRole('button'))
++    screen.getByRole('list').focus()
++    const finished = LIST.map(item => ({ ...item, status: 'completed' as const }))
++    view.rerender(<TodoPanel todos={finished} expanded={expanded} t={t} />)
++    expect(screen.queryByRole('list')).toBeNull()
++    expect(document.activeElement).toBe(screen.getByRole('button', { expanded: false }))
++    fireEvent.click(screen.getByRole('button', { name: /全部任务已完成.*3\/3/ }))
++    view.rerender(<TodoPanel todos={[...finished]} expanded={expanded} t={t} />)
+     expect(screen.getAllByRole('listitem')).toHaveLength(3)
    })
  
 -  it('marks every parallel active item, and counts them all in the header', () => {
 -    render(<TodoPanel todos={PARALLEL} t={t} />)
-+  it('keeps only the header when all rows are hidden and can restore them', () => {
-+    render(<TodoPanel todos={[{ content: '都完了', status: 'completed' }]} t={t} />)
-+    fireEvent.click(screen.getByRole('button', { expanded: true }))
-+    expect(screen.queryByRole('list')).toBeNull()
-+    expect(screen.getByText('已完成 1/1')).toBeTruthy()
-     fireEvent.click(screen.getByRole('button', { expanded: false }))
+-    fireEvent.click(screen.getByRole('button', { expanded: false }))
 -    // An unconditional in-progress cap would make this list unreachable: three
 -    // items carry the in-progress glyph at once, and the header counts all three.
 -    const statuses = screen.getAllByRole('listitem').map(li => li.getAttribute('data-status'))
@@ -666,49 +796,91 @@ index 248c3cd92f2ecb4c6840b8e6eee4195d94ec9666..aa007c383f52e3df37ae55dafa0aa6b5
 -    expect(screen.getByText('跑后台构建')).toBeTruthy()
 -    expect(screen.getByText('读源码')).toBeTruthy()
 -    expect(screen.getByText('1 已完成 · 3 进行中 · 1 待处理')).toBeTruthy()
--  })
--
++  it('keeps a completed list visible when automatic collapse is disabled', () => {
++    const view = render(<TodoPanel todos={LIST} expanded autoCollapse={false} t={t} />)
++    view.rerender(<TodoPanel todos={LIST.slice(0, 1)} expanded autoCollapse={false} t={t} />)
++    expect(screen.getByRole('listitem').textContent).toBe('搭骨架')
+   })
+ 
 -  it('an all-completed list collapses the summary to the done count alone', () => {
 -    render(<TodoPanel todos={[{ content: '都完了', status: 'completed' }]} t={t} />)
 -    expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
 -    expect(screen.queryByText('都完了')).toBeNull()
 -    expect(screen.getByText('1 已完成')).toBeTruthy()
 -    expect(screen.queryByText(/进行中|待处理/)).toBeNull()
-+    expect(screen.getByText('都完了')).toBeTruthy()
++  it('starts a new standing plan without carrying over the previous popover', () => {
++    const card = (todos: TodoItem[]) => <TodoPanel todos={todos} expanded autoCollapse={false} t={t} />
++    const view = render(card(LIST))
++    fireEvent.click(screen.getByRole('button'))
++    fireEvent.click(screen.getByRole('button'))
++    view.rerender(card(LIST.slice(0, 1)))
++    expect(screen.getByRole('listitem').textContent).toBe('搭骨架')
++    view.rerender(card(LIST))
++    fireEvent.click(screen.getByRole('button', { expanded: true }))
++    expect(screen.queryByRole('list')).toBeNull()
    })
  })
  
-@@ -118,10 +98,32 @@
+-/** Dock props stub: the adapter reads the 'todos' projection only; the rest of the owner share is unused. */
++/** Drive the plan projection and the shared settings form independently. */
+ function dockProps(store: ReturnType<typeof createSnapshotStore<{ value: readonly TodoItem[] | null | undefined }>>): TodoDockProps {
+   const useProjection = (_key: string, selector?: (v: unknown) => unknown) =>
+     bindSnapshotSelector(store)(s => (selector ?? (v => v))(s.value))
+-  return { useProjection, t } as unknown as TodoDockProps
++  const settings = createSnapshotStore({ value: { taskCardMode: 'summary', taskCardFontSize: '13', taskCardAutoCollapse: true } })
++  return { useProjection, t, useTaskSettings: bindSnapshotSelector(settings) } as TodoDockProps
+ }
+ 
+ describe('TodoDock', () => {
+@@ -118,19 +133,46 @@ describe('TodoDock', () => {
      // Capability absent (no baseline/frame yet) renders nothing.
      expect(screen.queryByTestId('todo-panel')).toBeNull()
      act(() => { store.set({ value: LIST }) })
 -    expect(screen.getByText('1 已完成 · 1 进行中 · 1 待处理')).toBeTruthy()
-+    expect(screen.getByText('已完成 1/3')).toBeTruthy()
++    expect(screen.getByText('1/3')).toBeTruthy()
      // The pre-first-write whole value (null) retires the strip (the panel owns no data).
      act(() => { store.set({ value: null }) })
      expect(screen.queryByTestId('todo-panel')).toBeNull()
-+  })
-+
-+  it('follows completions while collapsed and resets on a different session', () => {
-+    const plan = [LIST[0]!, LIST[1]!, PARALLEL[2]!, LIST[2]!]
-+    const store = createSnapshotStore<{ value: readonly TodoItem[] | null | undefined }>({ value: plan })
-+    const props = dockProps(store)
-+    const view = render(<TodoDock {...props} sessionId={'first' as TodoDockProps['sessionId']} />)
-+    fireEvent.click(screen.getByRole('button', { expanded: true }))
-+    expect(screen.getByText('已完成 1/4')).toBeTruthy()
-+    expect(screen.getAllByText('进行中')).toHaveLength(2)
-+    act(() => { store.set({ value: [plan[0]!, { content: '写组件', status: 'completed' }, plan[2]!, plan[3]!] }) })
-+    expect(screen.getByText('已完成 2/4')).toBeTruthy()
-+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['跑后台构建进行中', '补测试'])
-+    fireEvent.click(screen.getByRole('button', { expanded: false }))
-+    expect(screen.getAllByRole('listitem').map(item => item.textContent))
-+      .toEqual(['搭骨架', '写组件', '跑后台构建进行中', '补测试'])
-+    fireEvent.click(screen.getByRole('button', { expanded: true }))
-+    act(() => { store.set({ value: LIST }) })
-+    view.rerender(<TodoDock {...props} sessionId={'second' as TodoDockProps['sessionId']} />)
-+    expect(screen.getByRole('button', { expanded: true })).toBeTruthy()
-+    expect(screen.getByText('搭骨架')).toBeTruthy()
-+    expect(screen.queryByText('跑后台构建')).toBeNull()
    })
  
++  it('updates an open list, resets between sessions and respects live display preferences', () => {
++    const store = createSnapshotStore<{ value: readonly TodoItem[] | null | undefined }>({ value: PARALLEL })
++    const settings = createSnapshotStore({ value: { taskCardMode: 'summary', taskCardFontSize: '18', taskCardAutoCollapse: true } })
++    const props = { ...dockProps(store), useTaskSettings: bindSnapshotSelector(settings) } as TodoDockProps
++    const view = render(<TodoDock {...props} sessionId={'first' as TodoDockProps['sessionId']} />)
++    expect(screen.getByTestId('todo-panel').style.fontSize).toBe('18px')
++    fireEvent.click(screen.getByRole('button', { expanded: false }))
++    act(() => { store.set({ value: LIST }) })
++    expect(screen.getAllByRole('listitem')).toHaveLength(3)
++    view.rerender(<TodoDock {...props} sessionId={'second' as TodoDockProps['sessionId']} />)
++    expect(screen.queryByRole('list')).toBeNull()
++    const mode = (taskCardMode: string) => {
++      act(() => { settings.set({ value: { ...settings.getSnapshot().value, taskCardMode } }) })
++    }
++    mode('hidden')
++    expect(screen.queryByTestId('todo-panel')).toBeNull()
++    act(() => { store.set({ value: PARALLEL }) })
++    mode('expanded')
++    expect(screen.getAllByRole('listitem')).toHaveLength(5)
++  })
++
    it('registers before the goal and queue entries', () => {
+     expect(todoDockEntry.name).toBe('conversation-todo-dock')
+-    expect(todoDockEntry.inject).toEqual(['slots'])
+-    const register = vi.fn(() => () => undefined)
++    expect(todoDockEntry.inject).toEqual(['slots', 'configForms'])
++    const register = vi.fn((_entry: { inject: () => object }, _component: typeof TodoDock) => () => undefined)
+     const inject = vi.fn((_name: string, callback: () => () => void) => callback())
+-    todoDockEntry.apply({ slots: { inject, register } } as never)
++    const taskSettings = createSnapshotStore({ value: undefined })
++    const get = vi.fn(() => taskSettings)
++    todoDockEntry.apply({ slots: { inject, register }, configForms: { get } } as never)
++    expect(get).toHaveBeenCalledWith('olumi-ui')
+     expect(inject).toHaveBeenCalledWith('conversation.input.dock', expect.any(Function))
+-    expect(register).toHaveBeenCalledWith({ name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS }, TodoDock)
++    const [entry, component] = register.mock.calls[0]!
++    expect(entry).toMatchObject({ name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS })
++    expect(entry.inject()).toEqual({ hooks: { taskSettings } })
++    expect(component).toBe(TodoDock)
+   })
+ })

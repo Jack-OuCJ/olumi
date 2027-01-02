@@ -85,6 +85,7 @@ export interface SettingsItem extends SettingsRow {
 export interface SettingsGroup {
   id: SettingsGroupId | SettingsTabId
   label(): string
+  action?(view: SettingsView): React.ReactElement
   rows?(view: SettingsView): SettingsItem[]
 }
 
@@ -130,17 +131,22 @@ export function tabRows(tab: SettingsTab, view: SettingsView, query = '', basics
   const groups = tab.groups(view).map(group => ({
     id: group.id,
     title: group.label(),
+    action: group.action,
     rows: [...(group.rows?.(view) ?? []), ...featureRows(group.id, view)]
       .filter(row => !searching || !row.hidden).sort((a, b) => a.rank - b.rank),
   }))
   const category = tab.label()
   const selected = matchesSettings(query, [category]) ? null : matchingRows(groups, query, view.editingResult)
-  for (const { id, title, rows } of groups) {
+  for (const { id, title, action, rows } of groups) {
     const visible = selected ? rows.filter(row => selected.has(row.pref) || (row.preview && row.parent && selected.has(row.parent))) : rows
     const resident = id === 'general' && basics != null && basics !== false
     if (!visible.length && !resident) continue
-    nodes.push(React.createElement('div', { key: `group-${id}`, className: 'dsh-claude-settings-group', role: 'heading', 'aria-level': 3 },
-      searching ? `${category} · ${title}` : title))
+    const heading = searching ? `${category} · ${title}` : title
+    const headingProps = { role: 'heading', 'aria-level': 3 }
+    nodes.push(action
+      ? React.createElement('div', { key: `group-${id}`, className: 'dsh-claude-settings-group dsh-claude-settings-row-head' },
+        React.createElement('div', { ...headingProps, className: 'dsh-claude-settings-row-text' }, heading), action(view))
+      : React.createElement('div', { key: `group-${id}`, className: 'dsh-claude-settings-group', ...headingProps }, heading))
     if (resident) nodes.push(React.createElement(React.Fragment, { key: 'resident-basics' }, basics))
     for (const row of visible) {
       nodes.push(row.node)

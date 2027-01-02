@@ -3,6 +3,19 @@ import { SyncedConfigEntry } from '@deepseek-ai/dsh-client-modules/src/client/sy
 import { createPreferences, type PreferenceConfig } from '../src/client/settings/preferences.ts'
 import { clampPrefs, nativePatch, presentationPrefs, visualPrefs } from '#olumi-ui/preferences'
 
+it('validates task card settings independently of the chat font and theme', () => {
+  const defaults = { taskCardMode: 'summary', taskCardFontSize: '13', taskCardAutoCollapse: true }
+  expect(presentationPrefs({})).toMatchObject(defaults)
+  for (const size of ['11', '19', '13.5', 15]) {
+    expect(presentationPrefs({ taskCardMode: 'other', taskCardFontSize: size, taskCardAutoCollapse: 'false' })).toMatchObject(defaults)
+  }
+  for (const size of ['12', '13', '14', '15', '16', '17', '18'] as const) {
+    const patch = { taskCardMode: 'expanded', taskCardFontSize: size, taskCardAutoCollapse: false } as const
+    expect(nativePatch(patch)).toEqual(patch)
+    expect(visualPrefs(presentationPrefs({ ...patch, chatFontSize: '20' }), false)).toMatchObject({ ...patch, chatFontSize: '20' })
+  }
+})
+
 it('observes advanced settings in the public picker without echoing them back to the Host', () => {
   const entry = new SyncedConfigEntry({ homeLayout: 'studio', motion: 'reduced' })
   const get = vi.fn(() => undefined)

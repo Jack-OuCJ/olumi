@@ -327,6 +327,9 @@ export const PREFS = {
     max: 8,
     legacy: { system: '', '0.8': '80', '1': '100', '1.25': '125', '1.5': '150' },
   },
+  taskCardMode: { type: 'choice', values: ['summary', 'expanded', 'hidden'], default: 'summary' },
+  taskCardFontSize: { type: 'choice', values: ['12', '13', '14', '15', '16', '17', '18'], default: '13' },
+  taskCardAutoCollapse: { type: 'boolean', default: true },
   interfaceFontSize: { type: 'text', default: INTERFACE_FONT_SIZE_DEFAULT, max: 8 },
   // An unset region keeps the existing host or interface size without copying it into the form.
   chatFontSize: { type: 'text', default: '', max: 8 },

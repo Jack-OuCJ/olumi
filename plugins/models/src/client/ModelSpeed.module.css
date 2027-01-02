@@ -72,6 +72,7 @@
   --height: 352px;
   padding: 6px;
 }
+.panel[data-view='list'] [data-model-menu-pane='agent-team'] { display: none; }
 .panel[data-feedback='true'] { height: auto; overflow-y: auto; }
 .panel[data-view='list'][data-feedback='true'] { height: var(--height); }
 @keyframes appear { from { opacity: 0; transform: translateY(4px) scale(.97); } }

@@ -81,6 +81,10 @@ it('filters the live manifest by the current locale and keeps its real choice co
   expect(page.getByText('消息导航位置')).toBeTruthy()
   fireEvent.click(page.getByRole('button', { name: '右侧居中' }))
   expect(view.write).toHaveBeenCalledExactlyOnceWith({ turnNavPosition: 'right-center' })
+  const toggle = page.getByRole('switch', { name: '消息导航' })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(toggle)
+  expect(view.write).toHaveBeenLastCalledWith({ turnNavEnabled: false })
   locale.active = 'en'
   expect(tabRows(tab, view, '消息导航')).toEqual([])
   result.rerender(createElement(Fragment, null, tabRows(tab, view, '  NAVIGATOR ')))

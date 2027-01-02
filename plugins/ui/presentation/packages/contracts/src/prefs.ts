@@ -145,7 +145,7 @@ export const ONGOING_SIDE_LEFT = 'left'
 export const ONGOING_SIDE_RIGHT = 'right'
 export const ONGOING_SIDES = [ONGOING_SIDE_LEFT, ONGOING_SIDE_RIGHT] as const
 
-/** Where the conversation navigator's rail stands: top left (default), vertically centred on the left edge,
+/** Where the conversation navigator's rail stands: top left, vertically centred on the left edge (default),
  * or vertically centred on the right edge. */
 export const TURN_NAV_POSITION_LEFT_TOP = 'left-top'
 export const TURN_NAV_POSITION_LEFT_CENTER = 'left-center'
@@ -417,6 +417,7 @@ export const PREFS = {
   reasoningDisplay: { type: 'choice', values: REASONING_DISPLAYS, default: REASONING_DISPLAY_STEPPED },
   /** Moves the reading position when an answer starts; default off because this is unsolicited movement. */
   answerAnchor: { type: 'boolean', default: false },
+  turnNavEnabled: { type: 'boolean', default: true },
   /** Where the conversation navigator's rail stands along the conversation edges. */
   turnNavPosition: { type: 'choice', values: TURN_NAV_POSITIONS, default: TURN_NAV_POSITION_LEFT_CENTER },
   caretMotion: { type: 'choice', values: CARET_MOTIONS, default: CARET_MOTION_TYPING },

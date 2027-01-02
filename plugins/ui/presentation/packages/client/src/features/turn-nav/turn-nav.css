@@ -1,7 +1,9 @@
-/* The host's rail, while the skin's stands in for it. Hidden, not removed: a
-   jump scrolls it and presses its marks, and both need its layout. The skin's
-   own stamp is the whole anchor: the pass that sets it is the one place the
-   host's rail is recognised (D3). */
+/* Disabling the replacement releases its stamp. Hide the native rail too. */
+body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="off"] [data-conversation-scroll] nav[data-dsh-claude-part~="rail-frame"] {
+  display: none;
+}
+
+/* While enabled, jumps still need the host rail's layout. */
 body[data-dsh-claude-style] [data-conversation-scroll] nav[data-dsh-claude-turn-nav-replaced] {
   /* The host hides the frame in a narrow gutter. Its virtualizer needs a
      measurable scrollport to mount the buttons used by jumpToTurn (D9). */
@@ -22,7 +24,7 @@ body[data-dsh-claude-style] [data-dsh-claude-turn-nav-slot] {
   --turn-band: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px));
   --turn-inset: 12px;
   --turn-width: 40px;
-  --turn-height: 11px;
+  --turn-height: 12px;
   --turn-icon: 28px;
 }
 body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="right-center"] [data-dsh-claude-turn-nav-slot] {
@@ -43,12 +45,18 @@ body[data-dsh-claude-style] .dsh-claude-turn-rail {
   transform: translateY(-50%);
   left: var(--turn-inset);
   width: var(--turn-width);
-  max-height: max(0px, calc(var(--turn-band) - 32px));
+  max-height: clamp(0px, calc(var(--turn-band) - 32px), 240px);
   overflow: hidden auto;
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
   scrollbar-width: none;
   pointer-events: auto;
+}
+body[data-dsh-claude-style] .dsh-claude-turn-rail[data-more-above] { --turn-fade-top: 24px; }
+body[data-dsh-claude-style] .dsh-claude-turn-rail[data-more-below] { --turn-fade-bottom: 24px; }
+body[data-dsh-claude-style] .dsh-claude-turn-rail:not(:focus-within):not(:hover) {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--turn-fade-top, 0px),
+    #000 calc(100% - var(--turn-fade-bottom, 0px)), transparent);
 }
 body[data-dsh-claude-style][data-dsh-claude-turn-nav-position="left-top"] .dsh-claude-turn-rail {
   top: 16px;
@@ -83,25 +91,25 @@ body[data-dsh-claude-style] .dsh-claude-turn-rail-mark {
 }
 body[data-dsh-claude-style] .dsh-claude-turn-rail-mark::before {
   content: "";
-  width: 12px;
+  width: 8px;
   height: 2px;
   border-radius: 2px;
-  background: color-mix(in srgb, currentColor 28%, transparent);
+  background: color-mix(in srgb, currentColor 22%, transparent);
   transition: width var(--dsh-claude-timing-feedback), background-color var(--dsh-claude-timing-feedback);
 }
 body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[data-near]::before {
-  width: 15px;
+  width: 12px;
 }
 body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[data-preview]::before {
-  width: 21px;
+  width: 18px;
   background: var(--dsw-alias-label-secondary);
 }
 body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[aria-current]::before {
-  width: 20px;
+  width: 16px;
   background: currentColor;
 }
 body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[aria-current][data-preview]::before {
-  width: 24px;
+  width: 20px;
 }
 body[data-dsh-claude-style] .dsh-claude-turn-rail-mark[data-saved]::after {
   content: "";

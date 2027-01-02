@@ -1,4 +1,6 @@
 {
+  "turnNavTitle": { "zh": "消息导航", "en": "Message navigator" },
+  "turnNavDesc": { "zh": "在对话边缘显示刻度，方便预览和跳转到不同轮次。", "en": "Show marks along the edge of the chat to preview and jump between turns." },
   "turnNavPositionTitle": { "zh": "消息导航位置", "en": "Message navigator position" },
   "turnNavPositionLeftTop": { "zh": "左上角", "en": "Top left" },
   "turnNavPositionLeftCenter": { "zh": "左侧居中", "en": "Left center" },

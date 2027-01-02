@@ -121,11 +121,6 @@ html body [data-settings-navigation] > [data-shortcut-modal] > [data-settings-op
   border-top: var(--settings-rule);
 }
 [data-group-end]::after { content: ''; display: block; margin: 12px 10px; border-top: var(--settings-rule); }
-/* The host Switch uses the primary button foreground for its checked thumb. */
-[data-settings-options] button[role='switch'] {
-  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-00);
-  --dsw-alias-label-primary-foreground: var(--dsw-alias-switch-thumb);
-}
 [data-settings-resident] {
   padding-block: 10px;
   min-height: 53px;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { fireEvent, screen, within } from '@testing-library/react'
-import { expect, it, onTestFinished } from 'vitest'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
@@ -15,6 +15,7 @@ async function renderSpeedPicker(options: {
   child?: 'continuable' | 'one-shot' | 'unknown'
   locked?: boolean
   failedLoads?: number
+  beforeCatalog?: () => Promise<void>
   beforeSelect?: () => Promise<{ ok: false; error: { code: string; message: string } } | undefined>
 } = {}) {
   const runtime = await SlotTestRuntime.create()
@@ -69,6 +70,7 @@ async function renderSpeedPicker(options: {
   runtime.remote.provideNamespaces({
     models: { catalog: async () => {
       catalogRequests++
+      if (options.beforeCatalog) await options.beforeCatalog()
       if (catalogRequests > (options.failedLoads ?? 0)) return { ok: true, value: catalog }
       return { ok: false, error: { code: 'gateway/internal', message: 'catalog offline' } }
     } },
@@ -243,6 +245,106 @@ it('keeps the withdrawn effort warning on the trigger through dismissal and a re
   expect(trigger.textContent).toContain('Medium')
   expect(trigger.textContent).not.toContain('Reselect')
   expect(trigger.getAttribute('aria-label')).toContain('reasoning effort Medium')
+})
+
+it('keeps loading feedback for a cold catalog and restores the saved effort on rejection', async () => {
+  const initial = Promise.withResolvers<void>()
+  const refusal = { ok: false, error: { code: 'gateway/internal', message: 'effort refused' } } as const
+  const save = Promise.withResolvers<typeof refusal>()
+  const { settle } = await renderSpeedPicker({ beforeCatalog: () => initial.promise, beforeSelect: () => save.promise })
+  const trigger = screen.getByRole('button', { name: /Select model/ })
+  fireEvent.click(trigger)
+  expect(screen.getByText('Refreshing model list…')).toBeDefined()
+  initial.resolve()
+  await screen.findByRole('button', { name: 'GPT-6.2 Sol, OpenAI Codex' })
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' })
+  const slider = screen.getByRole('slider')
+  fireEvent.keyDown(slider, { key: 'Home' })
+  expect(trigger.textContent).toContain('Low')
+  save.resolve(refusal)
+  await settle()
+  expect(trigger.textContent).toContain('High')
+  expect(slider.getAttribute('aria-valuetext')).toBe('High')
+  expect(screen.getByRole('alert').textContent).toContain('effort refused')
+})
+
+it('shows the chosen tier immediately and keeps it through a background settings refresh', async () => {
+  const save = Promise.withResolvers<undefined>()
+  const refresh = Promise.withResolvers<void>()
+  let refreshing = false
+  const { trigger, runtime, settle } = await renderSelectablePicker({
+    beforeSelect: () => save.promise,
+    beforeCatalog: () => refreshing ? refresh.promise : Promise.resolve(),
+  })
+  fireEvent.click(trigger)
+  const panel = screen.getByRole('dialog')
+  const slider = screen.getByRole('slider')
+  fireEvent.keyDown(slider, { key: 'Home' })
+  expect(trigger.textContent).toContain('Low')
+  expect(slider.getAttribute('aria-valuetext')).toBe('Low')
+  refreshing = true
+  runtime.remote.emit('settings/document-updated', ['agent-default-model', 1])
+  save.resolve(undefined)
+  await settle()
+  expect(panel.getAttribute('aria-busy')).toBe('true')
+  expect(panel.getAttribute('data-feedback')).toBe('false')
+  expect(within(panel).queryByRole('status')).toBeNull()
+  expect(slider.getAttribute('aria-valuetext')).toBe('Low')
+  expect(trigger.textContent).toContain('Low')
+  refresh.resolve()
+  await runtime.flush()
+  expect(panel.getAttribute('aria-busy')).toBe('false')
+})
+
+it('opens on mouse hover only for all popovers, preserving focus across the gap and on dismissal', async () => {
+  const { trigger, writes } = await renderSelectablePicker()
+  const editor = document.createElement('input')
+  document.body.append(editor)
+  editor.focus()
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+    editor.remove()
+    document.body.removeAttribute('data-olumi-auto-popover')
+  })
+  const dwell = () => act(() => { vi.advanceTimersByTime(150) })
+  const enter = (target: HTMLElement, pointerType = 'mouse') => fireEvent.pointerOver(target, { pointerType })
+  const leave = (target: HTMLElement) => fireEvent.pointerOut(target, { pointerType: 'mouse' })
+  for (const mode of ['off', 'account', 'all']) {
+    document.body.dataset.olumiAutoPopover = mode
+    enter(trigger, mode === 'all' ? 'touch' : 'mouse')
+    dwell()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    leave(trigger)
+  }
+  enter(trigger)
+  leave(trigger)
+  dwell()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  enter(trigger)
+  dwell()
+  const panel = screen.getByRole('dialog')
+  expect(document.activeElement).toBe(editor)
+  leave(trigger)
+  enter(panel)
+  dwell()
+  expect(screen.getByRole('dialog')).toBe(panel)
+  leave(panel)
+  dwell()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  enter(trigger)
+  dwell()
+  fireEvent.keyDown(editor, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(editor)
+  leave(trigger)
+  enter(trigger)
+  dwell()
+  fireEvent.click(trigger)
+  leave(trigger)
+  dwell()
+  expect(screen.getByRole('dialog')).toBeDefined()
+  expect(writes).toEqual([])
 })
 
 it('cycles the advertised speeds without moving the effort, then carries the nearest tier', async () => {
@@ -430,6 +532,8 @@ it('keeps focus while a continuable child saves speed and localizes a stale choi
   const button = screen.getByRole('button', { name: /^Current: Fast/ })
   button.focus()
   fireEvent.click(button)
+  expect(screen.getByRole('button', { name: /^Current: Ultrafast/ })).toBe(button)
+  expect(trigger.querySelector('[data-model-speed="ultrafast"]')).not.toBeNull()
   expect(button.getAttribute('aria-disabled')).toBe('true')
   expect(document.activeElement).toBe(button)
   fireEvent.click(button)

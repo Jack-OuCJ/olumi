@@ -128,6 +128,7 @@ const MIRRORS = [
   directMirror('ongoingIndicator', ONGOING_INDICATOR_ATTR),
   directMirror('ongoingIndicatorSide', ONGOING_SIDE_ATTR),
   directMirror('statsPosition', STATS_POSITION_ATTR),
+  directMirror('autoPopover', 'data-olumi-auto-popover'),
   directMirror('contextDisplay', CONTEXT_DISPLAY_ATTR),
   { key: 'contextNumbers', attr: CONTEXT_NUMBERS_ATTR, value: (prefs: Prefs) => prefs.contextNumbers ? 'on' : 'off' },
   { key: 'composerBottomGap', attr: COMPOSER_GAP_ATTR, value: (prefs: Prefs) => prefs.composerBottomGap === COMPOSER_GAP_THEME ? false : prefs.composerBottomGap },

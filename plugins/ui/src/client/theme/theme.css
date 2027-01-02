@@ -26,6 +26,20 @@ body[data-olumi-theme]:not([data-dsh-claude-style])[data-ds-dark-theme] {
   --dsw-alias-label-primary-foreground: #161616;
 }
 
+/* Settings actions include links such as Top Up. Keep light labels legible
+   by limiting the fill's lightness, without darkening switch tracks. */
+body[data-olumi-theme] [data-settings-options] :is(button, a):not([role='switch']) {
+  --dsw-alias-button-primary-fill: oklch(from var(--dsw-alias-brand-primary) min(l, 0.54) c h);
+  --dsw-alias-button-primary-hover: color-mix(in srgb, var(--dsw-alias-button-primary-fill), black 12%);
+  --dsw-alias-label-primary-foreground: var(--dsw-static-neutral-bluish-00);
+}
+
+/* The host Switch uses the primary button foreground for its checked thumb. */
+[data-settings-options] button[role='switch'] {
+  --dsw-alias-switch-thumb: var(--dsw-static-neutral-bluish-00);
+  --dsw-alias-label-primary-foreground: var(--dsw-alias-switch-thumb);
+}
+
 body[data-olumi-still] {
   --olumi-popup-duration: 0ms;
   --ds-transition-duration: 0ms;

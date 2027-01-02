@@ -33,7 +33,7 @@ index 9fd66c50642e1bc5ff1dbc49036eab3cc40c2ce8..e3bcd6741099d8714b7c1bbad4f47d79
    }, [absolutePath, choose, launch, preferred])
    if (hostId !== undefined || preferred === undefined) return null
 diff --git a/packages/client/ui-open-in-app/src/client/context-menus.tsx b/packages/client/ui-open-in-app/src/client/context-menus.tsx
-index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..bb53d7de0feccad11b3b5cfddf6c1174870b0454 100644
+index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..f1f00def078f3906657a678072542831aa3f85c9 100644
 --- a/packages/client/ui-open-in-app/src/client/context-menus.tsx
 +++ b/packages/client/ui-open-in-app/src/client/context-menus.tsx
 @@ -12,17 +12,18 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -264,6 +264,15 @@ index 42e0dd8af63b3c0bbaae9c197f1c61a4c2941c53..bb53d7de0feccad11b3b5cfddf6c1174
        })()
      },
    }), 'open-in-app: file context menu')
+@@ -206,7 +234,7 @@ export function registerContextMenus(
+     resolve: ({ sessionId, url }) => [
+       { id: 'sidebar', icon: { key: 'open-in-app.sidebar' }, label: t('menu.openInSidebar'), disabled: ctx.sidebarRightTabs.get('browser') === undefined,
+         run: () => { ctx.sidebarRight.openTabIn(sessionId, 'browser', { params: { url } }) } },
+-      { id: 'external', label: t('menu.external'),
++      { id: 'external', icon: { key: 'open-in-app.application' }, label: t('menu.external'),
+         run: () => { window.open(url, '_blank', 'noopener,noreferrer') } },
+       { id: 'copy', icon: { key: 'open-in-app.copy' }, label: t('menu.copyLink'), run: () => copy(url) },
+     ],
 diff --git a/packages/client/ui-open-in-app/src/client/controller.ts b/packages/client/ui-open-in-app/src/client/controller.ts
 index 9d2eba76cebae8d174a42e0027aded7fa312769b..e05dd298b6ff84d6287412a66d85796f1362f025 100644
 --- a/packages/client/ui-open-in-app/src/client/controller.ts

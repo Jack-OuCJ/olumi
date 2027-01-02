@@ -10,12 +10,19 @@ export default {
   order: 180,
   load: 'deferred',
   contracts: ['boot.peer-sheet', 'chat.scroller', 'chat.turn-attribute', 'composer.seat', 'conversation.session', 'conversation.session-attribute', 'shell.foreground', 'turn.rail', 'turn.rail-current', 'turn.rail-inset', 'turn.rail-mark', 'turn.rail-pitch', 'turn.rail-scroller'],
-  ungated: '消息导航随主题常驻开启，仅提供位置选择',
+  pref: 'turnNavEnabled',
   stylesheets: [{ file: 'turn-nav.css', rank: 150 }],
   settingsRows: [{
     tab: 'conversation',
+    rank: 81,
+    pref: 'turnNavEnabled',
+    title: 'turnNavTitle',
+    desc: 'turnNavDesc',
+  }, {
+    tab: 'conversation',
     rank: 82,
     pref: 'turnNavPosition',
+    parent: 'turnNavEnabled',
     title: 'turnNavPositionTitle',
     choiceLabels: {
       [TURN_NAV_POSITION_LEFT_TOP]: 'turnNavPositionLeftTop',

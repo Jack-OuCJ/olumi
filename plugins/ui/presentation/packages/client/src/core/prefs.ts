@@ -133,7 +133,7 @@ const MIRRORS = [
   { key: 'composerBottomGap', attr: COMPOSER_GAP_ATTR, value: (prefs: Prefs) => prefs.composerBottomGap === COMPOSER_GAP_THEME ? false : prefs.composerBottomGap },
   directMirror('effortAccent', EFFORT_ACCENT_ATTR),
   directMirror('statusMotion', STATUS_MOTION_ATTR),
-  directMirror('turnNavPosition', TURN_NAV_POSITION_ATTR),
+  { key: 'turnNavPosition', attr: TURN_NAV_POSITION_ATTR, value: (prefs: Prefs) => prefs.turnNavEnabled ? prefs.turnNavPosition : 'off' },
   // The page's scale is this attribute alone; the sheet's `zoom` reads it
   // through the property `projectPageZoomFactor` projects from it, written
   // right after the mirrors below. At 100% the attribute is taken off, and the

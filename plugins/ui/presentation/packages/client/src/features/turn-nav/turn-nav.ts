@@ -120,6 +120,8 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
     let offset: number | undefined
     let position: { center: number, width: number } | undefined
     let clipped = false
+    let top = 0
+    let maxScroll = 0
     cancelLayout = requestFrame({
       read() {
         const frame = rail.parentElement
@@ -129,8 +131,15 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
         const box = inPageBox(rail.getBoundingClientRect())
         const tick = inPageBox(button.getBoundingClientRect())
         const delta = tick.top - box.top
-        if (reveal && (delta < -0.5 || delta + tick.height > box.height + 0.5)) {
-          offset = rail.scrollTop + delta - (box.height - tick.height) / 2
+        maxScroll = rail.scrollHeight - rail.clientHeight
+        top = rail.scrollTop
+        // Keep the reading position clear of the faded ends without moving the transcript.
+        const center = (box.height - tick.height) / 2
+        const inset = Math.min(24, Math.max(0, center))
+        const above = top > 0.5 && delta < inset - 0.5
+        const below = maxScroll - top > 0.5 && delta + tick.height > box.height - inset + 0.5
+        if (reveal && (above || below)) {
+          offset = Math.max(0, Math.min(maxScroll, top + delta - center))
           return
         }
         if (preview < 0) return
@@ -146,6 +155,8 @@ export function install(ctx: HostContext, ui: FeatureUi<typeof manifest>) {
       },
       write() {
         cancelLayout = undefined
+        rail.toggleAttribute('data-more-above', (offset ?? top) > 0.5)
+        rail.toggleAttribute('data-more-below', maxScroll - (offset ?? top) > 0.5)
         if (offset !== undefined) {
           rail.scrollTop = offset
           if (preview >= 0) layout()
